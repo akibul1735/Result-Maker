@@ -35,6 +35,9 @@ object TabulationLocalStore {
         put("failCellShading", cfg.failCellShading)
         put("failCellUnderline", cfg.failCellUnderline)
         put("failCellBox", cfg.failCellBox)
+        if (cfg.showTermPassFailOverride != null) {
+            put("showTermPassFailOverride", cfg.showTermPassFailOverride)
+        }
     }
 
     fun decodeConfigJson(
@@ -89,7 +92,12 @@ object TabulationLocalStore {
                     .getOrDefault(fallback.failMarkMode),
                 failCellShading = o.optBoolean("failCellShading", fallback.failCellShading),
                 failCellUnderline = o.optBoolean("failCellUnderline", fallback.failCellUnderline),
-                failCellBox = o.optBoolean("failCellBox", fallback.failCellBox)
+                failCellBox = o.optBoolean("failCellBox", fallback.failCellBox),
+                showTermPassFailOverride = if (o.has("showTermPassFailOverride")) {
+                    o.optBoolean("showTermPassFailOverride")
+                } else {
+                    fallback.showTermPassFailOverride
+                }
             )
         } catch (_: Exception) {
             fallback

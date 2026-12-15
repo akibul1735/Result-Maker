@@ -531,6 +531,16 @@ fun DashboardGradeStudentsDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        if (entry.termPassFailText.isNotBlank()) {
+                                            Text(
+                                                text = entry.termPassFailText,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = TealDark,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                     Surface(
                                         color = activeMeta.accent.copy(alpha = 0.12f),

@@ -273,6 +273,14 @@ object TabulationPdfGen {
             if (cfg.showGrade) add(SummaryColSpec("GRADE", "গ্রেড", if (cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE) 28f else 23f))
             if (cfg.showMeritRank) add(SummaryColSpec("RANK", "মেধা\nক্রম", if (cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE) 30f else 25f))
             if (cfg.showFailCount) add(SummaryColSpec("FAIL_COUNT", "ফেইল\nকাউন্ট", if (cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE) 30f else 26f))
+            if (cfg.effectiveShowTermPassFail(settings.resultRules)) {
+                val pfWidth = when {
+                    cfg.termScope != TabulationTermScope.FINAL_AVG -> if (cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE) 38f else 34f
+                    cfg.pageSize == TabulationPageSize.LEGAL_LANDSCAPE -> 60f
+                    else -> 52f
+                }
+                add(SummaryColSpec("TERM_PF", "প্রান্তিক\nপা/ফে", pfWidth))
+            }
         }
 
         val totalSubCols = page.subjectGroups.sumOf { it.subCols.size }.coerceAtLeast(1)
@@ -424,9 +432,11 @@ object TabulationPdfGen {
                     "GRADE" -> row.gradeText
                     "RANK" -> row.meritRankText
                     "FAIL_COUNT" -> row.failCountText
+                    "TERM_PF" -> row.termPassFailText
                     else -> ""
                 }
                 val isSummaryFail = (sc.id == "FAIL_COUNT" && row.coreFailCount > 0) ||
+                    (sc.id == "TERM_PF" && row.hasTermPassFailIssue) ||
                     (!row.isPromoted && row.hasAnyData && (sc.id == "GRADE" || sc.id == "TOTAL"))
                 val isBold = sc.id == "TOTAL" ||
                     sc.id == "GRADE" ||
@@ -557,6 +567,27 @@ object TabulationPdfGen {
                 val uLeft = (startX - 0.8f).coerceAtLeast(x + 1.5f)
                 val uRight = (startX + totalW + 0.8f).coerceAtMost(x + w - 1.5f)
                 if (uRight > uLeft) c.drawLine(uLeft, lineY, uRight, lineY, underlinePaint)
+            }
+            return
+        }
+
+        if (text.contains('\n')) {
+            val lines = text.split('\n').filter { it.isNotEmpty() }.ifEmpty { listOf(text) }
+            val availH = (h - 2f).coerceAtLeast(6f)
+            while (
+                (lines.maxOf { PdfGen.measureMixedText(it, dp) } > availW ||
+                    lines.size * dp.textSize * 1.15f > availH) &&
+                dp.textSize > 4.0f
+            ) {
+                dp.textSize -= 0.2f
+            }
+            val lineH = dp.textSize * 1.15f
+            val fm = dp.bn.fontMetrics
+            val blockH = lineH * lines.size
+            var ly = y + (h - blockH) / 2f + (lineH - (fm.descent - fm.ascent)) / 2f - fm.ascent
+            lines.forEach { line ->
+                PdfGen.drawMixedText(c, line, x + w / 2f, ly, dp, Paint.Align.CENTER)
+                ly += lineH
             }
             return
         }

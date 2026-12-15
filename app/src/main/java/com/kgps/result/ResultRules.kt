@@ -189,6 +189,22 @@ enum class AbsentFailPolicy(
     }
 }
 
+enum class TermPassFailFormat(
+    val id: String,
+    val labelBn: String,
+    val exampleBn: String
+) {
+    PASS_AND_FAIL("pass_fail", "পাশ ও ফেল", "৬ পাশ / ২ ফেল"),
+    PASS_OF_TOTAL("pass_total", "পাশ / মোট", "৬/৮ পাশ"),
+    COMPACT_DASH("compact", "সংক্ষিপ্ত (৬-২)", "৬-২"),
+    FAIL_ONLY("fail_only", "শুধু ফেল", "২ ফেল");
+
+    companion object {
+        fun fromId(raw: String?): TermPassFailFormat =
+            entries.firstOrNull { it.id == raw?.trim() } ?: PASS_AND_FAIL
+    }
+}
+
 data class OfficialGuidelineItem(
     val id: String,
     val sectionLabelBn: String,
@@ -334,9 +350,29 @@ data class ResultEvaluationRules(
     val subjectComponentPassMode: SubjectComponentPassMode = SubjectComponentPassMode.COMBINED,
     val annualPassAggregationMode: AnnualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_TOTAL,
     val absentFailPolicy: AbsentFailPolicy =
-        if (absentCountsAsFail) AbsentFailPolicy.ANY_ABSENT_IS_FAIL else AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+        if (absentCountsAsFail) AbsentFailPolicy.ANY_ABSENT_IS_FAIL else AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES,
+
+    // প্রান্তিক-ভেদে বিষয়ভিত্তিক পাশ/ফেল সংখ্যা দেখানোর ঐচ্ছিক সেটিংস (ডিফল্ট সব অফ — বর্তমান নিয়ম অক্ষুণ্ন)
+    val showTermPassFailInEditor: Boolean = false,
+    val showTermPassFailInDashboard: Boolean = false,
+    val showTermPassFailInTabulation: Boolean = false,
+    val showTermPassFailInReportCard: Boolean = false,
+    val termPassFailFormat: TermPassFailFormat = TermPassFailFormat.PASS_AND_FAIL
 ) {
     fun isGuidelineIgnored(id: String): Boolean = id in ignoredGuidelineIds
+
+    fun anyTermPassFailDisplayEnabled(): Boolean =
+        showTermPassFailInEditor ||
+            showTermPassFailInDashboard ||
+            showTermPassFailInTabulation ||
+            showTermPassFailInReportCard
+
+    fun enabledTermPassFailPlaceCount(): Int = listOf(
+        showTermPassFailInEditor,
+        showTermPassFailInDashboard,
+        showTermPassFailInTabulation,
+        showTermPassFailInReportCard
+    ).count { it }
 
     fun effectiveAbsentFailPolicy(): AbsentFailPolicy =
         if (!absentCountsAsFail) AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES else absentFailPolicy
@@ -407,13 +443,26 @@ data class ResultEvaluationRules(
         }
         val safeMaxFailSub = meritMaxFailSubCount.coerceIn(-1, 12)
         val effAbsentPolicy = effectiveAbsentFailPolicy()
+        val hasCustomTermPf = showTermPassFailInEditor ||
+            showTermPassFailInDashboard ||
+            showTermPassFailInTabulation ||
+            showTermPassFailInReportCard ||
+            termPassFailFormat != TermPassFailFormat.PASS_AND_FAIL
         val hasCustomPassModes = subjectComponentPassMode != SubjectComponentPassMode.COMBINED ||
             annualPassAggregationMode != AnnualPassAggregationMode.ANNUAL_AVG_TOTAL ||
             effAbsentPolicy == AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL ||
-            safeMaxFailSub >= 0
+            safeMaxFailSub >= 0 ||
+            hasCustomTermPf
         if (hasCustomPassModes) {
-            val baseModes = "${subjectComponentPassMode.id}|${annualPassAggregationMode.id}|${effAbsentPolicy.id}"
-            map["passEvalModes"] = if (safeMaxFailSub >= 0) "$baseModes|$safeMaxFailSub" else baseModes
+            val baseModes = "${subjectComponentPassMode.id}|${annualPassAggregationMode.id}|${effAbsentPolicy.id}|$safeMaxFailSub"
+            map["passEvalModes"] = if (hasCustomTermPf) {
+                val flags = "${if (showTermPassFailInEditor) 1 else 0}${if (showTermPassFailInDashboard) 1 else 0}${if (showTermPassFailInTabulation) 1 else 0}${if (showTermPassFailInReportCard) 1 else 0}"
+                "$baseModes|$flags:${termPassFailFormat.id}"
+            } else if (safeMaxFailSub >= 0) {
+                baseModes
+            } else {
+                "${subjectComponentPassMode.id}|${annualPassAggregationMode.id}|${effAbsentPolicy.id}"
+            }
         }
         if (map.size > 30) {
             val defaultRemovable = listOf<Pair<String, Any>>(
@@ -479,6 +528,11 @@ data class ResultEvaluationRules(
         put("annualPassAggregationMode", annualPassAggregationMode.id)
         put("absentFailPolicy", effectiveAbsentFailPolicy().id)
         put("meritMaxFailSubCount", meritMaxFailSubCount.coerceIn(-1, 12))
+        put("showTermPassFailInEditor", showTermPassFailInEditor)
+        put("showTermPassFailInDashboard", showTermPassFailInDashboard)
+        put("showTermPassFailInTabulation", showTermPassFailInTabulation)
+        put("showTermPassFailInReportCard", showTermPassFailInReportCard)
+        put("termPassFailFormat", termPassFailFormat.id)
     }
 
     companion object {
@@ -507,6 +561,13 @@ data class ResultEvaluationRules(
                 ?: packedParts?.getOrNull(3)?.toIntOrNull()
                 ?: -1
             val resolvedMaxFailSub = rawMaxFailSub.coerceIn(-1, 12)
+            val packedTermPf = packedParts?.getOrNull(4)?.split(':')
+            val packedTermFlags = packedTermPf?.getOrNull(0).orEmpty()
+            val showPfEditor = (map["showTermPassFailInEditor"] as? Boolean) ?: (packedTermFlags.getOrNull(0) == '1')
+            val showPfDashboard = (map["showTermPassFailInDashboard"] as? Boolean) ?: (packedTermFlags.getOrNull(1) == '1')
+            val showPfTabulation = (map["showTermPassFailInTabulation"] as? Boolean) ?: (packedTermFlags.getOrNull(2) == '1')
+            val showPfReport = (map["showTermPassFailInReportCard"] as? Boolean) ?: (packedTermFlags.getOrNull(3) == '1')
+            val pfFormatRaw = (map["termPassFailFormat"] as? String) ?: packedTermPf?.getOrNull(1)
             val rawAbsentBool = bool("absentCountsAsFail", true)
             val resolvedAbsPolicy = if (absPolicyRaw != null) {
                 AbsentFailPolicy.fromId(absPolicyRaw)
@@ -551,7 +612,12 @@ data class ResultEvaluationRules(
                 markDecimalPrecision = MarkDecimalPrecision.fromId(map["markDecimalPrecision"] as? String),
                 subjectComponentPassMode = SubjectComponentPassMode.fromId(compModeRaw),
                 annualPassAggregationMode = AnnualPassAggregationMode.fromId(annualModeRaw),
-                absentFailPolicy = resolvedAbsPolicy
+                absentFailPolicy = resolvedAbsPolicy,
+                showTermPassFailInEditor = showPfEditor,
+                showTermPassFailInDashboard = showPfDashboard,
+                showTermPassFailInTabulation = showPfTabulation,
+                showTermPassFailInReportCard = showPfReport,
+                termPassFailFormat = TermPassFailFormat.fromId(pfFormatRaw)
             )
         }
 
@@ -618,7 +684,12 @@ data class ResultEvaluationRules(
                 markDecimalPrecision = MarkDecimalPrecision.fromId(obj.optString("markDecimalPrecision", "")),
                 subjectComponentPassMode = SubjectComponentPassMode.fromId(obj.optString("subjectComponentPassMode", "")),
                 annualPassAggregationMode = AnnualPassAggregationMode.fromId(obj.optString("annualPassAggregationMode", "")),
-                absentFailPolicy = resolvedAbsPolicy
+                absentFailPolicy = resolvedAbsPolicy,
+                showTermPassFailInEditor = obj.optBoolean("showTermPassFailInEditor", false),
+                showTermPassFailInDashboard = obj.optBoolean("showTermPassFailInDashboard", false),
+                showTermPassFailInTabulation = obj.optBoolean("showTermPassFailInTabulation", false),
+                showTermPassFailInReportCard = obj.optBoolean("showTermPassFailInReportCard", false),
+                termPassFailFormat = TermPassFailFormat.fromId(obj.optString("termPassFailFormat", ""))
             )
         }
     }
@@ -731,6 +802,13 @@ data class StudentEvalSummary(
     val isPromoted: Boolean,
     val promotionFailureReasons: List<String>,
     val meritTier: Int
+)
+
+data class TermPassFailSummary(
+    val term: Int,
+    val evaluatedCount: Int,
+    val passedCount: Int,
+    val failedCount: Int
 )
 
 data class RankedStudentResult(
@@ -1056,6 +1134,92 @@ object ResultRulesEngine {
             return false
         }
         return isSubjectAnnualFailed(student, sub, activeTerms, rules)
+    }
+
+    fun termPassFailBreakdown(
+        student: Student,
+        rules: ResultEvaluationRules,
+        activeTerms: List<Int>,
+        settings: Settings? = null
+    ): List<TermPassFailSummary> {
+        val candidateTerms = (if (activeTerms.isEmpty()) listOf(1, 2, 3) else activeTerms)
+            .filter { it in 1..3 }
+            .distinct()
+            .sorted()
+        if (candidateTerms.isEmpty()) return emptyList()
+        val subs = evaluatedSubjectsFor(student, rules, settings)
+        if (subs.isEmpty()) return emptyList()
+        return candidateTerms.mapNotNull { term ->
+            val hasTermData = subs.any { student.hasSub(it, term) }
+            if (!hasTermData) return@mapNotNull null
+            val failed = if (!rules.subjectPassRuleEnabled) {
+                0
+            } else {
+                subs.count { isSubjectTermFailed(student, it, term, rules) }
+            }
+            val total = subs.size
+            val passed = (total - failed).coerceAtLeast(0)
+            TermPassFailSummary(
+                term = term,
+                evaluatedCount = total,
+                passedCount = passed,
+                failedCount = failed
+            )
+        }
+    }
+
+    fun formatTermPassFailItem(
+        summary: TermPassFailSummary,
+        format: TermPassFailFormat,
+        useBengaliDigits: Boolean = true,
+        compact: Boolean = false
+    ): String {
+        fun d(n: Int): String = if (useBengaliDigits) bn(n.toString()) else n.toString()
+        val p = d(summary.passedCount)
+        val f = d(summary.failedCount)
+        val t = d(summary.evaluatedCount)
+        return if (compact) {
+            when (format) {
+                TermPassFailFormat.PASS_AND_FAIL -> "${p}পা/${f}ফে"
+                TermPassFailFormat.PASS_OF_TOTAL -> "$p/$t"
+                TermPassFailFormat.COMPACT_DASH -> "$p-$f"
+                TermPassFailFormat.FAIL_ONLY -> "${f}ফে"
+            }
+        } else {
+            when (format) {
+                TermPassFailFormat.PASS_AND_FAIL -> "$p পাশ / $f ফেল"
+                TermPassFailFormat.PASS_OF_TOTAL -> "$p/$t পাশ"
+                TermPassFailFormat.COMPACT_DASH -> "$p-$f"
+                TermPassFailFormat.FAIL_ONLY -> if (summary.failedCount == 0) "সব পাশ" else "$f ফেল"
+            }
+        }
+    }
+
+    fun formatTermPassFailLine(
+        breakdown: List<TermPassFailSummary>,
+        format: TermPassFailFormat,
+        useBengaliDigits: Boolean = true,
+        compact: Boolean = false,
+        includeTermPrefix: Boolean = true,
+        separator: String = " · "
+    ): String {
+        if (breakdown.isEmpty()) return ""
+        return breakdown.joinToString(separator) { item ->
+            val body = formatTermPassFailItem(item, format, useBengaliDigits, compact)
+            if (!includeTermPrefix) {
+                body
+            } else if (compact) {
+                val tLbl = if (useBengaliDigits) "${bn(item.term.toString())}:" else "T${item.term}:"
+                "$tLbl$body"
+            } else {
+                val tLbl = when (item.term) {
+                    1 -> "১ম"
+                    2 -> "২য়"
+                    else -> "৩য়"
+                }
+                "$tLbl: $body"
+            }
+        }
     }
 
     fun formatTermTotalCell(

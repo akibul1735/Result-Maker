@@ -38,7 +38,8 @@ data class MeritEntry(
     val grade: String,
     val isJointRank: Boolean = false,
     val isPromoted: Boolean = true,
-    val isSpecialNeeds: Boolean = false
+    val isSpecialNeeds: Boolean = false,
+    val termPassFailText: String = ""
 )
 
 data class ClassProgressItem(
@@ -276,6 +277,21 @@ fun buildDashboardSummary(
 
     val avgScorePct = if (scored.isNotEmpty()) scored.sumOf { it.third } / scored.size else 0.0
 
+    fun buildTermPfText(s: Student): String {
+        if (!rules.showTermPassFailInDashboard || !showAllSubjects) return ""
+        val termsForPf = if (termFilter in 1..3) {
+            listOf(termFilter)
+        } else {
+            ResultRulesEngine.activeTermsForStudent(s, rules, settings).ifEmpty { listOf(1, 2, 3) }
+        }
+        val breakdown = ResultRulesEngine.termPassFailBreakdown(s, rules, termsForPf, settings)
+        return ResultRulesEngine.formatTermPassFailLine(
+            breakdown = breakdown,
+            format = rules.termPassFailFormat,
+            useBengaliDigits = true
+        )
+    }
+
     val meritList = if (showAllSubjects) {
         ResultRulesEngine.rankClassStudents(scopedStudents, rules, scopedTerm = termFilter, settings = settings)
             .filter { it.eval.hasAnyData && it.rank > 0 }
@@ -289,7 +305,8 @@ fun buildDashboardSummary(
                     grade = r.eval.grade,
                     isJointRank = r.isJointRank,
                     isPromoted = r.eval.isPromoted,
-                    isSpecialNeeds = r.student.isSpecialNeeds && rules.specialNeedsRuleEnabled
+                    isSpecialNeeds = r.student.isSpecialNeeds && rules.specialNeedsRuleEnabled,
+                    termPassFailText = buildTermPfText(r.student)
                 )
             }
     } else {
@@ -331,7 +348,8 @@ fun buildDashboardSummary(
             grade = g,
             isJointRank = meritMatch?.isJointRank ?: (clsRanked?.isJointRank == true),
             isPromoted = clsRanked?.eval?.isPromoted ?: true,
-            isSpecialNeeds = student.isSpecialNeeds && rules.specialNeedsRuleEnabled
+            isSpecialNeeds = student.isSpecialNeeds && rules.specialNeedsRuleEnabled,
+            termPassFailText = meritMatch?.termPassFailText ?: buildTermPfText(student)
         )
         studentsByGradeMutable.getOrPut(g) { mutableListOf() }.add(entry)
     }

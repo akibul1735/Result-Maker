@@ -817,7 +817,12 @@ internal fun TabulationUnifiedSettingsPanel(
             Triple("শতকরা (%)", config.showPercentage, "tab_col_pct") to { v: Boolean -> config.copy(showPercentage = v) },
             Triple("গ্রেড", config.showGrade, "tab_col_grade") to { v: Boolean -> config.copy(showGrade = v) },
             Triple("মেধাক্রম", config.showMeritRank, "tab_col_merit") to { v: Boolean -> config.copy(showMeritRank = v) },
-            Triple("ফেইল কাউন্ট", config.showFailCount, "tab_col_fail_count") to { v: Boolean -> config.copy(showFailCount = v) }
+            Triple("ফেইল কাউন্ট", config.showFailCount, "tab_col_fail_count") to { v: Boolean -> config.copy(showFailCount = v) },
+            Triple(
+                "প্রান্তিক পা/ফে",
+                config.effectiveShowTermPassFail(settings.resultRules),
+                "tab_col_term_pf"
+            ) to { v: Boolean -> config.copy(showTermPassFailOverride = v) }
         )
         Row(
             modifier = Modifier

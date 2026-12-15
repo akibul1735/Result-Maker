@@ -517,6 +517,17 @@ private fun MeritStudentRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (entry.termPassFailText.isNotBlank()) {
+                    Text(
+                        text = entry.termPassFailText,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TealDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("dash_merit_term_pf_${entry.student.id}")
+                    )
+                }
             }
             Surface(
                 color = gradeColor.copy(alpha = 0.11f),

@@ -1824,6 +1824,26 @@ private fun StudentDeckExpandedDetail(
                             fontWeight = FontWeight.Bold,
                             color = if (hasMarks) SlateText else SlateMuted
                         )
+                        if (hasMarks && settings.resultRules.showTermPassFailInDashboard) {
+                            val termPf = ResultRulesEngine.termPassFailBreakdown(
+                                student = student,
+                                rules = settings.resultRules,
+                                activeTerms = listOf(term),
+                                settings = settings
+                            ).firstOrNull()
+                            if (termPf != null) {
+                                Text(
+                                    text = ResultRulesEngine.formatTermPassFailItem(
+                                        summary = termPf,
+                                        format = settings.resultRules.termPassFailFormat
+                                    ),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (termPf.failedCount > 0) RoseDanger else EmeraldGrade,
+                                    modifier = Modifier.testTag("roster_term_pf_${student.id}_$term")
+                                )
+                            }
+                        }
                         if (days.isNotBlank() && pres.isNotBlank()) {
                             Text(
                                 text = "উপস্থিতি: ${bn(pres)}/${bn(days)}",

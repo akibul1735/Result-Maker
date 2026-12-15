@@ -87,6 +87,8 @@ import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.RollOrderSequence
 import com.kgps.result.SubjectComponentPassMode
+import com.kgps.result.TermPassFailFormat
+import com.kgps.result.TermPassFailSummary
 import com.kgps.result.bn
 import com.kgps.result.fmt
 import com.kgps.result.fmtEn
@@ -418,6 +420,12 @@ fun SettingsRulesTab(
                         text = "দশমিক: ${rules.markDecimalPrecision.shortLabelBn}",
                         active = true
                     )
+                    if (rules.anyTermPassFailDisplayEnabled()) {
+                        SummaryChip(
+                            text = "প্রান্তিক পা/ফে (${bn(rules.enabledTermPassFailPlaceCount().toString())} জায়গা · ${rules.termPassFailFormat.labelBn})",
+                            active = true
+                        )
+                    }
                 }
 
                 // দ্রুত প্রিসেট
@@ -790,6 +798,167 @@ fun SettingsRulesTab(
                         }
                     )
                 }
+            }
+
+            GroupDivider()
+
+            CompactRuleHeader(
+                numberBn = "৭খ",
+                title = "প্রান্তিক-ভেদে বিষয় পাশ/ফেল সংখ্যা (ঐচ্ছিক)",
+                icon = Icons.Rounded.FactCheck
+            )
+            Text(
+                text = "বিষয়ে মিলিত গড়ে পাশ থাকলেও ১ম, ২য় ও ৩য় প্রান্তিকে আলাদাভাবে কয়টি বিষয়ে পাশ ও ফেল করেছে তা ঐচ্ছিকভাবে দেখাবে। এতে চূড়ান্ত পাশ/ফেল বা মেধাক্রমে কোনো পরিবর্তন হবে না।",
+                fontSize = 10.5.sp,
+                color = SlateMuted,
+                lineHeight = 14.sp
+            )
+            val allTermPfOn = rules.showTermPassFailInEditor &&
+                rules.showTermPassFailInDashboard &&
+                rules.showTermPassFailInTabulation &&
+                rules.showTermPassFailInReportCard
+            val noneTermPfOn = !rules.anyTermPassFailDisplayEnabled()
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = allTermPfOn,
+                    enabled = isAdmin,
+                    onClick = {
+                        applyRulesUpdate(
+                            rules.copy(
+                                showTermPassFailInEditor = true,
+                                showTermPassFailInDashboard = true,
+                                showTermPassFailInTabulation = true,
+                                showTermPassFailInReportCard = true
+                            ),
+                            "প্রান্তিক পাশ/ফেল সব জায়গায় চালু হয়েছে"
+                        )
+                    },
+                    label = { Text("সব জায়গায় চালু", fontSize = 10.5.sp) },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(allTermPfOn),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("rule_term_pf_enable_all")
+                )
+                FilterChip(
+                    selected = noneTermPfOn,
+                    enabled = isAdmin,
+                    onClick = {
+                        applyRulesUpdate(
+                            rules.copy(
+                                showTermPassFailInEditor = false,
+                                showTermPassFailInDashboard = false,
+                                showTermPassFailInTabulation = false,
+                                showTermPassFailInReportCard = false
+                            ),
+                            "প্রান্তিক পাশ/ফেল সব জায়গায় বন্ধ হয়েছে"
+                        )
+                    },
+                    label = { Text("সব বন্ধ রাখুন", fontSize = 10.5.sp) },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(noneTermPfOn),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("rule_term_pf_disable_all")
+                )
+            }
+            RuleCheckboxRow(
+                label = "১) শিক্ষার্থী এডিটর (নম্বর এন্ট্রি কার্ড)",
+                sub = "শিক্ষার্থীর ফলাফল কার্ডের নিচে ১ম/২য়/৩য় প্রান্তিক অনুযায়ী পাশ-ফেল চিপ দেখাবে",
+                checked = rules.showTermPassFailInEditor,
+                enabled = isAdmin,
+                testTag = "rule_term_pf_editor_check",
+                onCheckedChange = { checked ->
+                    applyRulesUpdate(rules.copy(showTermPassFailInEditor = checked))
+                }
+            )
+            RuleCheckboxRow(
+                label = "২) ড্যাশবোর্ড ও শিক্ষার্থী রোস্টার কার্ড",
+                sub = "ড্যাশবোর্ডের মেধাক্রম সারি ও রোস্টার প্রান্তিক কার্ডে পাশ/ফেল সংখ্যা দেখাবে",
+                checked = rules.showTermPassFailInDashboard,
+                enabled = isAdmin,
+                testTag = "rule_term_pf_dashboard_check",
+                onCheckedChange = { checked ->
+                    applyRulesUpdate(rules.copy(showTermPassFailInDashboard = checked))
+                }
+            )
+            RuleCheckboxRow(
+                label = "৩) ট্যাবুলেশন শিট (বার্ষিক ছক)",
+                sub = "ট্যাবুলেশন শিটে প্রান্তিক পাশ/ফেল কলাম দেখাবে (প্রিন্ট সেটিংস থেকেও আলাদা টগল করা যাবে)",
+                checked = rules.showTermPassFailInTabulation,
+                enabled = isAdmin,
+                testTag = "rule_term_pf_tabulation_check",
+                onCheckedChange = { checked ->
+                    applyRulesUpdate(rules.copy(showTermPassFailInTabulation = checked))
+                }
+            )
+            RuleCheckboxRow(
+                label = "৪) প্রগতিপত্র (রিপোর্ট কার্ড PDF)",
+                sub = "রিপোর্ট কার্ডে প্রান্তিক-ভিত্তিক বিষয় পাশ/ফেল সারসংক্ষেপ লাইন যুক্ত করবে",
+                checked = rules.showTermPassFailInReportCard,
+                enabled = isAdmin,
+                testTag = "rule_term_pf_report_check",
+                onCheckedChange = { checked ->
+                    applyRulesUpdate(rules.copy(showTermPassFailInReportCard = checked))
+                }
+            )
+            Text(
+                text = "প্রদর্শনের ধরন নির্বাচন করুন:",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TealDark,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TermPassFailFormat.entries.forEach { pfFormat ->
+                    val selected = rules.termPassFailFormat == pfFormat
+                    FilterChip(
+                        selected = selected,
+                        enabled = isAdmin,
+                        onClick = {
+                            applyRulesUpdate(
+                                rules.copy(termPassFailFormat = pfFormat),
+                                "প্রদর্শন ধরন: ${pfFormat.labelBn}"
+                            )
+                        },
+                        label = { Text("${pfFormat.labelBn} (${pfFormat.exampleBn})", fontSize = 10.sp) },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(selected),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("rule_term_pf_fmt_${pfFormat.id}")
+                    )
+                }
+            }
+            val sampleBreakdown = listOf(
+                TermPassFailSummary(term = 1, evaluatedCount = 8, passedCount = 6, failedCount = 2),
+                TermPassFailSummary(term = 2, evaluatedCount = 8, passedCount = 7, failedCount = 1),
+                TermPassFailSummary(term = 3, evaluatedCount = 8, passedCount = 8, failedCount = 0)
+            )
+            val samplePreviewText = ResultRulesEngine.formatTermPassFailLine(
+                breakdown = sampleBreakdown,
+                format = rules.termPassFailFormat,
+                useBengaliDigits = true
+            )
+            Surface(
+                color = TealSoft,
+                border = BorderStroke(1.dp, TealContainer),
+                shape = RoundedCornerShape(7.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "নমুনা: $samplePreviewText",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TealDark,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                )
             }
         }
         }

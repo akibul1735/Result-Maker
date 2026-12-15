@@ -119,6 +119,7 @@ import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
+import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
@@ -873,6 +874,44 @@ fun StudentEditorScreen(
                                             fontSize = 10.5.sp,
                                             color = RoseDanger
                                         )
+                                    }
+                                    if (studentEval.hasAnyData && rules.showTermPassFailInEditor) {
+                                        val termBreakdown = remember(s, rules, studentActiveTerms, settings) {
+                                            ResultRulesEngine.termPassFailBreakdown(s, rules, studentActiveTerms, settings)
+                                        }
+                                        if (termBreakdown.isNotEmpty()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(top = 2.dp)
+                                                    .testTag("student_editor_term_pass_fail"),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                termBreakdown.forEach { item ->
+                                                    val hasFail = item.failedCount > 0
+                                                    val chipLabel = "${termNameBn(item.term).removeSuffix(" প্রান্তিক")}: " +
+                                                        ResultRulesEngine.formatTermPassFailItem(item, rules.termPassFailFormat)
+                                                    Surface(
+                                                        color = if (hasFail) RoseBg else MaterialTheme.colorScheme.surface,
+                                                        border = BorderStroke(
+                                                            0.8.dp,
+                                                            if (hasFail) RoseDanger.copy(alpha = 0.4f) else EmeraldGrade.copy(alpha = 0.45f)
+                                                        ),
+                                                        shape = RoundedCornerShape(7.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = chipLabel,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = if (hasFail) RoseDanger else EmeraldGrade,
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

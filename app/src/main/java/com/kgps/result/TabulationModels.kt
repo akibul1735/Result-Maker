@@ -84,11 +84,15 @@ data class TabulationConfig(
     val failMarkMode: TabulationFailMarkMode = TabulationFailMarkMode.RULE_DEFAULT,
     val failCellShading: Boolean = false,
     val failCellUnderline: Boolean = false,
-    val failCellBox: Boolean = false
+    val failCellBox: Boolean = false,
+    val showTermPassFailOverride: Boolean? = null
 ) {
     val safeMarginInches: Float get() = marginInches.coerceIn(0.15f, 0.75f)
     val safeMarginPt: Float get() = safeMarginInches * 72f
     val safeRowsPerPage: Int get() = rowsPerPage.coerceIn(12, 36)
+
+    fun effectiveShowTermPassFail(rules: ResultEvaluationRules): Boolean =
+        showTermPassFailOverride ?: rules.showTermPassFailInTabulation
 }
 
 enum class TabulationSubColType(val shortBn: String, val fullBn: String) {
@@ -127,6 +131,8 @@ data class TabulationStudentRow(
     val meritRankText: String,
     val coreFailCount: Int = 0,
     val failCountText: String = "",
+    val termPassFailText: String = "",
+    val hasTermPassFailIssue: Boolean = false,
     val isPromoted: Boolean,
     val hasAnyData: Boolean
 )
@@ -408,6 +414,39 @@ object TabulationPlanner {
             }
             val failCountText = if (anyData) formatDigits(coreFailCount.toString(), config.numeralMode) else ""
 
+            val (termPassFailText, hasTermPassFailIssue) = if (anyData && config.effectiveShowTermPassFail(rules)) {
+                val pfTerms = if (scopedTerm in 1..3) listOf(scopedTerm) else activeTerms
+                val breakdown = ResultRulesEngine.termPassFailBreakdown(student, rules, pfTerms, settings)
+                val useBn = config.numeralMode == TabulationNumeralMode.BENGALI
+                val formatted = if (breakdown.isEmpty()) {
+                    ""
+                } else if (scopedTerm in 1..3 || breakdown.size == 1) {
+                    ResultRulesEngine.formatTermPassFailLine(
+                        breakdown = breakdown,
+                        format = rules.termPassFailFormat,
+                        useBengaliDigits = useBn,
+                        compact = true,
+                        includeTermPrefix = (scopedTerm !in 1..3),
+                        separator = " "
+                    )
+                } else {
+                    val tokens = breakdown.map { item ->
+                        val body = ResultRulesEngine.formatTermPassFailItem(
+                            summary = item,
+                            format = rules.termPassFailFormat,
+                            useBengaliDigits = useBn,
+                            compact = true
+                        )
+                        val tLbl = if (useBn) "${bn(item.term.toString())}:" else "T${item.term}:"
+                        "$tLbl$body"
+                    }
+                    tokens.chunked(2).joinToString("\n") { it.joinToString(" ") }
+                }
+                formatted to breakdown.any { it.failedCount > 0 }
+            } else {
+                "" to false
+            }
+
             TabulationStudentRow(
                 student = student,
                 rollText = formatDigits(student.roll.toString(), config.numeralMode),
@@ -419,6 +458,8 @@ object TabulationPlanner {
                 meritRankText = meritText,
                 coreFailCount = coreFailCount,
                 failCountText = failCountText,
+                termPassFailText = termPassFailText,
+                hasTermPassFailIssue = hasTermPassFailIssue,
                 isPromoted = eval?.isPromoted == true,
                 hasAnyData = anyData
             )

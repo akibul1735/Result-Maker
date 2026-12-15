@@ -1567,9 +1567,31 @@ object PdfGen {
         }
 
         // ---- নিচে ডানে: ঐচ্ছিক ফলাফল সারাংশ টেবিল + উপস্থিতি ----
-        if (coreNote != null) {
-            drawCoreNoteStrip(ctx, c, coreNote, rx, marksBottom + 3f, rW, noteBandH, f, fe, style)
+        val termPfNote = if (rules.showTermPassFailInReportCard && anyData) {
+            val breakdown = ResultRulesEngine.termPassFailBreakdown(s, rules, activeTerms, st)
+            if (breakdown.isNotEmpty()) {
+                "প্রান্তিক পাশ/ফেল: " + ResultRulesEngine.formatTermPassFailLine(
+                    breakdown = breakdown,
+                    format = rules.termPassFailFormat,
+                    useBengaliDigits = true
+                )
+            } else {
+                null
+            }
+        } else {
+            null
         }
+        var rightOffsetAfterMarks = 3f
+        if (coreNote != null) {
+            drawCoreNoteStrip(ctx, c, coreNote, rx, marksBottom + rightOffsetAfterMarks, rW, noteBandH, f, fe, style)
+            rightOffsetAfterMarks += noteBandH + 3f
+        }
+        if (termPfNote != null) {
+            val termPfBandH = if (coreNote != null) 15.5f else 17.5f
+            drawCoreNoteStrip(ctx, c, termPfNote, rx, marksBottom + rightOffsetAfterMarks, rW, termPfBandH, f, fe, style)
+            rightOffsetAfterMarks += termPfBandH + 3f
+        }
+        val hasRightNote = coreNote != null || termPfNote != null
         val activeSummaryCols = if (showSummaryTable) summaryColumns.distinct() else emptyList()
         val aw = floatArrayOf(125f, 82f, 82f, 82f)
 
@@ -1580,8 +1602,8 @@ object PdfGen {
         val attRowH: Float
 
         if (activeSummaryCols.isNotEmpty()) {
-            val summaryTopGap = if (coreNote != null) sectionGap else 14f
-            val summaryGap = if (coreNote != null) 12f else 14f
+            val summaryTopGap = if (hasRightNote) (rightOffsetAfterMarks + 2f) else 14f
+            val summaryGap = if (hasRightNote) 9f else 14f
             val summaryY = marksBottom + summaryTopGap
             val sumHdrH = 25f
             val sumValH = 22f
@@ -1639,7 +1661,7 @@ object PdfGen {
             attRowsStartY = attStartY + attTopH + attSubH
             attRowH = ((targetBottom - attRowsStartY) / 3f).coerceAtLeast(24f)
         } else {
-            attStartY = by
+            attStartY = if (termPfNote != null) max(by, marksBottom + rightOffsetAfterMarks + 2f) else by
             attTopH = 28f
             attSubH = 34f
             attRowsStartY = attStartY + attTopH + attSubH

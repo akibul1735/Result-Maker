@@ -852,13 +852,31 @@ object SingleTermReportPdfGen {
 
         // ৬. যদি শুধু মূল/নির্বাচিত বিষয়ে মোট হিসাব হয়, তবে নিচে সংক্ষিপ্ত নোট
         val coreNote = ResultRulesEngine.coreSubjectsSummaryNote(student, st.resultRules, st)
+        val termPfNote = if (st.resultRules.showTermPassFailInReportCard && summary.hasTermData) {
+            val breakdown = ResultRulesEngine.termPassFailBreakdown(
+                student = student,
+                rules = st.resultRules,
+                activeTerms = listOf(summary.term),
+                settings = st
+            )
+            breakdown.firstOrNull()?.let { item ->
+                "উক্ত প্রান্তিকে বিষয়ভিত্তিক: " + ResultRulesEngine.formatTermPassFailItem(
+                    summary = item,
+                    format = st.resultRules.termPassFailFormat,
+                    useBengaliDigits = true
+                )
+            }
+        } else {
+            null
+        }
+        var noteTop = tableBottom + 5f
         if (coreNote != null) {
             drawNoteStrip(
                 ctx = ctx,
                 c = c,
                 text = coreNote,
                 l = leftX,
-                top = tableBottom + 5f,
+                top = noteTop,
                 w = contentW,
                 h = 22f,
                 size = 7.8f * tScale,
@@ -866,10 +884,29 @@ object SingleTermReportPdfGen {
                 enFontId = fe,
                 darkPreview = darkPreview
             )
+            noteTop += 25f
+        }
+        if (termPfNote != null) {
+            val pfStripH = if (coreNote != null) 18f else 20f
+            drawNoteStrip(
+                ctx = ctx,
+                c = c,
+                text = termPfNote,
+                l = leftX,
+                top = noteTop,
+                w = contentW,
+                h = pfStripH,
+                size = 8.0f * tScale,
+                fontId = f,
+                enFontId = fe,
+                darkPreview = darkPreview
+            )
+            noteTop += pfStripH + 4f
         }
 
         // ৬খ. নিচে ৩-কলামের ফলাফল সারসংক্ষেপ টেবিল
-        val sumTop = max(tableBottom + (if (coreNote != null) 31f else 24f), 578f)
+        val hasAnyNote = coreNote != null || termPfNote != null
+        val sumTop = max(if (hasAnyNote) noteTop + 2f else tableBottom + 24f, 578f)
         val sumHdrH = 36f
         val sumValH = 28f
         val sumCols = floatArrayOf(175f, 173f, 163f)

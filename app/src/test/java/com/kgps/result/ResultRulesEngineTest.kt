@@ -962,7 +962,12 @@ class ResultRulesEngineTest {
             subjectComponentPassMode = SubjectComponentPassMode.WRITTEN_AND_COMBINED,
             annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_COMPONENTS,
             absentFailPolicy = AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL,
-            meritMaxFailSubCount = 2
+            meritMaxFailSubCount = 2,
+            showTermPassFailInEditor = true,
+            showTermPassFailInDashboard = false,
+            showTermPassFailInTabulation = true,
+            showTermPassFailInReportCard = true,
+            termPassFailFormat = TermPassFailFormat.PASS_OF_TOTAL
         )
 
         val fsMap = fullyCustomized.toFirestoreMap()
@@ -1054,5 +1059,152 @@ class ResultRulesEngineTest {
         assertEquals("২", rankByStudentId["s_1"])
         assertEquals("", rankByStudentId["s_2"])
         assertEquals("", rankByStudentId["s_3"])
+    }
+
+    @Test
+    fun termPassFailBreakdown_computesPerTermEvenWhenAnnualAvgPasses_andFormatsAllModes() {
+        val defaultRules = ResultEvaluationRules()
+        assertFalse(defaultRules.showTermPassFailInEditor)
+        assertFalse(defaultRules.showTermPassFailInDashboard)
+        assertFalse(defaultRules.showTermPassFailInTabulation)
+        assertFalse(defaultRules.showTermPassFailInReportCard)
+        assertFalse(defaultRules.anyTermPassFailDisplayEnabled())
+        assertEquals(0, defaultRules.enabledTermPassFailPlaceCount())
+
+        // Term 1: BAN=25 (fail), ENG=30 (fail), others 70 -> 6 pass, 2 fail
+        // Term 2: BAN=45 (pass), ENG=35 (fail), others 70 -> 7 pass, 1 fail
+        // Term 3: BAN=70 (pass), ENG=75 (pass), others 70 -> 8 pass, 0 fail
+        // Annual Avg: BAN = (25+45+70)/3 = 46.67 >= 40, ENG = (30+35+75)/3 = 46.67 >= 40 -> 0 annual fails!
+        val st = makeClass3Student(
+            id = "pf_term",
+            roll = 1,
+            term1Marks = fullTermMarks(1, 70.0).toMutableMap().apply {
+                put(mk("BAN", 1, "CONT"), 10.0)
+                put(mk("BAN", 1, "WR"), 15.0)
+                put(mk("ENG", 1, "CONT"), 10.0)
+                put(mk("ENG", 1, "WR"), 20.0)
+            },
+            term2Marks = fullTermMarks(2, 70.0).toMutableMap().apply {
+                put(mk("BAN", 2, "CONT"), 15.0)
+                put(mk("BAN", 2, "WR"), 30.0)
+                put(mk("ENG", 2, "CONT"), 10.0)
+                put(mk("ENG", 2, "WR"), 25.0)
+            },
+            term3Marks = fullTermMarks(3, 70.0).toMutableMap().apply {
+                put(mk("ENG", 3, "CONT"), 20.0)
+                put(mk("ENG", 3, "WR"), 55.0)
+            }
+        )
+
+        val annualEval = ResultRulesEngine.evaluateStudent(st, defaultRules, listOf(1, 2, 3))
+        assertTrue(annualEval.allSubjectsPassed)
+        assertTrue(annualEval.failedSubjectKeys.isEmpty())
+
+        val breakdown = ResultRulesEngine.termPassFailBreakdown(st, defaultRules, listOf(1, 2, 3))
+        assertEquals(3, breakdown.size)
+        assertEquals(TermPassFailSummary(term = 1, evaluatedCount = 8, passedCount = 6, failedCount = 2), breakdown[0])
+        assertEquals(TermPassFailSummary(term = 2, evaluatedCount = 8, passedCount = 7, failedCount = 1), breakdown[1])
+        assertEquals(TermPassFailSummary(term = 3, evaluatedCount = 8, passedCount = 8, failedCount = 0), breakdown[2])
+
+        assertEquals(
+            "১ম: ৬ পাশ / ২ ফেল · ২য়: ৭ পাশ / ১ ফেল · ৩য়: ৮ পাশ / ০ ফেল",
+            ResultRulesEngine.formatTermPassFailLine(breakdown, TermPassFailFormat.PASS_AND_FAIL)
+        )
+        assertEquals(
+            "১ম: ৬/৮ পাশ · ২য়: ৭/৮ পাশ · ৩য়: ৮/৮ পাশ",
+            ResultRulesEngine.formatTermPassFailLine(breakdown, TermPassFailFormat.PASS_OF_TOTAL)
+        )
+        assertEquals(
+            "১ম: ৬-২ · ২য়: ৭-১ · ৩য়: ৮-০",
+            ResultRulesEngine.formatTermPassFailLine(breakdown, TermPassFailFormat.COMPACT_DASH)
+        )
+        assertEquals(
+            "১ম: ২ ফেল · ২য়: ১ ফেল · ৩য়: সব পাশ",
+            ResultRulesEngine.formatTermPassFailLine(breakdown, TermPassFailFormat.FAIL_ONLY)
+        )
+        assertEquals(
+            "১:৬পা/২ফে",
+            ResultRulesEngine.formatTermPassFailLine(
+                listOf(breakdown[0]),
+                TermPassFailFormat.PASS_AND_FAIL,
+                useBengaliDigits = true,
+                compact = true
+            )
+        )
+        assertEquals(
+            "T1:6/8",
+            ResultRulesEngine.formatTermPassFailLine(
+                listOf(breakdown[0]),
+                TermPassFailFormat.PASS_OF_TOTAL,
+                useBengaliDigits = false,
+                compact = true
+            )
+        )
+    }
+
+    @Test
+    fun termPassFailInTabulation_isOffByDefaultAndRespectsGlobalAndPerTableOverrides() {
+        val st = makeClass3Student(
+            id = "tab_pf",
+            roll = 1,
+            term1Marks = fullTermMarks(1, 70.0).toMutableMap().apply {
+                put(mk("BAN", 1, "CONT"), 10.0)
+                put(mk("BAN", 1, "WR"), 15.0) // Term 1 fail
+            },
+            term2Marks = fullTermMarks(2, 70.0),
+            term3Marks = fullTermMarks(3, 70.0)
+        )
+
+        val defaultConfig = TabulationConfig(
+            selectedClass = 3,
+            termScope = TabulationTermScope.FINAL_AVG,
+            numeralMode = TabulationNumeralMode.BENGALI
+        )
+        val offPages = TabulationPlanner.buildPages(
+            students = listOf(st),
+            settings = Settings(resultRules = ResultEvaluationRules()),
+            config = defaultConfig
+        )
+        assertEquals("", offPages.single().rows.single().termPassFailText)
+        assertFalse(offPages.single().rows.single().hasTermPassFailIssue)
+
+        val globalOnSettings = Settings(
+            resultRules = ResultEvaluationRules(
+                showTermPassFailInTabulation = true,
+                termPassFailFormat = TermPassFailFormat.PASS_OF_TOTAL
+            )
+        )
+        val globalOnPages = TabulationPlanner.buildPages(
+            students = listOf(st),
+            settings = globalOnSettings,
+            config = defaultConfig
+        )
+        val onRow = globalOnPages.single().rows.single()
+        assertEquals("১:৭/৮ ২:৮/৮\n৩:৮/৮", onRow.termPassFailText)
+        assertTrue(onRow.hasTermPassFailIssue)
+
+        // Single-term scope omits redundant term prefix
+        val singleTermPages = TabulationPlanner.buildPages(
+            students = listOf(st),
+            settings = globalOnSettings,
+            config = defaultConfig.copy(termScope = TabulationTermScope.TERM_1)
+        )
+        assertEquals("৭/৮", singleTermPages.single().rows.single().termPassFailText)
+
+        // Per-table override OFF turns it off even when global rule is ON
+        val overrideOffPages = TabulationPlanner.buildPages(
+            students = listOf(st),
+            settings = globalOnSettings,
+            config = defaultConfig.copy(showTermPassFailOverride = false)
+        )
+        assertEquals("", overrideOffPages.single().rows.single().termPassFailText)
+
+        // Per-table override ON turns it on even when global rule is OFF
+        val overrideOnPages = TabulationPlanner.buildPages(
+            students = listOf(st),
+            settings = Settings(resultRules = ResultEvaluationRules(showTermPassFailInTabulation = false)),
+            config = defaultConfig.copy(showTermPassFailOverride = true)
+        )
+        assertEquals("১:৭পা/১ফে ২:৮পা/০ফে\n৩:৮পা/০ফে", overrideOnPages.single().rows.single().termPassFailText)
     }
 }
