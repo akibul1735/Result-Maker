@@ -44,6 +44,20 @@ enum class TabulationNumeralMode(val labelBn: String) {
     ENGLISH("English (123)")
 }
 
+enum class TabulationPrintColorMode(val labelBn: String) {
+    COLOR_DEFAULT("রঙিন (ডিফল্ট)"),
+    BW_HIGH_CONTRAST("সাদা-কালো প্রিন্ট (B&W)")
+}
+
+enum class TabulationFailMarkMode(val labelBn: String, val shortLabelBn: String) {
+    RULE_DEFAULT("নিয়ম অনুযায়ী", "নিয়ম অনুযায়ী"),
+    LARGE_STAR("বড় তারকা (★)", "★ বড়"),
+    LETTER_F("F চিহ্ন (৩৪ F)", "F চিহ্ন"),
+    CROSS_X("ক্রস (৩৪×)", "× ক্রস"),
+    BRACKETS("বন্ধনী ([৩৪])", "[৩৪]"),
+    NO_SYMBOL("চিহ্ন ছাড়া", "চিহ্ন ছাড়া")
+}
+
 data class TabulationConfig(
     val selectedClass: Int = 5,
     val termScope: TabulationTermScope = TabulationTermScope.TERM_3,
@@ -65,7 +79,12 @@ data class TabulationConfig(
     val showMeritRank: Boolean = true,
     val showFailCount: Boolean = true,
     val showSummaryFooter: Boolean = true,
-    val customTitle: String = ""
+    val customTitle: String = "",
+    val printColorMode: TabulationPrintColorMode = TabulationPrintColorMode.COLOR_DEFAULT,
+    val failMarkMode: TabulationFailMarkMode = TabulationFailMarkMode.RULE_DEFAULT,
+    val failCellShading: Boolean = false,
+    val failCellUnderline: Boolean = false,
+    val failCellBox: Boolean = false
 ) {
     val safeMarginInches: Float get() = marginInches.coerceIn(0.15f, 0.75f)
     val safeMarginPt: Float get() = safeMarginInches * 72f
@@ -158,6 +177,24 @@ object TabulationPlanner {
         "PE" -> "স্বাস্থ্য"
         "ART" -> "শিল্প"
         else -> sub.bn.take(8)
+    }
+
+    private fun formatTabulationFailCell(
+        rawValueText: String,
+        failed: Boolean,
+        rules: ResultEvaluationRules,
+        config: TabulationConfig
+    ): String {
+        if (!failed || !rules.showFailIndicator) return rawValueText
+        return when (config.failMarkMode) {
+            TabulationFailMarkMode.RULE_DEFAULT ->
+                ResultRulesEngine.formatTermTotalCell(rawValueText, true, rules)
+            TabulationFailMarkMode.LARGE_STAR -> "$rawValueText*"
+            TabulationFailMarkMode.LETTER_F -> "$rawValueText F"
+            TabulationFailMarkMode.CROSS_X -> "${rawValueText}×"
+            TabulationFailMarkMode.BRACKETS -> "[$rawValueText]"
+            TabulationFailMarkMode.NO_SYMBOL -> rawValueText
+        }
     }
 
     fun buildSubjectGroups(
@@ -283,7 +320,7 @@ object TabulationPlanner {
                                 subAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = true)
                                 hasSub -> {
                                     val raw = formatNum(student.total(sub, scopedTerm, precision), config.numeralMode, precision)
-                                    val txt = ResultRulesEngine.formatTermTotalCell(raw, subFailed, rules)
+                                    val txt = formatTabulationFailCell(raw, subFailed, rules, config)
                                     TabulationCellValue(txt, isFailed = subFailed && rules.showFailIndicator, isBold = true)
                                 }
                                 else -> TabulationCellValue("")
@@ -316,7 +353,7 @@ object TabulationPlanner {
                                     termAbs -> TabulationCellValue("A", isAbsent = showAbsAsFail, isBold = false)
                                     hasTermSub -> {
                                         val raw = formatNum(student.total(sub, tNum, precision), config.numeralMode, precision)
-                                        val txt = ResultRulesEngine.formatTermTotalCell(raw, termFailed, rules)
+                                        val txt = formatTabulationFailCell(raw, termFailed, rules, config)
                                         TabulationCellValue(
                                             text = txt,
                                             isFailed = termFailed && rules.showFailIndicator,
@@ -335,7 +372,7 @@ object TabulationPlanner {
                                 } else {
                                     val avg = ResultRulesEngine.subjectAvg(student, sub, activeTerms, precision)
                                     val raw = formatNum(avg, config.numeralMode, precision)
-                                    val txt = ResultRulesEngine.formatTermTotalCell(raw, subAvgFailed, rules)
+                                    val txt = formatTabulationFailCell(raw, subAvgFailed, rules, config)
                                     TabulationCellValue(
                                         text = txt,
                                         isFailed = subAvgFailed && rules.showFailIndicator,

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.pdf.PdfDocument
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -16,7 +17,10 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import java.io.FileOutputStream
 import java.io.OutputStream
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 object TabulationPdfGen {
 
@@ -184,6 +188,12 @@ object TabulationPdfGen {
         val width: Float
     )
 
+    private enum class TabulationStarRenderMode {
+        NONE,
+        CRISP_ASTERISK,
+        FILLED_STAR
+    }
+
     internal fun drawPage(
         ctx: Context?,
         c: Canvas,
@@ -191,18 +201,40 @@ object TabulationPdfGen {
         settings: Settings,
         darkPreview: Boolean = false
     ) {
+        val cfg = page.config
+        val isBwPrint = cfg.printColorMode == TabulationPrintColorMode.BW_HIGH_CONTRAST
         val pal = DocPreviewTheme.palette(darkPreview)
         val borderPaint = makeStrokePaint(pal.borderMedium, 0.65f)
         val strongBorderPaint = makeStrokePaint(pal.borderStrong, 0.95f)
         val headerBgPaint = makeFillPaint(pal.headerFill)
         val subHeaderBgPaint = makeFillPaint(pal.subHeaderFill)
         val zebraBgPaint = makeFillPaint(pal.zebraFill)
-        val summaryBgPaint = makeFillPaint(if (darkPreview) pal.softTealFill else 0xFFCCFBF1.toInt())
+        val summaryBgPaint = makeFillPaint(
+            when {
+                darkPreview -> pal.softTealFill
+                isBwPrint -> 0xFFE2E8F0.toInt()
+                else -> 0xFFCCFBF1.toInt()
+            }
+        )
         val inkDark = pal.inkPrimary
         val inkMuted = if (darkPreview) pal.inkMuted else 0xFF475569.toInt()
-        val inkFail = pal.failText
+        val inkFail = when {
+            isBwPrint && darkPreview -> pal.inkPrimary
+            isBwPrint -> Color.BLACK
+            else -> pal.failText
+        }
+        val failBgPaint = makeFillPaint(
+            when {
+                darkPreview -> pal.failFill
+                isBwPrint -> 0xFFD9DEE5.toInt()
+                else -> pal.failFill
+            }
+        )
+        val failBoxPaint = makeStrokePaint(inkFail, if (isBwPrint) 0.78f else 0.65f)
+        val failUnderlinePaint = makeStrokePaint(inkFail, if (isBwPrint) 0.85f else 0.68f).apply {
+            strokeCap = Paint.Cap.ROUND
+        }
 
-        val cfg = page.config
         val w = cfg.pageSize.widthPt.toFloat()
         val h = cfg.pageSize.heightPt.toFloat()
         val margin = cfg.safeMarginPt
@@ -337,7 +369,7 @@ object TabulationPdfGen {
 
         page.rows.forEachIndexed { rIdx, row ->
             val ry = tableTop + totalHdrH + rIdx * rowH
-            if (rIdx % 2 == 1) {
+            if (rIdx % 2 == 1 && !isBwPrint) {
                 c.drawRect(left, ry, right, ry + rowH, zebraBgPaint)
             }
 
@@ -353,13 +385,31 @@ object TabulationPdfGen {
             // Subject marks
             row.subjectCells.forEach { cells ->
                 cells.forEach { cell ->
-                    val ink = when {
-                        cell.isAbsent || cell.isFailed -> inkFail
-                        else -> inkDark
+                    val isFailOrAbs = cell.isAbsent || cell.isFailed
+                    val ink = if (isFailOrAbs) inkFail else inkDark
+                    val starMode = when {
+                        !cell.isFailed || !cell.text.endsWith("*") -> TabulationStarRenderMode.NONE
+                        cfg.failMarkMode == TabulationFailMarkMode.LARGE_STAR -> TabulationStarRenderMode.FILLED_STAR
+                        else -> TabulationStarRenderMode.CRISP_ASTERISK
                     }
                     drawCenteredCell(
-                        ctx, c, cell.text, x, ry, subColW, rowH,
-                        dataFontBase, cell.isBold, bnFont, enFont, ink, borderPaint
+                        ctx = ctx,
+                        c = c,
+                        text = cell.text,
+                        x = x,
+                        y = ry,
+                        w = subColW,
+                        h = rowH,
+                        size = dataFontBase,
+                        bold = cell.isBold || (isBwPrint && isFailOrAbs),
+                        bnFont = bnFont,
+                        enFont = enFont,
+                        color = ink,
+                        borderPaint = borderPaint,
+                        bgPaint = if (isFailOrAbs && cfg.failCellShading) failBgPaint else null,
+                        boxPaint = if (isFailOrAbs && cfg.failCellBox) failBoxPaint else null,
+                        underlinePaint = if (isFailOrAbs && cfg.failCellUnderline) failUnderlinePaint else null,
+                        starMode = starMode
                     )
                     x += subColW
                 }
@@ -376,16 +426,33 @@ object TabulationPdfGen {
                     "FAIL_COUNT" -> row.failCountText
                     else -> ""
                 }
+                val isSummaryFail = (sc.id == "FAIL_COUNT" && row.coreFailCount > 0) ||
+                    (!row.isPromoted && row.hasAnyData && (sc.id == "GRADE" || sc.id == "TOTAL"))
                 val isBold = sc.id == "TOTAL" ||
                     sc.id == "GRADE" ||
                     sc.id == "RANK" ||
-                    (sc.id == "FAIL_COUNT" && row.coreFailCount > 0)
-                val ink = when {
-                    sc.id == "FAIL_COUNT" && row.coreFailCount > 0 -> inkFail
-                    !row.isPromoted && row.hasAnyData && (sc.id == "GRADE" || sc.id == "TOTAL") -> inkFail
-                    else -> inkDark
-                }
-                drawCenteredCell(ctx, c, txt, x, ry, sc.width, rowH, dataFontBase, isBold, bnFont, enFont, ink, borderPaint)
+                    (sc.id == "FAIL_COUNT" && row.coreFailCount > 0) ||
+                    (isBwPrint && isSummaryFail)
+                val ink = if (isSummaryFail) inkFail else inkDark
+                drawCenteredCell(
+                    ctx = ctx,
+                    c = c,
+                    text = txt,
+                    x = x,
+                    y = ry,
+                    w = sc.width,
+                    h = rowH,
+                    size = dataFontBase,
+                    bold = isBold,
+                    bnFont = bnFont,
+                    enFont = enFont,
+                    color = ink,
+                    borderPaint = borderPaint,
+                    bgPaint = if (isSummaryFail && cfg.failCellShading) failBgPaint else null,
+                    boxPaint = if (isSummaryFail && cfg.failCellBox) failBoxPaint else null,
+                    underlinePaint = if (isSummaryFail && cfg.failCellUnderline) failUnderlinePaint else null,
+                    starMode = TabulationStarRenderMode.NONE
+                )
                 x += sc.width
             }
 
@@ -441,16 +508,116 @@ object TabulationPdfGen {
         bnFont: String,
         enFont: String,
         color: Int,
-        borderPaint: Paint
+        borderPaint: Paint,
+        bgPaint: Paint? = null,
+        boxPaint: Paint? = null,
+        underlinePaint: Paint? = null,
+        starMode: TabulationStarRenderMode = TabulationStarRenderMode.NONE
     ) {
+        if (bgPaint != null) {
+            c.drawRect(x, y, x + w, y + h, bgPaint)
+        }
         c.drawRect(x, y, x + w, y + h, borderPaint)
+        if (boxPaint != null) {
+            val inset = 1.15f
+            if (w > inset * 3f && h > inset * 3f) {
+                c.drawRect(x + inset, y + inset, x + w - inset, y + h - inset, boxPaint)
+            }
+        }
         if (text.isBlank()) return
         val pad = if (w < 20f) 2.2f else 3.2f
         val dp = PdfGen.dualPaint(ctx, size, bold, bnFont, enFont, color)
-        PdfGen.shrinkMixedToFit(dp, text, (w - pad).coerceAtLeast(6f), step = 0.2f, minSize = 4.2f)
+        val availW = (w - pad).coerceAtLeast(6f)
+
+        if (starMode != TabulationStarRenderMode.NONE && text.endsWith("*")) {
+            val baseText = text.removeSuffix("*")
+            val starGap = 1.0f
+            val reservedStar = (size * 0.56f).coerceIn(3.2f, 5.2f)
+            PdfGen.shrinkMixedToFit(dp, baseText, (availW - starGap - reservedStar).coerceAtLeast(4f), step = 0.2f, minSize = 4.2f)
+            val fm = dp.bn.fontMetrics
+            val ty = y + h / 2f - (fm.ascent + fm.descent) / 2f
+            val textW = PdfGen.measureMixedText(baseText, dp)
+            val starR = (dp.textSize * if (starMode == TabulationStarRenderMode.FILLED_STAR) 0.27f else 0.24f)
+                .coerceIn(1.5f, 2.5f)
+            val starDiam = starR * 2f
+            val totalW = textW + starGap + starDiam
+            val startX = x + (w - totalW) / 2f
+            PdfGen.drawMixedText(c, baseText, startX, ty, dp, Paint.Align.LEFT)
+
+            val cx = startX + textW + starGap + starR
+            val cy = (ty + fm.ascent * 0.54f).coerceIn(y + starR + 1.2f, y + h / 2f)
+            if (starMode == TabulationStarRenderMode.FILLED_STAR) {
+                drawFilledStar(c, cx, cy, starR, starR * 0.44f, color)
+            } else {
+                drawCrispAsterisk(c, cx, cy, starR, dp.textSize, color)
+            }
+
+            if (underlinePaint != null) {
+                val lineY = (ty + fm.descent * 0.65f + 0.85f).coerceAtMost(y + h - 1.5f)
+                val uLeft = (startX - 0.8f).coerceAtLeast(x + 1.5f)
+                val uRight = (startX + totalW + 0.8f).coerceAtMost(x + w - 1.5f)
+                if (uRight > uLeft) c.drawLine(uLeft, lineY, uRight, lineY, underlinePaint)
+            }
+            return
+        }
+
+        PdfGen.shrinkMixedToFit(dp, text, availW, step = 0.2f, minSize = 4.2f)
         val fm = dp.bn.fontMetrics
         val ty = y + h / 2f - (fm.ascent + fm.descent) / 2f
         PdfGen.drawMixedText(c, text, x + w / 2f, ty, dp, Paint.Align.CENTER)
+        if (underlinePaint != null) {
+            val textW = PdfGen.measureMixedText(text, dp)
+            val lineY = (ty + fm.descent * 0.65f + 0.85f).coerceAtMost(y + h - 1.5f)
+            val uLeft = (x + w / 2f - textW / 2f - 0.9f).coerceAtLeast(x + 1.5f)
+            val uRight = (x + w / 2f + textW / 2f + 0.9f).coerceAtMost(x + w - 1.5f)
+            if (uRight > uLeft) c.drawLine(uLeft, lineY, uRight, lineY, underlinePaint)
+        }
+    }
+
+    private fun drawFilledStar(
+        c: Canvas,
+        cx: Float,
+        cy: Float,
+        outerR: Float,
+        innerR: Float,
+        color: Int
+    ) {
+        val path = Path()
+        for (i in 0 until 10) {
+            val r = if (i % 2 == 0) outerR else innerR
+            val angle = -PI / 2.0 + i * (PI / 5.0)
+            val px = cx + (r * cos(angle)).toFloat()
+            val py = cy + (r * sin(angle)).toFloat()
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.FILL
+        }
+        c.drawPath(path, paint)
+    }
+
+    private fun drawCrispAsterisk(
+        c: Canvas,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        fontSize: Float,
+        color: Int
+    ) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = (fontSize * 0.115f).coerceIn(0.68f, 1.05f)
+        }
+        for (i in 0 until 3) {
+            val angle = -PI / 2.0 + i * (PI / 3.0)
+            val dx = (radius * cos(angle)).toFloat()
+            val dy = (radius * sin(angle)).toFloat()
+            c.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, paint)
+        }
     }
 
     private fun drawMultilineCenteredCell(

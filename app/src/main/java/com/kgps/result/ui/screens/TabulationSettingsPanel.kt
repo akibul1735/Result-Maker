@@ -98,12 +98,14 @@ import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.PdfGen
 import com.kgps.result.Settings
 import com.kgps.result.TabulationConfig
+import com.kgps.result.TabulationFailMarkMode
 import com.kgps.result.TabulationFinalDisplay
 import com.kgps.result.TabulationHeaderStyle
 import com.kgps.result.TabulationNumeralMode
 import com.kgps.result.TabulationPageSize
 import com.kgps.result.TabulationPageSpec
 import com.kgps.result.TabulationPdfGen
+import com.kgps.result.TabulationPrintColorMode
 import com.kgps.result.TabulationSortOrder
 import com.kgps.result.TabulationSubjectDisplay
 import com.kgps.result.TabulationTermScope
@@ -567,6 +569,9 @@ internal fun TabulationUnifiedSettingsPanel(
         (config.termScope == TabulationTermScope.FINAL_AVG && config.finalDisplay != TabulationFinalDisplay.AVG_ONLY)
 
     val moreSummary = buildString {
+        if (config.printColorMode == TabulationPrintColorMode.BW_HIGH_CONTRAST) {
+            append("B&W প্রিন্ট · ")
+        }
         append(activeBnFontName)
         append(" · ")
         append(config.numeralMode.labelBn)
@@ -850,6 +855,116 @@ internal fun TabulationUnifiedSettingsPanel(
                             fontSize = 9.8.sp,
                             fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
                             color = if (checked) Color.White else SlateText,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5b. Print Color Mode (Color vs High-Contrast B&W) & Fail Cell Highlight Options
+        AdmitSegmentedOptionBar(
+            items = TabulationPrintColorMode.entries.map { it to it.labelBn },
+            selected = config.printColorMode,
+            onSelect = { mode ->
+                val next = if (mode == TabulationPrintColorMode.BW_HIGH_CONTRAST &&
+                    !config.failCellShading &&
+                    !config.failCellUnderline &&
+                    !config.failCellBox
+                ) {
+                    config.copy(
+                        printColorMode = mode,
+                        failCellShading = true,
+                        failCellUnderline = true
+                    )
+                } else {
+                    config.copy(printColorMode = mode)
+                }
+                onUpdateConfig(next)
+            },
+            tagPrefix = "tabulation_print_mode"
+        )
+
+        val failHighlightToggles = listOf(
+            Triple("ধূসর/রঙিন শেড", config.failCellShading, "tab_fail_shade") to { v: Boolean -> config.copy(failCellShading = v) },
+            Triple("নিচে দাগ", config.failCellUnderline, "tab_fail_underline") to { v: Boolean -> config.copy(failCellUnderline = v) },
+            Triple("ভেতরের বক্স", config.failCellBox, "tab_fail_box") to { v: Boolean -> config.copy(failCellBox = v) }
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "ফেইল ঘরে:",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SlateMuted,
+                modifier = Modifier.padding(end = 2.dp)
+            )
+            failHighlightToggles.forEach { (meta, updater) ->
+                val (label, checked, tag) = meta
+                Surface(
+                    onClick = { onUpdateConfig(updater(!checked)) },
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (checked) TealPrimary else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (checked) TealPrimary else SlateOutline),
+                    modifier = Modifier.heightIn(min = 32.dp).testTag(tag)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        if (checked) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                        }
+                        Text(
+                            label,
+                            fontSize = 10.sp,
+                            fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
+                            color = if (checked) Color.White else SlateText,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "ফেইল চিহ্ন:",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SlateMuted,
+                modifier = Modifier.padding(end = 2.dp)
+            )
+            TabulationFailMarkMode.entries.forEach { markMode ->
+                val isSel = config.failMarkMode == markMode
+                Surface(
+                    onClick = { onUpdateConfig(config.copy(failMarkMode = markMode)) },
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isSel) TealPrimary else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (isSel) TealPrimary else SlateOutline),
+                    modifier = Modifier.heightIn(min = 32.dp).testTag("tab_fail_mark_${markMode.name}")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            markMode.shortLabelBn,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) Color.White else SlateText,
                             maxLines = 1
                         )
                     }

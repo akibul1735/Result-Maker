@@ -30,6 +30,11 @@ object TabulationLocalStore {
         put("showFailCount", cfg.showFailCount)
         put("showSummaryFooter", cfg.showSummaryFooter)
         put("customTitle", cfg.customTitle)
+        put("printColorMode", cfg.printColorMode.name)
+        put("failMarkMode", cfg.failMarkMode.name)
+        put("failCellShading", cfg.failCellShading)
+        put("failCellUnderline", cfg.failCellUnderline)
+        put("failCellBox", cfg.failCellBox)
     }
 
     fun decodeConfigJson(
@@ -77,7 +82,14 @@ object TabulationLocalStore {
                 showMeritRank = o.optBoolean("showMeritRank", fallback.showMeritRank),
                 showFailCount = o.optBoolean("showFailCount", fallback.showFailCount),
                 showSummaryFooter = o.optBoolean("showSummaryFooter", fallback.showSummaryFooter),
-                customTitle = o.optString("customTitle", fallback.customTitle)
+                customTitle = o.optString("customTitle", fallback.customTitle),
+                printColorMode = runCatching { TabulationPrintColorMode.valueOf(o.optString("printColorMode")) }
+                    .getOrDefault(fallback.printColorMode),
+                failMarkMode = runCatching { TabulationFailMarkMode.valueOf(o.optString("failMarkMode")) }
+                    .getOrDefault(fallback.failMarkMode),
+                failCellShading = o.optBoolean("failCellShading", fallback.failCellShading),
+                failCellUnderline = o.optBoolean("failCellUnderline", fallback.failCellUnderline),
+                failCellBox = o.optBoolean("failCellBox", fallback.failCellBox)
             )
         } catch (_: Exception) {
             fallback

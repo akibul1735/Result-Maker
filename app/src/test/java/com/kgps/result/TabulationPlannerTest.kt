@@ -362,7 +362,12 @@ class TabulationPlannerTest {
             showMeritRank = false,
             showFailCount = false,
             showSummaryFooter = false,
-            customTitle = "বার্ষিক ফলাফল ২০২৬"
+            customTitle = "বার্ষিক ফলাফল ২০২৬",
+            printColorMode = TabulationPrintColorMode.BW_HIGH_CONTRAST,
+            failMarkMode = TabulationFailMarkMode.BRACKETS,
+            failCellShading = true,
+            failCellUnderline = true,
+            failCellBox = true
         )
         val json = TabulationLocalStore.encodeConfigJson(original)
         val restored = TabulationLocalStore.decodeConfigJson(
@@ -420,5 +425,55 @@ class TabulationPlannerTest {
             paperH = 600f
         )
         assertEquals(null, unzoomed)
+    }
+
+    @Test
+    fun buildPages_failMarkModes_formatFailedCellsAccurately() {
+        val settings = Settings()
+        val stu = makeSampleStudent(
+            id = "s_fail_fmt",
+            cls = 5,
+            roll = 1,
+            name = "তানহা",
+            banCont = 10.0, banWr = 24.0, // 34 -> fail
+            engCont = 20.0, engWr = 40.0, // 60 -> pass
+            mathCont = 15.0, mathWr = 35.0
+        )
+
+        fun banTot(mode: TabulationFailMarkMode): TabulationCellValue {
+            val pages = TabulationPlanner.buildPages(
+                students = listOf(stu),
+                settings = settings,
+                config = TabulationConfig(
+                    selectedClass = 5,
+                    termScope = TabulationTermScope.TERM_1,
+                    numeralMode = TabulationNumeralMode.BENGALI,
+                    failMarkMode = mode
+                )
+            )
+            return pages.single().rows.single().subjectCells[0].last()
+        }
+
+        assertEquals("৩৪*", banTot(TabulationFailMarkMode.RULE_DEFAULT).text)
+        assertEquals("৩৪*", banTot(TabulationFailMarkMode.LARGE_STAR).text)
+        assertEquals("৩৪ F", banTot(TabulationFailMarkMode.LETTER_F).text)
+        assertEquals("৩৪×", banTot(TabulationFailMarkMode.CROSS_X).text)
+        assertEquals("[৩৪]", banTot(TabulationFailMarkMode.BRACKETS).text)
+        assertEquals("৩৪", banTot(TabulationFailMarkMode.NO_SYMBOL).text)
+        assertTrue(banTot(TabulationFailMarkMode.NO_SYMBOL).isFailed)
+
+        val engPages = TabulationPlanner.buildPages(
+            students = listOf(stu),
+            settings = settings,
+            config = TabulationConfig(
+                selectedClass = 5,
+                termScope = TabulationTermScope.TERM_1,
+                numeralMode = TabulationNumeralMode.BENGALI,
+                failMarkMode = TabulationFailMarkMode.BRACKETS
+            )
+        )
+        val engTot = engPages.single().rows.single().subjectCells[1].last()
+        assertEquals("৬০", engTot.text)
+        assertFalse(engTot.isFailed)
     }
 }
