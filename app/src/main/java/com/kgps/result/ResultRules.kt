@@ -96,6 +96,99 @@ enum class MarkDecimalPrecision(
     }
 }
 
+enum class SubjectComponentPassMode(
+    val id: String,
+    val labelBn: String,
+    val shortLabelBn: String,
+    val descriptionBn: String
+) {
+    COMBINED(
+        id = "COMBINED",
+        labelBn = "মিলিত মোট (ধারাবাহিক + সামষ্টিক ৪০%)",
+        shortLabelBn = "মিলিত ৪০%",
+        descriptionBn = "ধারাবাহিক ও সামষ্টিক যোগ করে বিষয়ের পূর্ণমানের ন্যূনতম পাশ শতাংশ পেলে পাস"
+    ),
+    BOTH_SEPARATE(
+        id = "BOTH_SEPARATE",
+        labelBn = "উভয় অংশে আলাদা ৪০% (ধারাবাহিক + সামষ্টিক)",
+        shortLabelBn = "উভয় অংশ আলাদা",
+        descriptionBn = "ধারাবাহিক ও সামষ্টিক প্রতিটি অংশে আলাদাভাবে পাশ শতাংশ পেতে হবে (লিখিতবিহীন বিষয়ে শুধু ধারাবাহিক)"
+    ),
+    WRITTEN_AND_COMBINED(
+        id = "WRITTEN_AND_COMBINED",
+        labelBn = "সামষ্টিক ৪০% + মিলিত মোট ৪০%",
+        shortLabelBn = "সামষ্টিক + মিলিত",
+        descriptionBn = "সামষ্টিক (লিখিত) অংশে আলাদা পাশ শতাংশ ও সম্মিলিত মোট নম্বরে পাশ শতাংশ পেতে হবে"
+    );
+
+    companion object {
+        fun fromId(raw: String?): SubjectComponentPassMode =
+            entries.firstOrNull { it.id == raw?.trim() } ?: COMBINED
+    }
+}
+
+enum class AnnualPassAggregationMode(
+    val id: String,
+    val labelBn: String,
+    val shortLabelBn: String,
+    val descriptionBn: String
+) {
+    ANNUAL_AVG_TOTAL(
+        id = "ANNUAL_AVG_TOTAL",
+        labelBn = "৩ প্রান্তিকের গড়/মোট ৪০% (বর্তমান)",
+        shortLabelBn = "৩ প্রান্তিকের গড়",
+        descriptionBn = "সক্রিয় প্রান্তিকগুলোর মোট গড় নম্বর পাশ শতাংশ পেলেই বার্ষিক পাস"
+    ),
+    ANNUAL_AVG_COMPONENTS(
+        id = "ANNUAL_AVG_COMPONENTS",
+        labelBn = "৩ প্রান্তিকের গড়ে অংশভিত্তিক আলাদা ৪০%",
+        shortLabelBn = "গড় অংশভিত্তিক",
+        descriptionBn = "সক্রিয় প্রান্তিকগুলোর ধারাবাহিকের গড় এবং সামষ্টিকের গড় আলাদাভাবে পাশ শতাংশ পেতে হবে"
+    ),
+    EVERY_TERM_MUST_PASS(
+        id = "EVERY_TERM_MUST_PASS",
+        labelBn = "প্রতি প্রান্তিকে আলাদাভাবে পাস বাধ্যতামূলক",
+        shortLabelBn = "সব প্রান্তিকে পাস",
+        descriptionBn = "প্রবেশকৃত প্রতিটি প্রান্তিকেই বিষয়টি পাস করতে হবে; ১টি প্রান্তিকে ফেল করলেও বার্ষিকে ফেল"
+    );
+
+    companion object {
+        fun fromId(raw: String?): AnnualPassAggregationMode =
+            entries.firstOrNull { it.id == raw?.trim() } ?: ANNUAL_AVG_TOTAL
+    }
+}
+
+enum class AbsentFailPolicy(
+    val id: String,
+    val labelBn: String,
+    val shortLabelBn: String,
+    val descriptionBn: String
+) {
+    ANY_ABSENT_IS_FAIL(
+        id = "ANY_ABSENT_IS_FAIL",
+        labelBn = "যেকোনো অংশে অনুপস্থিত (A) থাকলেই ফেল (বর্তমান)",
+        shortLabelBn = "A থাকলেই ফেল",
+        descriptionBn = "কোনো প্রান্তিকের ধারাবাহিক বা সামষ্টিকে 'A' থাকলে ওই প্রান্তিক এবং বার্ষিকে বিষয়টি অকৃতকার্য হবে"
+    ),
+    PASS_IF_AVG_OR_TOTAL_PASSES(
+        id = "PASS_IF_AVG_OR_TOTAL_PASSES",
+        labelBn = "A-কে ০ ধরে মোট/গড় ৪০% হলে পাস (নমনীয়)",
+        shortLabelBn = "A = ০ (গড়ে পাস)",
+        descriptionBn = "ধারাবাহিক (০/A/নম্বর) + সামষ্টিক >= ৪০% হলে প্রান্তিকে পাস, এবং ৩ প্রান্তিকের গড় >= ৪০% হলে ফেল কাউন্ট হবে না"
+    ),
+    WRITTEN_ABSENT_ONLY_FAIL(
+        id = "WRITTEN_ABSENT_ONLY_FAIL",
+        labelBn = "শুধু সামষ্টিক (WR)-এ অনুপস্থিত (A) থাকলে ফেল",
+        shortLabelBn = "শুধু লিখিত A = ফেল",
+        descriptionBn = "সামষ্টিক পরীক্ষায় 'A' থাকলে ফেল; ধারাবাহিকে 'A' থাকলেও মোট/গড় ৪০%+ হলে পাস"
+    );
+
+    companion object {
+        fun fromId(raw: String?): AbsentFailPolicy =
+            entries.firstOrNull { it.id == raw?.trim() } ?: ANY_ABSENT_IS_FAIL
+    }
+}
+
 data class OfficialGuidelineItem(
     val id: String,
     val sectionLabelBn: String,
@@ -234,9 +327,18 @@ data class ResultEvaluationRules(
     val rollOrderSequence: RollOrderSequence = RollOrderSequence.MERIT_REPEATER_NEW,
 
     // নম্বর, গড় ও শতাংশ প্রদর্শনে দশমিক ঘরের সংখ্যা (০ = পূর্ণসংখ্যা, ১ = ১ ঘর, ২ = ২ ঘর)
-    val markDecimalPrecision: MarkDecimalPrecision = MarkDecimalPrecision.TWO_DECIMALS
+    val markDecimalPrecision: MarkDecimalPrecision = MarkDecimalPrecision.TWO_DECIMALS,
+
+    // বিষয়ের ভেতরের অংশভিত্তিক পাস ধরন, বার্ষিক গড়/প্রতি প্রান্তিক হিসাব এবং অনুপস্থিত (A) নীতি
+    val subjectComponentPassMode: SubjectComponentPassMode = SubjectComponentPassMode.COMBINED,
+    val annualPassAggregationMode: AnnualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_TOTAL,
+    val absentFailPolicy: AbsentFailPolicy =
+        if (absentCountsAsFail) AbsentFailPolicy.ANY_ABSENT_IS_FAIL else AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
 ) {
     fun isGuidelineIgnored(id: String): Boolean = id in ignoredGuidelineIds
+
+    fun effectiveAbsentFailPolicy(): AbsentFailPolicy =
+        if (!absentCountsAsFail) AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES else absentFailPolicy
 
     fun effectiveLowerCoreKeys(): Set<String> =
         if (useCustomSubjectSelection) {
@@ -252,38 +354,83 @@ data class ResultEvaluationRules(
             DEFAULT_CORE_UPPER_SUBJECTS
         }
 
-    fun toFirestoreMap(): Map<String, Any> = mapOf(
-        "attendanceRuleEnabled" to attendanceRuleEnabled,
-        "minAttendancePct" to minAttendancePct.coerceIn(1.0, 100.0),
-        "subjectPassRuleEnabled" to subjectPassRuleEnabled,
-        "regularPassPct" to regularPassPct.coerceIn(1.0, 100.0),
-        "showFailIndicator" to showFailIndicator,
-        "failIndicatorStyle" to failIndicatorStyle.id,
-        "specialNeedsRuleEnabled" to specialNeedsRuleEnabled,
-        "specialNeedsPassPct" to specialNeedsPassPct.coerceIn(1.0, 100.0),
-        "promotionCheckAvgPass" to promotionCheckAvgPass,
-        "promotionCheckAttendance" to promotionCheckAttendance,
-        "promotionCheckAllSubjects" to promotionCheckAllSubjects,
-        "meritTierAllSubPassFirst" to meritTierAllSubPassFirst,
-        "meritTierAvgPassEnabled" to meritTierAvgPassEnabled,
-        "meritFailSubCountPriority" to meritFailSubCountPriority,
-        "meritRankForFailedStudents" to meritRankForFailedStudents,
-        "dynamicTermAveraging" to dynamicTermAveraging,
-        "absentCountsAsFail" to absentCountsAsFail,
-        "jointMeritEnabled" to jointMeritEnabled,
-        "tieBreakAttendance" to tieBreakAttendance,
-        "tieBreakTraits" to tieBreakTraits,
-        "tieBreakPrevRoll" to tieBreakPrevRoll,
-        "coreSubjectsOnlyEnabled" to coreSubjectsOnlyEnabled,
-        "excludedSubjectsShowFailIndicator" to excludedSubjectsShowFailIndicator,
-        "useCustomSubjectSelection" to useCustomSubjectSelection,
-        "customLowerCoreKeys" to customLowerCoreKeys.sorted(),
-        "customUpperCoreKeys" to customUpperCoreKeys.sorted(),
-        "ageBaseDate" to ageBaseDate.trim(),
-        "ignoredGuidelineIds" to ignoredGuidelineIds.sorted(),
-        "rollOrderSequence" to rollOrderSequence.id,
-        "markDecimalPrecision" to markDecimalPrecision.id
-    )
+    fun toFirestoreMap(): Map<String, Any> {
+        val map = linkedMapOf<String, Any>(
+            "attendanceRuleEnabled" to attendanceRuleEnabled,
+            "minAttendancePct" to minAttendancePct.coerceIn(1.0, 100.0),
+            "subjectPassRuleEnabled" to subjectPassRuleEnabled,
+            "regularPassPct" to regularPassPct.coerceIn(1.0, 100.0),
+            "showFailIndicator" to showFailIndicator,
+            "failIndicatorStyle" to failIndicatorStyle.id,
+            "specialNeedsRuleEnabled" to specialNeedsRuleEnabled,
+            "specialNeedsPassPct" to specialNeedsPassPct.coerceIn(1.0, 100.0),
+            "promotionCheckAvgPass" to promotionCheckAvgPass,
+            "promotionCheckAttendance" to promotionCheckAttendance,
+            "promotionCheckAllSubjects" to promotionCheckAllSubjects,
+            "meritTierAllSubPassFirst" to meritTierAllSubPassFirst,
+            "meritTierAvgPassEnabled" to meritTierAvgPassEnabled,
+            "meritFailSubCountPriority" to meritFailSubCountPriority,
+            "meritRankForFailedStudents" to meritRankForFailedStudents,
+            "dynamicTermAveraging" to dynamicTermAveraging,
+            "absentCountsAsFail" to absentCountsAsFail,
+            "jointMeritEnabled" to jointMeritEnabled,
+            "tieBreakAttendance" to tieBreakAttendance,
+            "tieBreakTraits" to tieBreakTraits,
+            "tieBreakPrevRoll" to tieBreakPrevRoll,
+            "coreSubjectsOnlyEnabled" to coreSubjectsOnlyEnabled,
+            "excludedSubjectsShowFailIndicator" to excludedSubjectsShowFailIndicator,
+            "useCustomSubjectSelection" to useCustomSubjectSelection,
+            "rollOrderSequence" to rollOrderSequence.id,
+            "markDecimalPrecision" to markDecimalPrecision.id
+        )
+        if (useCustomSubjectSelection || customLowerCoreKeys != DEFAULT_CORE_LOWER_SUBJECTS) {
+            map["customLowerCoreKeys"] = customLowerCoreKeys.sorted()
+        }
+        if (useCustomSubjectSelection || customUpperCoreKeys != DEFAULT_CORE_UPPER_SUBJECTS) {
+            map["customUpperCoreKeys"] = customUpperCoreKeys.sorted()
+        }
+        val cleanAgeBaseDate = ageBaseDate.trim()
+        if (cleanAgeBaseDate.isNotEmpty()) {
+            map["ageBaseDate"] = cleanAgeBaseDate
+        }
+        if (ignoredGuidelineIds.isNotEmpty()) {
+            map["ignoredGuidelineIds"] = ignoredGuidelineIds.sorted()
+        }
+        val effAbsentPolicy = effectiveAbsentFailPolicy()
+        val hasCustomPassModes = subjectComponentPassMode != SubjectComponentPassMode.COMBINED ||
+            annualPassAggregationMode != AnnualPassAggregationMode.ANNUAL_AVG_TOTAL ||
+            effAbsentPolicy == AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL
+        if (hasCustomPassModes) {
+            map["passEvalModes"] = "${subjectComponentPassMode.id}|${annualPassAggregationMode.id}|${effAbsentPolicy.id}"
+        }
+        if (map.size > 30) {
+            val defaultRemovable = listOf<Pair<String, Any>>(
+                "excludedSubjectsShowFailIndicator" to false,
+                "useCustomSubjectSelection" to false,
+                "jointMeritEnabled" to false,
+                "tieBreakAttendance" to false,
+                "tieBreakTraits" to false,
+                "attendanceRuleEnabled" to false,
+                "promotionCheckAttendance" to false,
+                "promotionCheckAllSubjects" to false,
+                "coreSubjectsOnlyEnabled" to false,
+                "failIndicatorStyle" to FailIndicatorStyle.ASTERISK.id,
+                "rollOrderSequence" to RollOrderSequence.MERIT_REPEATER_NEW.id,
+                "markDecimalPrecision" to MarkDecimalPrecision.TWO_DECIMALS.id,
+                "regularPassPct" to 40.0,
+                "specialNeedsPassPct" to 33.0,
+                "minAttendancePct" to 85.0
+            )
+            for ((k, defVal) in defaultRemovable) {
+                if (map.size <= 30) break
+                if (map[k] == defVal) map.remove(k)
+            }
+            if (map.size > 30 && map.containsKey("passEvalModes")) {
+                map.remove("absentCountsAsFail")
+            }
+        }
+        return map
+    }
 
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("attendanceRuleEnabled", attendanceRuleEnabled)
@@ -316,6 +463,9 @@ data class ResultEvaluationRules(
         put("ignoredGuidelineIds", JSONArray(ignoredGuidelineIds.sorted()))
         put("rollOrderSequence", rollOrderSequence.id)
         put("markDecimalPrecision", markDecimalPrecision.id)
+        put("subjectComponentPassMode", subjectComponentPassMode.id)
+        put("annualPassAggregationMode", annualPassAggregationMode.id)
+        put("absentFailPolicy", effectiveAbsentFailPolicy().id)
     }
 
     companion object {
@@ -336,6 +486,20 @@ data class ResultEvaluationRules(
                 ?.toSet()
                 ?: emptySet()
 
+            val packedParts = (map["passEvalModes"] as? String)?.split('|')
+            val compModeRaw = (map["subjectComponentPassMode"] as? String) ?: packedParts?.getOrNull(0)
+            val annualModeRaw = (map["annualPassAggregationMode"] as? String) ?: packedParts?.getOrNull(1)
+            val absPolicyRaw = (map["absentFailPolicy"] as? String) ?: packedParts?.getOrNull(2)
+            val rawAbsentBool = bool("absentCountsAsFail", true)
+            val resolvedAbsPolicy = if (absPolicyRaw != null) {
+                AbsentFailPolicy.fromId(absPolicyRaw)
+            } else if (rawAbsentBool) {
+                AbsentFailPolicy.ANY_ABSENT_IS_FAIL
+            } else {
+                AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+            }
+            val resolvedAbsentBool = resolvedAbsPolicy != AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+
             return ResultEvaluationRules(
                 attendanceRuleEnabled = bool("attendanceRuleEnabled", false),
                 minAttendancePct = dbl("minAttendancePct", 85.0),
@@ -353,7 +517,7 @@ data class ResultEvaluationRules(
                 meritFailSubCountPriority = bool("meritFailSubCountPriority", true),
                 meritRankForFailedStudents = bool("meritRankForFailedStudents", true),
                 dynamicTermAveraging = bool("dynamicTermAveraging", true),
-                absentCountsAsFail = bool("absentCountsAsFail", true),
+                absentCountsAsFail = resolvedAbsentBool,
                 jointMeritEnabled = bool("jointMeritEnabled", false),
                 tieBreakAttendance = bool("tieBreakAttendance", false),
                 tieBreakTraits = bool("tieBreakTraits", false),
@@ -366,7 +530,10 @@ data class ResultEvaluationRules(
                 ageBaseDate = (map["ageBaseDate"] as? String)?.trim().orEmpty(),
                 ignoredGuidelineIds = ignored,
                 rollOrderSequence = RollOrderSequence.fromId(map["rollOrderSequence"] as? String),
-                markDecimalPrecision = MarkDecimalPrecision.fromId(map["markDecimalPrecision"] as? String)
+                markDecimalPrecision = MarkDecimalPrecision.fromId(map["markDecimalPrecision"] as? String),
+                subjectComponentPassMode = SubjectComponentPassMode.fromId(compModeRaw),
+                annualPassAggregationMode = AnnualPassAggregationMode.fromId(annualModeRaw),
+                absentFailPolicy = resolvedAbsPolicy
             )
         }
 
@@ -389,6 +556,16 @@ data class ResultEvaluationRules(
                     }
                 }
             }
+            val rawAbsentBool = obj.optBoolean("absentCountsAsFail", true)
+            val resolvedAbsPolicy = if (obj.has("absentFailPolicy")) {
+                AbsentFailPolicy.fromId(obj.optString("absentFailPolicy", ""))
+            } else if (rawAbsentBool) {
+                AbsentFailPolicy.ANY_ABSENT_IS_FAIL
+            } else {
+                AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+            }
+            val resolvedAbsentBool = resolvedAbsPolicy != AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+
             return ResultEvaluationRules(
                 attendanceRuleEnabled = obj.optBoolean("attendanceRuleEnabled", false),
                 minAttendancePct = obj.optDouble("minAttendancePct", 85.0).takeIf { it.isFinite() }?.coerceIn(1.0, 100.0) ?: 85.0,
@@ -406,7 +583,7 @@ data class ResultEvaluationRules(
                 meritFailSubCountPriority = obj.optBoolean("meritFailSubCountPriority", true),
                 meritRankForFailedStudents = obj.optBoolean("meritRankForFailedStudents", true),
                 dynamicTermAveraging = obj.optBoolean("dynamicTermAveraging", true),
-                absentCountsAsFail = obj.optBoolean("absentCountsAsFail", true),
+                absentCountsAsFail = resolvedAbsentBool,
                 jointMeritEnabled = obj.optBoolean("jointMeritEnabled", false),
                 tieBreakAttendance = obj.optBoolean("tieBreakAttendance", false),
                 tieBreakTraits = obj.optBoolean("tieBreakTraits", false),
@@ -419,7 +596,10 @@ data class ResultEvaluationRules(
                 ageBaseDate = obj.optString("ageBaseDate", "").trim(),
                 ignoredGuidelineIds = ignored,
                 rollOrderSequence = RollOrderSequence.fromId(obj.optString("rollOrderSequence", "")),
-                markDecimalPrecision = MarkDecimalPrecision.fromId(obj.optString("markDecimalPrecision", ""))
+                markDecimalPrecision = MarkDecimalPrecision.fromId(obj.optString("markDecimalPrecision", "")),
+                subjectComponentPassMode = SubjectComponentPassMode.fromId(obj.optString("subjectComponentPassMode", "")),
+                annualPassAggregationMode = AnnualPassAggregationMode.fromId(obj.optString("annualPassAggregationMode", "")),
+                absentFailPolicy = resolvedAbsPolicy
             )
         }
     }
@@ -698,6 +878,49 @@ object ResultRulesEngine {
         return roundMark(rawAvg, precision)
     }
 
+    @JvmOverloads
+    fun subjectContAvg(
+        student: Student,
+        sub: Sub,
+        activeTerms: List<Int>,
+        precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+    ): Double {
+        if (activeTerms.isEmpty()) return 0.0
+        val rawAvg = activeTerms.sumOf { student.cont(sub, it, precision) } / activeTerms.size.toDouble()
+        return roundMark(rawAvg, precision)
+    }
+
+    @JvmOverloads
+    fun subjectWrAvg(
+        student: Student,
+        sub: Sub,
+        activeTerms: List<Int>,
+        precision: MarkDecimalPrecision = MarkPrecisionRegistry.current()
+    ): Double {
+        if (activeTerms.isEmpty() || sub.written <= 0) return 0.0
+        val rawAvg = activeTerms.sumOf { student.wr(sub, it, precision) } / activeTerms.size.toDouble()
+        return roundMark(rawAvg, precision)
+    }
+
+    private fun Student.hasComponentBreakdownOrAbsence(sub: Sub, term: Int): Boolean =
+        sub.comps.any { m.containsKey(mk(sub.key, term, it.key)) } ||
+            m.containsKey(mk(sub.key, term, "CONT")) ||
+            (sub.written > 0 && m.containsKey(mk(sub.key, term, "WR"))) ||
+            isSubTermAbsent(sub, term)
+
+    private fun isTermAbsentBlocking(
+        student: Student,
+        sub: Sub,
+        term: Int,
+        policy: AbsentFailPolicy
+    ): Boolean = when (policy) {
+        AbsentFailPolicy.ANY_ABSENT_IS_FAIL -> student.isSubTermAbsent(sub, term)
+        AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL ->
+            if (sub.written > 0) student.isCompAbsent(sub.key, term, "WR")
+            else student.isCompAbsent(sub.key, term, "CONT")
+        AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES -> false
+    }
+
     fun isSubjectTermFailed(
         student: Student,
         sub: Sub,
@@ -706,10 +929,31 @@ object ResultRulesEngine {
     ): Boolean {
         if (!rules.subjectPassRuleEnabled) return false
         if (!student.hasSub(sub, term)) return false
-        if (rules.absentCountsAsFail && student.isSubTermAbsent(sub, term)) return true
+        if (isTermAbsentBlocking(student, sub, term, rules.effectiveAbsentFailPolicy())) return true
+
         val passPct = effectivePassPct(student, rules)
-        val threshold = sub.max * (passPct / 100.0)
-        return student.total(sub, term, rules.markDecimalPrecision) + 1e-6 < threshold
+        val precision = rules.markDecimalPrecision
+        val totalVal = student.total(sub, term, precision)
+        val totalThreshold = sub.max * (passPct / 100.0)
+        if (sub.written <= 0 || !student.hasComponentBreakdownOrAbsence(sub, term)) {
+            return totalVal + 1e-6 < totalThreshold
+        }
+
+        val wrMax = sub.written.toDouble()
+        val contMax = (sub.max - sub.written).coerceAtLeast(0).toDouble()
+        return when (rules.subjectComponentPassMode) {
+            SubjectComponentPassMode.COMBINED -> totalVal + 1e-6 < totalThreshold
+            SubjectComponentPassMode.BOTH_SEPARATE -> {
+                val contFail = contMax > 0.0 && student.cont(sub, term, precision) + 1e-6 < contMax * (passPct / 100.0)
+                val wrFail = student.wr(sub, term, precision) + 1e-6 < wrMax * (passPct / 100.0)
+                contFail || wrFail
+            }
+            SubjectComponentPassMode.WRITTEN_AND_COMBINED -> {
+                val wrFail = student.wr(sub, term, precision) + 1e-6 < wrMax * (passPct / 100.0)
+                val totFail = totalVal + 1e-6 < totalThreshold
+                wrFail || totFail
+            }
+        }
     }
 
     fun isSubjectAnnualFailed(
@@ -721,11 +965,41 @@ object ResultRulesEngine {
         if (!rules.subjectPassRuleEnabled || activeTerms.isEmpty()) return false
         val enteredTerms = activeTerms.filter { student.hasSub(sub, it) }
         if (enteredTerms.isEmpty()) return false
-        if (rules.absentCountsAsFail && enteredTerms.any { student.isSubTermAbsent(sub, it) }) return true
-        val avgVal = subjectAvg(student, sub, activeTerms, rules.markDecimalPrecision)
+
+        val absPolicy = rules.effectiveAbsentFailPolicy()
+        if (enteredTerms.any { isTermAbsentBlocking(student, sub, it, absPolicy) }) return true
+
         val passPct = effectivePassPct(student, rules)
-        val threshold = sub.max * (passPct / 100.0)
-        return avgVal + 1e-6 < threshold
+        val precision = rules.markDecimalPrecision
+        val avgVal = subjectAvg(student, sub, activeTerms, precision)
+        val totalThreshold = sub.max * (passPct / 100.0)
+
+        return when (rules.annualPassAggregationMode) {
+            AnnualPassAggregationMode.EVERY_TERM_MUST_PASS -> {
+                enteredTerms.any { isSubjectTermFailed(student, sub, it, rules) } || (avgVal + 1e-6 < totalThreshold)
+            }
+            AnnualPassAggregationMode.ANNUAL_AVG_COMPONENTS -> {
+                if (sub.written <= 0 || enteredTerms.none { student.hasComponentBreakdownOrAbsence(sub, it) }) {
+                    avgVal + 1e-6 < totalThreshold
+                } else {
+                    val wrMax = sub.written.toDouble()
+                    val contMax = (sub.max - sub.written).coerceAtLeast(0).toDouble()
+                    val wrFail = subjectWrAvg(student, sub, activeTerms, precision) + 1e-6 < wrMax * (passPct / 100.0)
+                    when (rules.subjectComponentPassMode) {
+                        SubjectComponentPassMode.WRITTEN_AND_COMBINED ->
+                            wrFail || (avgVal + 1e-6 < totalThreshold)
+                        else -> {
+                            val contFail = contMax > 0.0 &&
+                                subjectContAvg(student, sub, activeTerms, precision) + 1e-6 < contMax * (passPct / 100.0)
+                            contFail || wrFail
+                        }
+                    }
+                }
+            }
+            AnnualPassAggregationMode.ANNUAL_AVG_TOTAL -> {
+                avgVal + 1e-6 < totalThreshold
+            }
+        }
     }
 
     fun shouldShowAbsentAsFail(
@@ -865,9 +1139,7 @@ object ResultRulesEngine {
                 }
             }
         }
-        val allSubjectsPassed = hasAnyData &&
-            failedSubKeys.isEmpty() &&
-            (!rules.subjectPassRuleEnabled || !rules.absentCountsAsFail || absentSubKeys.isEmpty())
+        val allSubjectsPassed = hasAnyData && failedSubKeys.isEmpty()
 
         val attPct = attendancePctFor(student, terms)
         val checkAttendanceNow = rules.attendanceRuleEnabled && rules.promotionCheckAttendance

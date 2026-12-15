@@ -298,7 +298,6 @@ object TabulationPlanner {
                     // Final average mode: supports either 3-term breakdown + final avg OR single avg column
                     val entered = activeTerms.filter { student.hasSub(sub, it) }
                     val anySubData = entered.isNotEmpty()
-                    val anySubAbs = entered.any { student.isSubTermAbsent(sub, it) }
                     val subAvgFailed = ResultRulesEngine.isSubjectAnnualDisplayFailed(student, sub, activeTerms, rules, settings)
                     grp.subCols.map { colType ->
                         when (colType) {
@@ -339,7 +338,7 @@ object TabulationPlanner {
                                     val txt = ResultRulesEngine.formatTermTotalCell(raw, subAvgFailed, rules)
                                     TabulationCellValue(
                                         text = txt,
-                                        isFailed = (subAvgFailed && rules.showFailIndicator) || (anySubAbs && showAbsAsFail),
+                                        isFailed = subAvgFailed && rules.showFailIndicator,
                                         isBold = true
                                     )
                                 }

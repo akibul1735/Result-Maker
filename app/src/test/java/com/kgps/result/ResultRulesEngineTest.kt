@@ -734,4 +734,242 @@ class ResultRulesEngineTest {
         assertTrue(customNote.contains("নির্বাচিত ৪টি বিষয়ে"))
         assertTrue(customNote.contains("৪০০"))
     }
+
+    @Test
+    fun componentAndAnnualPassModesWorkAcrossWrittenAndNonWrittenSubjects() {
+        val class3Subs = subjectsFor(3, "ইসলাম")
+        val mathSub = class3Subs.first { it.key == "MATH" } // max 100 (30 CONT + 70 WR) -> 40% is 12 / 28 / 40
+        val peSub = class3Subs.first { it.key == "PE" } // max 50 (written = 0) -> 40% is 20
+
+        // CONT = 0, WR = 42 (total 42 >= 40)
+        val wrHeavy = makeClass3Student(
+            id = "wr_heavy",
+            roll = 1,
+            term1Marks = fullTermMarks(1, 60.0).toMutableMap().apply {
+                put(mk("MATH", 1, "CONT"), 0.0)
+                put(mk("MATH", 1, "WR"), 42.0)
+                put(mk("PE", 1, "CONT"), 20.0)
+            }
+        )
+        // COMBINED: 42 >= 40 -> pass
+        assertFalse(
+            ResultRulesEngine.isSubjectTermFailed(
+                wrHeavy,
+                mathSub,
+                1,
+                ResultEvaluationRules(subjectComponentPassMode = SubjectComponentPassMode.COMBINED)
+            )
+        )
+        // BOTH_SEPARATE: CONT 0 < 12 -> fail; PE (written=0) CONT 20 >= 20 -> pass
+        val bothRules = ResultEvaluationRules(subjectComponentPassMode = SubjectComponentPassMode.BOTH_SEPARATE)
+        assertTrue(ResultRulesEngine.isSubjectTermFailed(wrHeavy, mathSub, 1, bothRules))
+        assertFalse(ResultRulesEngine.isSubjectTermFailed(wrHeavy, peSub, 1, bothRules))
+        // WRITTEN_AND_COMBINED: WR 42 >= 28 AND total 42 >= 40 -> pass
+        val wrAndCombRules = ResultEvaluationRules(subjectComponentPassMode = SubjectComponentPassMode.WRITTEN_AND_COMBINED)
+        assertFalse(ResultRulesEngine.isSubjectTermFailed(wrHeavy, mathSub, 1, wrAndCombRules))
+
+        // CONT = 25, WR = 20 (total 45 >= 40, WR 20 < 28) -> WRITTEN_AND_COMBINED must fail
+        val lowWr = makeClass3Student(
+            id = "low_wr",
+            roll = 2,
+            term1Marks = fullTermMarks(1, 60.0).toMutableMap().apply {
+                put(mk("MATH", 1, "CONT"), 25.0)
+                put(mk("MATH", 1, "WR"), 20.0)
+            }
+        )
+        assertTrue(ResultRulesEngine.isSubjectTermFailed(lowWr, mathSub, 1, wrAndCombRules))
+        assertTrue(ResultRulesEngine.isSubjectTermFailed(lowWr, mathSub, 1, bothRules))
+
+        // Legacy TOTAL-only entry without CONT/WR breakdown falls back cleanly to total threshold
+        val legacyTotalOnly = Student(
+            id = "leg",
+            cls = 3,
+            roll = 3,
+            name = "লেগ্যাসি",
+            m = mapOf(mk("MATH", 1, "TOTAL") to 45.0)
+        )
+        assertFalse(ResultRulesEngine.isSubjectTermFailed(legacyTotalOnly, mathSub, 1, bothRules))
+
+        // Annual modes across 3 terms: Term 1 (15+20=35, fail), Term 2 (15+45=60), Term 3 (15+45=60)
+        // Avg total = 51.67 >= 40; Avg CONT = 15 >= 12; Avg WR = 36.67 >= 28
+        val term1FailStudent = makeClass3Student(
+            id = "t1_fail",
+            roll = 4,
+            term1Marks = fullTermMarks(1, 60.0).toMutableMap().apply {
+                put(mk("MATH", 1, "CONT"), 15.0)
+                put(mk("MATH", 1, "WR"), 20.0)
+            },
+            term2Marks = fullTermMarks(2, 60.0).toMutableMap().apply {
+                put(mk("MATH", 2, "CONT"), 15.0)
+                put(mk("MATH", 2, "WR"), 45.0)
+            },
+            term3Marks = fullTermMarks(3, 60.0).toMutableMap().apply {
+                put(mk("MATH", 3, "CONT"), 15.0)
+                put(mk("MATH", 3, "WR"), 45.0)
+            }
+        )
+        assertFalse(
+            ResultRulesEngine.isSubjectAnnualFailed(
+                term1FailStudent,
+                mathSub,
+                listOf(1, 2, 3),
+                ResultEvaluationRules(annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_TOTAL)
+            )
+        )
+        assertFalse(
+            ResultRulesEngine.isSubjectAnnualFailed(
+                term1FailStudent,
+                mathSub,
+                listOf(1, 2, 3),
+                ResultEvaluationRules(
+                    subjectComponentPassMode = SubjectComponentPassMode.BOTH_SEPARATE,
+                    annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_COMPONENTS
+                )
+            )
+        )
+        assertTrue(
+            ResultRulesEngine.isSubjectAnnualFailed(
+                term1FailStudent,
+                mathSub,
+                listOf(1, 2, 3),
+                ResultEvaluationRules(annualPassAggregationMode = AnnualPassAggregationMode.EVERY_TERM_MUST_PASS)
+            )
+        )
+    }
+
+    @Test
+    fun absentPolicies_passIfAvgOrTotalPassesAndWrittenAbsentOnlyFailWorkEndToEnd() {
+        val mathSub = subjectsFor(3, "ইসলাম").first { it.key == "MATH" } // 30 CONT + 70 WR
+        // Case 1: Term 1 CONT is Absent ('A') but WR = 48 (so total = 48 >= 40), Terms 2 & 3 normal 60
+        // Reproduces student passing term via 0/A+WR>=40 and passing annually
+        val contAbsentStrongWr = makeClass3Student(
+            id = "s_cont_a",
+            roll = 7,
+            name = "সিনিয়া",
+            term1Marks = fullTermMarks(1, 60.0).toMutableMap().apply {
+                remove(mk("MATH", 1, "CONT"))
+                put(mk("MATH", 1, "WR"), 48.0)
+            },
+            term2Marks = fullTermMarks(2, 60.0),
+            term3Marks = fullTermMarks(3, 60.0),
+            x = mapOf(absKey("MATH", 1, "CONT") to "1")
+        )
+
+        // Default ANY_ABSENT_IS_FAIL: fails Term 1 and Annual
+        val strictAbsRules = ResultEvaluationRules(absentFailPolicy = AbsentFailPolicy.ANY_ABSENT_IS_FAIL)
+        assertTrue(ResultRulesEngine.isSubjectTermFailed(contAbsentStrongWr, mathSub, 1, strictAbsRules))
+        assertTrue(ResultRulesEngine.isSubjectAnnualFailed(contAbsentStrongWr, mathSub, listOf(1, 2, 3), strictAbsRules))
+
+        // PASS_IF_AVG_OR_TOTAL_PASSES (A = 0): passes Term 1 (48 >= 40) AND passes Annual (fail count = 0)
+        val flexAbsRules = ResultEvaluationRules(
+            absentCountsAsFail = false,
+            absentFailPolicy = AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+        )
+        assertFalse(ResultRulesEngine.isSubjectTermFailed(contAbsentStrongWr, mathSub, 1, flexAbsRules))
+        assertFalse(ResultRulesEngine.isSubjectAnnualFailed(contAbsentStrongWr, mathSub, listOf(1, 2, 3), flexAbsRules))
+        val flexEval = ResultRulesEngine.evaluateStudent(contAbsentStrongWr, flexAbsRules, listOf(1, 2, 3))
+        assertTrue(flexEval.allSubjectsPassed)
+        assertTrue(flexEval.failedSubjectKeys.isEmpty())
+
+        // WRITTEN_ABSENT_ONLY_FAIL: CONT=A with WR=48 passes; WR=A even with high CONT fails
+        val wrOnlyAbsRules = ResultEvaluationRules(
+            absentCountsAsFail = true,
+            absentFailPolicy = AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL
+        )
+        assertFalse(ResultRulesEngine.isSubjectTermFailed(contAbsentStrongWr, mathSub, 1, wrOnlyAbsRules))
+        assertFalse(ResultRulesEngine.isSubjectAnnualFailed(contAbsentStrongWr, mathSub, listOf(1, 2, 3), wrOnlyAbsRules))
+
+        val class1Math = subjectsFor(1, "ইসলাম").first { it.key == "MATH" } // 50 CONT + 50 WR
+        val wrAbsentHighCont = Student(
+            id = "c1_wr_a",
+            cls = 1,
+            roll = 1,
+            name = "রাফি",
+            m = mapOf(mk("MATH", 1, "CONT") to 45.0),
+            x = mapOf(absKey("MATH", 1, "WR") to "1")
+        )
+        assertTrue(ResultRulesEngine.isSubjectTermFailed(wrAbsentHighCont, class1Math, 1, wrOnlyAbsRules))
+        assertFalse(ResultRulesEngine.isSubjectTermFailed(wrAbsentHighCont, class1Math, 1, flexAbsRules))
+
+        // Case 2: Term 1 fully Absent in MATH (0), Terms 2 & 3 = 65 -> 3-term avg = 130/3 = 43.33 >= 40
+        // Under PASS_IF_AVG_OR_TOTAL_PASSES: coreFailCount = 0 and Tabulation annual avg cell must NOT be failed
+        val term1FullyAbsPassByAvg = makeClass3Student(
+            id = "s_t1_abs_avg",
+            roll = 8,
+            term1Marks = fullTermMarks(1, 60.0).toMutableMap().apply {
+                remove(mk("MATH", 1, "CONT"))
+                remove(mk("MATH", 1, "WR"))
+            },
+            term2Marks = fullTermMarks(2, 65.0),
+            term3Marks = fullTermMarks(3, 65.0),
+            x = mapOf(
+                absKey("MATH", 1, "CONT") to "1",
+                absKey("MATH", 1, "WR") to "1"
+            )
+        )
+        assertTrue(ResultRulesEngine.isSubjectTermFailed(term1FullyAbsPassByAvg, mathSub, 1, flexAbsRules))
+        assertFalse(ResultRulesEngine.isSubjectAnnualFailed(term1FullyAbsPassByAvg, mathSub, listOf(1, 2, 3), flexAbsRules))
+
+        val pages = TabulationPlanner.buildPages(
+            students = listOf(term1FullyAbsPassByAvg),
+            settings = Settings(resultRules = flexAbsRules),
+            config = TabulationConfig(
+                selectedClass = 3,
+                termScope = TabulationTermScope.FINAL_AVG,
+                numeralMode = TabulationNumeralMode.BENGALI
+            )
+        )
+        val row = pages.single().rows.single()
+        assertEquals("০", row.failCountText)
+        val mathIdx = pages.single().subjectGroups.indexOfFirst { it.key == "MATH" }
+        val mathAvgCell = row.subjectCells[mathIdx].last()
+        assertFalse(mathAvgCell.isFailed)
+    }
+
+    @Test
+    fun maxCustomRulesFirestoreMapStaysWithin30KeysAndRoundTripsAllEvalModes() {
+        val fullyCustomized = ResultEvaluationRules(
+            attendanceRuleEnabled = true,
+            minAttendancePct = 80.0,
+            subjectPassRuleEnabled = true,
+            regularPassPct = 40.0,
+            showFailIndicator = true,
+            failIndicatorStyle = FailIndicatorStyle.CROSS,
+            specialNeedsRuleEnabled = true,
+            specialNeedsPassPct = 33.0,
+            promotionCheckAvgPass = true,
+            promotionCheckAttendance = true,
+            promotionCheckAllSubjects = true,
+            meritTierAllSubPassFirst = true,
+            meritTierAvgPassEnabled = true,
+            meritFailSubCountPriority = false,
+            meritRankForFailedStudents = false,
+            dynamicTermAveraging = true,
+            absentCountsAsFail = true,
+            jointMeritEnabled = true,
+            tieBreakAttendance = true,
+            tieBreakTraits = true,
+            tieBreakPrevRoll = false,
+            coreSubjectsOnlyEnabled = true,
+            excludedSubjectsShowFailIndicator = true,
+            useCustomSubjectSelection = true,
+            customLowerCoreKeys = setOf("BAN", "ENG", "MATH", "REL"),
+            customUpperCoreKeys = setOf("BAN", "ENG", "MATH", "SCI"),
+            ageBaseDate = "01/01/2026",
+            ignoredGuidelineIds = setOf("GOVT_3_1_ATTENDANCE"),
+            rollOrderSequence = RollOrderSequence.REPEATER_MERIT_NEW,
+            markDecimalPrecision = MarkDecimalPrecision.ONE_DECIMAL,
+            subjectComponentPassMode = SubjectComponentPassMode.WRITTEN_AND_COMBINED,
+            annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_COMPONENTS,
+            absentFailPolicy = AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL
+        )
+
+        val fsMap = fullyCustomized.toFirestoreMap()
+        assertTrue("Firestore resultRules map has ${fsMap.size} keys (limit 30)", fsMap.size <= 30)
+        assertEquals(fullyCustomized, ResultEvaluationRules.fromMap(fsMap))
+
+        val json = Repo.toJson(emptyList(), Settings(resultRules = fullyCustomized))
+        val restored = Repo.fromBackupJson(json)
+        assertEquals(fullyCustomized, restored.settings.resultRules)
+    }
 }

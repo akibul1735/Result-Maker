@@ -76,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.kgps.result.AbsentFailPolicy
+import com.kgps.result.AnnualPassAggregationMode
 import com.kgps.result.DEFAULT_CORE_LOWER_SUBJECTS
 import com.kgps.result.DEFAULT_CORE_UPPER_SUBJECTS
 import com.kgps.result.FailIndicatorStyle
@@ -84,6 +86,7 @@ import com.kgps.result.OFFICIAL_EVAL_GUIDELINES
 import com.kgps.result.ResultEvaluationRules
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.RollOrderSequence
+import com.kgps.result.SubjectComponentPassMode
 import com.kgps.result.bn
 import com.kgps.result.fmt
 import com.kgps.result.fmtEn
@@ -198,13 +201,15 @@ fun SettingsRulesTab(
 
     val allExpanded = expandedGroups.containsAll(ALL_RULE_GROUPS)
 
+    val effAbsentPolicy = rules.effectiveAbsentFailPolicy()
     val passActiveCount = listOf(
         rules.subjectPassRuleEnabled,
         rules.specialNeedsRuleEnabled,
-        rules.absentCountsAsFail
+        effAbsentPolicy != AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
     ).count { it }
 
     val meritTierLabel = when {
+        !rules.meritRankForFailedStudents -> "শুধু উত্তীর্ণ"
         rules.meritTierAllSubPassFirst && rules.meritTierAvgPassEnabled -> "৩ স্তর"
         rules.meritTierAllSubPassFirst || rules.meritTierAvgPassEnabled -> "২ স্তর"
         else -> "শুধু নম্বর"
@@ -216,7 +221,7 @@ fun SettingsRulesTab(
             "GOVT_3_1_ATTENDANCE" -> item.id in rules.ignoredGuidelineIds || !rules.attendanceRuleEnabled
             "GOVT_3_2_PASS" -> item.id in rules.ignoredGuidelineIds ||
                 (!rules.subjectPassRuleEnabled && !rules.promotionCheckAvgPass)
-            "GOVT_3_4_ABSENT" -> item.id in rules.ignoredGuidelineIds || !rules.absentCountsAsFail
+            "GOVT_3_4_ABSENT" -> item.id in rules.ignoredGuidelineIds || effAbsentPolicy == AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
             "GOVT_4_2_PROGRESS" -> item.id in rules.ignoredGuidelineIds || !rules.dynamicTermAveraging
             else -> item.id in rules.ignoredGuidelineIds
         }
@@ -229,7 +234,9 @@ fun SettingsRulesTab(
         rules.promotionCheckAllSubjects &&
         rules.promotionCheckAvgPass &&
         rules.subjectPassRuleEnabled &&
-        rules.absentCountsAsFail &&
+        rules.subjectComponentPassMode == SubjectComponentPassMode.COMBINED &&
+        rules.annualPassAggregationMode == AnnualPassAggregationMode.ANNUAL_AVG_TOTAL &&
+        effAbsentPolicy == AbsentFailPolicy.ANY_ABSENT_IS_FAIL &&
         rules.meritTierAllSubPassFirst &&
         rules.meritTierAvgPassEnabled
     val isFlexiblePreset = !rules.attendanceRuleEnabled &&
@@ -237,7 +244,26 @@ fun SettingsRulesTab(
         !rules.promotionCheckAllSubjects &&
         rules.promotionCheckAvgPass &&
         !rules.meritTierAllSubPassFirst &&
-        rules.meritTierAvgPassEnabled
+        rules.meritTierAvgPassEnabled &&
+        rules.subjectComponentPassMode == SubjectComponentPassMode.COMBINED &&
+        rules.annualPassAggregationMode == AnnualPassAggregationMode.ANNUAL_AVG_TOTAL &&
+        effAbsentPolicy == AbsentFailPolicy.ANY_ABSENT_IS_FAIL
+    val isCombinedAvgPassPreset = !rules.attendanceRuleEnabled &&
+        !rules.promotionCheckAttendance &&
+        rules.promotionCheckAvgPass &&
+        !rules.promotionCheckAllSubjects &&
+        rules.subjectPassRuleEnabled &&
+        rules.subjectComponentPassMode == SubjectComponentPassMode.COMBINED &&
+        rules.annualPassAggregationMode == AnnualPassAggregationMode.ANNUAL_AVG_TOTAL &&
+        effAbsentPolicy == AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES &&
+        rules.meritTierAllSubPassFirst &&
+        rules.meritTierAvgPassEnabled &&
+        rules.meritFailSubCountPriority &&
+        rules.meritRankForFailedStudents
+    val isComponentStrictPreset = rules.subjectPassRuleEnabled &&
+        rules.subjectComponentPassMode == SubjectComponentPassMode.BOTH_SEPARATE &&
+        rules.annualPassAggregationMode == AnnualPassAggregationMode.ANNUAL_AVG_COMPONENTS &&
+        effAbsentPolicy == AbsentFailPolicy.ANY_ABSENT_IS_FAIL
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -334,12 +360,18 @@ fun SettingsRulesTab(
                 ) {
                     SummaryChip(
                         text = if (rules.subjectPassRuleEnabled) {
-                            "পাশ ${fmt(rules.regularPassPct)}%${if (rules.showFailIndicator) " (${rules.failIndicatorStyle.sampleBn})" else ""}"
+                            "পাশ ${fmt(rules.regularPassPct)}% · ${rules.subjectComponentPassMode.shortLabelBn}"
                         } else {
                             "বিষয় পাশ অফ"
                         },
                         active = rules.subjectPassRuleEnabled
                     )
+                    if (rules.subjectPassRuleEnabled) {
+                        SummaryChip(
+                            text = rules.annualPassAggregationMode.shortLabelBn,
+                            active = rules.annualPassAggregationMode != AnnualPassAggregationMode.ANNUAL_AVG_TOTAL
+                        )
+                    }
                     SummaryChip(
                         text = if (rules.specialNeedsRuleEnabled) "বিশেষ ${fmt(rules.specialNeedsPassPct)}%" else "বিশেষ অফ",
                         active = rules.specialNeedsRuleEnabled
@@ -362,8 +394,8 @@ fun SettingsRulesTab(
                         active = rules.dynamicTermAveraging
                     )
                     SummaryChip(
-                        text = if (rules.absentCountsAsFail) "A = ফেল" else "A = শুধু নম্বর",
-                        active = rules.absentCountsAsFail
+                        text = effAbsentPolicy.shortLabelBn,
+                        active = effAbsentPolicy != AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
                     )
                     SummaryChip(
                         text = when {
@@ -410,6 +442,60 @@ fun SettingsRulesTab(
                         modifier = Modifier.testTag("rules_preset_default")
                     )
                     FilterChip(
+                        selected = isCombinedAvgPassPreset,
+                        enabled = isAdmin,
+                        onClick = {
+                            applyRulesUpdate(
+                                rules.copy(
+                                    attendanceRuleEnabled = false,
+                                    promotionCheckAttendance = false,
+                                    promotionCheckAvgPass = true,
+                                    promotionCheckAllSubjects = false,
+                                    subjectPassRuleEnabled = true,
+                                    subjectComponentPassMode = SubjectComponentPassMode.COMBINED,
+                                    annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_TOTAL,
+                                    absentCountsAsFail = false,
+                                    absentFailPolicy = AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES,
+                                    meritTierAllSubPassFirst = true,
+                                    meritTierAvgPassEnabled = true,
+                                    meritFailSubCountPriority = true,
+                                    meritRankForFailedStudents = true,
+                                    ignoredGuidelineIds = (rules.ignoredGuidelineIds - "GOVT_3_2_PASS") + "GOVT_3_4_ABSENT"
+                                ),
+                                "মিলিত গড়-পাস (ধারাবাহিক+সামষ্টিক ৪০%, A = ০) চালু হয়েছে"
+                            )
+                        },
+                        label = { Text("মিলিত গড়-পাস (A = ০)", fontSize = 11.sp) },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(isCombinedAvgPassPreset),
+                        modifier = Modifier.testTag("rules_preset_combined_avg_pass")
+                    )
+                    FilterChip(
+                        selected = isComponentStrictPreset,
+                        enabled = isAdmin,
+                        onClick = {
+                            applyRulesUpdate(
+                                rules.copy(
+                                    subjectPassRuleEnabled = true,
+                                    subjectComponentPassMode = SubjectComponentPassMode.BOTH_SEPARATE,
+                                    annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_COMPONENTS,
+                                    absentCountsAsFail = true,
+                                    absentFailPolicy = AbsentFailPolicy.ANY_ABSENT_IS_FAIL,
+                                    promotionCheckAvgPass = true,
+                                    meritTierAllSubPassFirst = true,
+                                    meritTierAvgPassEnabled = true,
+                                    meritFailSubCountPriority = true,
+                                    ignoredGuidelineIds = rules.ignoredGuidelineIds - setOf("GOVT_3_2_PASS", "GOVT_3_4_ABSENT")
+                                ),
+                                "অংশভিত্তিক কঠোর (ধারাবাহিক ৪০% + সামষ্টিক ৪০%) চালু হয়েছে"
+                            )
+                        },
+                        label = { Text("অংশভিত্তিক (৪০% + ৪০%)", fontSize = 11.sp) },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(isComponentStrictPreset),
+                        modifier = Modifier.testTag("rules_preset_component_strict")
+                    )
+                    FilterChip(
                         selected = isStrictPreset,
                         enabled = isAdmin,
                         onClick = {
@@ -420,7 +506,10 @@ fun SettingsRulesTab(
                                     promotionCheckAvgPass = true,
                                     promotionCheckAllSubjects = true,
                                     subjectPassRuleEnabled = true,
+                                    subjectComponentPassMode = SubjectComponentPassMode.COMBINED,
+                                    annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_TOTAL,
                                     absentCountsAsFail = true,
+                                    absentFailPolicy = AbsentFailPolicy.ANY_ABSENT_IS_FAIL,
                                     meritTierAllSubPassFirst = true,
                                     meritTierAvgPassEnabled = true,
                                     ignoredGuidelineIds = rules.ignoredGuidelineIds - setOf("GOVT_3_1_ATTENDANCE", "GOVT_3_2_PASS", "GOVT_3_4_ABSENT")
@@ -443,6 +532,10 @@ fun SettingsRulesTab(
                                     promotionCheckAttendance = false,
                                     promotionCheckAvgPass = true,
                                     promotionCheckAllSubjects = false,
+                                    subjectComponentPassMode = SubjectComponentPassMode.COMBINED,
+                                    annualPassAggregationMode = AnnualPassAggregationMode.ANNUAL_AVG_TOTAL,
+                                    absentCountsAsFail = true,
+                                    absentFailPolicy = AbsentFailPolicy.ANY_ABSENT_IS_FAIL,
                                     meritTierAllSubPassFirst = false,
                                     meritTierAvgPassEnabled = true,
                                     ignoredGuidelineIds = rules.ignoredGuidelineIds + "GOVT_3_1_ATTENDANCE"
@@ -563,6 +656,56 @@ fun SettingsRulesTab(
                             }
                         }
                     }
+
+                    Text(
+                        text = "বিষয়ের অংশভিত্তিক পাস ধরন:",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealDark,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        SubjectComponentPassMode.entries.forEach { mode ->
+                            RuleRadioOptionCard(
+                                title = mode.labelBn,
+                                description = mode.descriptionBn,
+                                selected = rules.subjectComponentPassMode == mode,
+                                enabled = isAdmin,
+                                testTag = "rule_2_comp_mode_${mode.id}",
+                                onSelect = {
+                                    applyRulesUpdate(
+                                        rules.copy(subjectComponentPassMode = mode),
+                                        "অংশভিত্তিক পাস ধরন '${mode.shortLabelBn}' নির্ধারিত হয়েছে"
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "প্রান্তিক থেকে বার্ষিক পাস হিসাব:",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealDark,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        AnnualPassAggregationMode.entries.forEach { mode ->
+                            RuleRadioOptionCard(
+                                title = mode.labelBn,
+                                description = mode.descriptionBn,
+                                selected = rules.annualPassAggregationMode == mode,
+                                enabled = isAdmin,
+                                testTag = "rule_2_annual_mode_${mode.id}",
+                                onSelect = {
+                                    applyRulesUpdate(
+                                        rules.copy(annualPassAggregationMode = mode),
+                                        "বার্ষিক পাস হিসাব '${mode.shortLabelBn}' নির্ধারিত হয়েছে"
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -585,11 +728,20 @@ fun SettingsRulesTab(
             CompactRuleHeader(numberBn = "৭", title = "অনুপস্থিত (A) এবং ০ নম্বরের পার্থক্য", icon = Icons.Rounded.FactCheck)
             RuleSwitchRow(
                 label = "অনুপস্থিত 'A' থাকলে বিষয় অকৃতকার্য ধরুন",
-                sub = "নম্বর ঘরে 'A' এবং প্রাপ্ত '0' আলাদাভাবে সংরক্ষিত থাকে",
-                checked = rules.absentCountsAsFail,
+                sub = "নম্বর ঘরে 'A' এবং প্রাপ্ত '0' আলাদাভাবে সংরক্ষিত থাকে; নিচে বিস্তারিত নীতি নির্বাচন করা যাবে",
+                checked = effAbsentPolicy != AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES,
                 enabled = isAdmin,
                 testTag = "rule_7_absent_fail_switch",
                 onCheckedChange = { checked ->
+                    val nextPolicy = if (checked) {
+                        if (rules.absentFailPolicy == AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL) {
+                            AbsentFailPolicy.WRITTEN_ABSENT_ONLY_FAIL
+                        } else {
+                            AbsentFailPolicy.ANY_ABSENT_IS_FAIL
+                        }
+                    } else {
+                        AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+                    }
                     val nextIgnored = if (checked) {
                         rules.ignoredGuidelineIds - "GOVT_3_4_ABSENT"
                     } else {
@@ -598,11 +750,40 @@ fun SettingsRulesTab(
                     applyRulesUpdate(
                         rules.copy(
                             absentCountsAsFail = checked,
+                            absentFailPolicy = nextPolicy,
                             ignoredGuidelineIds = nextIgnored
                         )
                     )
                 }
             )
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                AbsentFailPolicy.entries.forEach { policy ->
+                    val selected = effAbsentPolicy == policy
+                    RuleRadioOptionCard(
+                        title = policy.labelBn,
+                        description = policy.descriptionBn,
+                        selected = selected,
+                        enabled = isAdmin,
+                        testTag = "rule_7_absent_policy_${policy.id}",
+                        onSelect = {
+                            val countsAsFail = policy != AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+                            val nextIgnored = if (countsAsFail) {
+                                rules.ignoredGuidelineIds - "GOVT_3_4_ABSENT"
+                            } else {
+                                rules.ignoredGuidelineIds + "GOVT_3_4_ABSENT"
+                            }
+                            applyRulesUpdate(
+                                rules.copy(
+                                    absentFailPolicy = policy,
+                                    absentCountsAsFail = countsAsFail,
+                                    ignoredGuidelineIds = nextIgnored
+                                ),
+                                "অনুপস্থিত নীতি '${policy.shortLabelBn}' নির্ধারিত হয়েছে"
+                            )
+                        }
+                    )
+                }
+            }
         }
         }
 
@@ -994,6 +1175,105 @@ fun SettingsRulesTab(
             GroupDivider()
 
             CompactRuleHeader(numberBn = "৫", title = "অনুত্তীর্ণ শিক্ষার্থী ও মেধাক্রম স্তর", icon = Icons.Rounded.Leaderboard)
+            Text(
+                text = "মেধাক্রম বিন্যাস মোড (দ্রুত নির্বাচন):",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TealDark
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val isTieredFailCount = rules.meritTierAllSubPassFirst &&
+                    rules.meritTierAvgPassEnabled &&
+                    rules.meritFailSubCountPriority &&
+                    rules.meritRankForFailedStudents
+                val isTieredTotal = rules.meritTierAllSubPassFirst &&
+                    rules.meritTierAvgPassEnabled &&
+                    !rules.meritFailSubCountPriority &&
+                    rules.meritRankForFailedStudents
+                val isPureTotal = !rules.meritTierAllSubPassFirst &&
+                    !rules.meritTierAvgPassEnabled &&
+                    !rules.meritFailSubCountPriority &&
+                    rules.meritRankForFailedStudents
+                val isPassedOnly = !rules.meritRankForFailedStudents
+
+                FilterChip(
+                    selected = isTieredFailCount,
+                    enabled = isAdmin,
+                    onClick = {
+                        applyRulesUpdate(
+                            rules.copy(
+                                meritTierAllSubPassFirst = true,
+                                meritTierAvgPassEnabled = true,
+                                meritFailSubCountPriority = true,
+                                meritRankForFailedStudents = true
+                            ),
+                            "মেধাক্রম মোড: স্তরভিত্তিক + কম ফেল আগে"
+                        )
+                    },
+                    label = { Text("স্তরভিত্তিক + কম ফেল আগে", fontSize = 10.5.sp) },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(isTieredFailCount),
+                    modifier = Modifier.testTag("rule_5_merit_mode_tiered_fail_count")
+                )
+                FilterChip(
+                    selected = isTieredTotal,
+                    enabled = isAdmin,
+                    onClick = {
+                        applyRulesUpdate(
+                            rules.copy(
+                                meritTierAllSubPassFirst = true,
+                                meritTierAvgPassEnabled = true,
+                                meritFailSubCountPriority = false,
+                                meritRankForFailedStudents = true
+                            ),
+                            "মেধাক্রম মোড: স্তরভিত্তিক + বেশি নম্বর আগে"
+                        )
+                    },
+                    label = { Text("স্তরভিত্তিক + বেশি নম্বর আগে", fontSize = 10.5.sp) },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(isTieredTotal),
+                    modifier = Modifier.testTag("rule_5_merit_mode_tiered_total")
+                )
+                FilterChip(
+                    selected = isPureTotal,
+                    enabled = isAdmin,
+                    onClick = {
+                        applyRulesUpdate(
+                            rules.copy(
+                                meritTierAllSubPassFirst = false,
+                                meritTierAvgPassEnabled = false,
+                                meritFailSubCountPriority = false,
+                                meritRankForFailedStudents = true
+                            ),
+                            "মেধাক্রম মোড: শুধু মোট নম্বর ভিত্তিক"
+                        )
+                    },
+                    label = { Text("শুধু মোট নম্বর ভিত্তিক", fontSize = 10.5.sp) },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(isPureTotal),
+                    modifier = Modifier.testTag("rule_5_merit_mode_pure_total")
+                )
+                FilterChip(
+                    selected = isPassedOnly,
+                    enabled = isAdmin,
+                    onClick = {
+                        applyRulesUpdate(
+                            rules.copy(
+                                meritTierAvgPassEnabled = true,
+                                meritRankForFailedStudents = false
+                            ),
+                            "মেধাক্রম মোড: শুধু উত্তীর্ণদের মেধাক্রম"
+                        )
+                    },
+                    label = { Text("শুধু উত্তীর্ণদের মেধাক্রম", fontSize = 10.5.sp) },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(isPassedOnly),
+                    modifier = Modifier.testTag("rule_5_merit_mode_passed_only")
+                )
+            }
             RuleSwitchRow(
                 label = "১) সব বিষয়ে ৪০% পেয়ে পাশ আগে থাকবে",
                 checked = rules.meritTierAllSubPassFirst,
@@ -1391,7 +1671,7 @@ fun SettingsRulesTab(
                     "GOVT_3_1_ATTENDANCE" -> item.id in rules.ignoredGuidelineIds || !rules.attendanceRuleEnabled
                     "GOVT_3_2_PASS" -> item.id in rules.ignoredGuidelineIds ||
                         (!rules.subjectPassRuleEnabled && !rules.promotionCheckAvgPass)
-                    "GOVT_3_4_ABSENT" -> item.id in rules.ignoredGuidelineIds || !rules.absentCountsAsFail
+                    "GOVT_3_4_ABSENT" -> item.id in rules.ignoredGuidelineIds || effAbsentPolicy == AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
                     "GOVT_4_2_PROGRESS" -> item.id in rules.ignoredGuidelineIds || !rules.dynamicTermAveraging
                     else -> item.id in rules.ignoredGuidelineIds
                 }
@@ -1416,7 +1696,12 @@ fun SettingsRulesTab(
                         )
                         "GOVT_3_4_ABSENT" -> rules.copy(
                             ignoredGuidelineIds = nextIgnored,
-                            absentCountsAsFail = !checked
+                            absentCountsAsFail = !checked,
+                            absentFailPolicy = if (checked) {
+                                AbsentFailPolicy.PASS_IF_AVG_OR_TOTAL_PASSES
+                            } else {
+                                AbsentFailPolicy.ANY_ABSENT_IS_FAIL
+                            }
                         )
                         "GOVT_4_2_PROGRESS" -> rules.copy(
                             ignoredGuidelineIds = nextIgnored,
@@ -1964,6 +2249,55 @@ internal fun MarkDecimalPrecisionSelectorBody(
         ChromeSubpageFooterNote(
             text = "মিশ্র ভগ্নাংশ স্বয়ংক্রিয়ভাবে দশমিকে (.৫) রূপান্তরিত হবে এবং মূল নম্বর সংরক্ষিত থাকে — সেটিং বদলালে ফলাফল সাথে সাথে সমন্বয় হয়।"
         )
+    }
+}
+
+@Composable
+private fun RuleRadioOptionCard(
+    title: String,
+    description: String,
+    selected: Boolean,
+    enabled: Boolean,
+    testTag: String,
+    onSelect: () -> Unit
+) {
+    Surface(
+        color = if (selected) TealSoft else SlateBg,
+        border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline.copy(alpha = 0.65f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(enabled = enabled) { onSelect() }
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = { if (enabled) onSelect() },
+                enabled = enabled
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) TealDark else SlateText
+                )
+                Text(
+                    text = description,
+                    fontSize = 10.sp,
+                    color = SlateMuted,
+                    lineHeight = 13.5.sp
+                )
+            }
+        }
     }
 }
 
