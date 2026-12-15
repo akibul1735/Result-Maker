@@ -1480,6 +1480,8 @@ fun ChildSurveyScreen(
         ChildSurveyImportDialog(
             db = db,
             targetYear = selectedYear,
+            students = students,
+            settings = settings,
             onDismiss = { showImportDialog = false },
             onPickCsvFile = {
                 csvFileLauncher.launch(
@@ -1502,9 +1504,12 @@ fun ChildSurveyScreen(
                 showImportDialog = false
             },
             onImportFormerOutcome = { out ->
+                val dupSuffix = if (out.totalSkippedDuplicatesCount > 0) {
+                    ", ডুপ্লিকেট বাদ ${bn(out.totalSkippedDuplicatesCount.toString())}টি"
+                } else ""
                 persistDb(
                     out.updatedDb,
-                    "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি"
+                    "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি$dupSuffix"
                 )
                 showImportDialog = false
             }
@@ -1560,9 +1565,12 @@ fun ChildSurveyScreen(
                 )
             },
             onImportFormerOutcome = { out ->
+                val dupSuffix = if (out.totalSkippedDuplicatesCount > 0) {
+                    ", ডুপ্লিকেট বাদ ${bn(out.totalSkippedDuplicatesCount.toString())}টি"
+                } else ""
                 persistDb(
                     out.updatedDb,
-                    "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি"
+                    "প্রাক্তন তালিকায় যুক্ত: নতুন ${bn(out.importedCount.toString())}টি, আপডেট ${bn(out.updatedCount.toString())}টি$dupSuffix"
                 )
             },
             onExportCsv = {

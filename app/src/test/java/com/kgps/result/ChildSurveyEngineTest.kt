@@ -704,4 +704,161 @@ class ChildSurveyEngineTest {
         val tables = ChildSurveyEngine.computeSurveyTables(dbWithFamily, 2026, emptyList(), DEFAULT_SETTINGS)
         assertEquals(0, tables.table1Total.surveyedGeneral.total)
     }
+
+    @Test
+    fun formerStudents_withinFileDuplicatesAndFalsePositiveGuards_skipsOnlyTrueDuplicates() {
+        val csv = """
+            নাম,পিতার নাম,মোবাইল,শেষ শ্রেণি,রোল,বিদায়ের সাল
+            রাকিব হাসান,মোঃ করিম,01711000111,৫ম,1,2023
+            রাকিব হাসান,মোঃ করিম,01711000111,৫ম,1,2023
+            রাকিব হাসান,,,৫ম,2,2023
+            রাকিব হাসান,,,৫ম,1,2021
+            সুমাইয়া আক্তার,,01811223344,,,
+            সুমাইয়া আক্তার,,01811223344,,,
+        """.trimIndent()
+
+        val outcome = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+            db = ChildSurveyDatabase(activeYear = 2026),
+            rawText = csv,
+            skipWithinFileDuplicates = true,
+            skipExistingFormerDuplicates = true,
+            skipCurrentActiveDuplicates = true
+        )
+        assertEquals(4, outcome.importedCount)
+        assertEquals(0, outcome.updatedCount)
+        assertEquals(2, outcome.skippedWithinFileDuplicateCount)
+        assertEquals(2, outcome.totalSkippedDuplicatesCount)
+        assertEquals(4, outcome.updatedDb.formerStudents.size)
+    }
+
+    @Test
+    fun formerStudents_existingFormerDuplicates_skipsWhenEnabledAndEnrichesWhenDisabled() {
+        val existingDb = ChildSurveyDatabase(
+            activeYear = 2026,
+            formerStudents = listOf(
+                SurveyFormerStudent(
+                    id = "FS_EXISTING_1",
+                    name = "নাবিলা",
+                    mobile = "01799001122"
+                )
+            )
+        )
+        val csv = """
+            নাম,মোবাইল,পিতার নাম,গ্রাম
+            নাবিলা,01799001122,মোঃ জসিম,কটুরাকান্দি
+            নতুন শিক্ষার্থী,01788001122,মোঃ রহিম,হেলেঞ্চাহাটি
+        """.trimIndent()
+
+        val skippedOutcome = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+            db = existingDb,
+            rawText = csv,
+            skipExistingFormerDuplicates = true
+        )
+        assertEquals(1, skippedOutcome.importedCount)
+        assertEquals(0, skippedOutcome.updatedCount)
+        assertEquals(1, skippedOutcome.skippedExistingFormerDuplicateCount)
+        assertEquals("", skippedOutcome.updatedDb.formerStudents.first { it.id == "FS_EXISTING_1" }.fatherName)
+
+        val mergedOutcome = ChildSurveyImportExport.importFormerStudentsDelimitedText(
+            db = existingDb,
+            rawText = csv,
+            skipExistingFormerDuplicates = false
+        )
+        assertEquals(1, mergedOutcome.importedCount)
+        assertEquals(1, mergedOutcome.updatedCount)
+        assertEquals(0, mergedOutcome.skippedExistingFormerDuplicateCount)
+        assertEquals("মোঃ জসিম", mergedOutcome.updatedDb.formerStudents.first { it.id == "FS_EXISTING_1" }.fatherName)
+    }
+
+    @Test
+    fun formerStudents_currentActiveStudentsAndSurveyChildren_skipsActiveAndKeepsHold() {
+        val currentStudents = listOf(
+            Student(
+                id = "st_curr_1",
+                cls = 4,
+                roll = 3,
+                name = "তানভীর আহমেদ",
+                guardian = "মোঃ রফিক",
+                mobile = "01711112222"
+            )
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(
+                SurveyChildRecord(
+                    id = "c_active_1",
+                    name = "জান্নাতুল ফেরদৌস",
+                    fatherName = "মোঃ কামাল",
+                    dob = "10/05/2017"
+                ),
+                SurveyChildRecord(
+                    id = "c_hold_1",
+                    name = "রিফাত হোসেন",
+                    fatherName = "মোঃ সালাম",
+                    dob = "01/01/2013"
+                )
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2026_c_active_1",
+                    childId = "c_active_1",
+                    surveyYear = 2026,
+                    educationStatus = SurveyEducationStatus.OTHER_SCHOOL,
+                    institutionName = "অন্যান্য বিদ্যালয়"
+                ),
+                SurveyYearSnapshot(
+                    snapshotId = "2026_c_hold_1",
+                    childId = "c_hold_1",
+                    surveyYear = 2026,
+                    educationStatus = SurveyEducationStatus.HOLD_OR_COMPLETED
+                )
+            )
+        )
+
+        val csv = """
+            নাম,পিতার নাম,জন্মতারিখ,মোবাইল
+            তানভীর আহমেদ,মোঃ রফিক,,01711112222
+            তানভীর আহমেদ,মোঃ সাদেক,,01999998888
+            জান্নাতুল ফেরদৌস,মোঃ কামাল,10/05/2017,
+            রিফাত হোসেন,মোঃ সালাম,01/01/2013,
+        """.trimIndent()
+
+        val analysis = ChildSurveyImportExport.analyzeFormerStudentDelimitedText(csv)
+        val mappings = analysis.columns.map { it.detectedField }
+        val preview = ChildSurveyImportExport.previewFormerStudentsImport(
+            db = db,
+            rows = analysis.rows,
+            hasHeaderRow = analysis.hasHeaderRow,
+            headerRowIndex = analysis.headerRowIndex,
+            columnMappings = mappings,
+            targetSurveyYear = 2026,
+            students = currentStudents,
+            settings = DEFAULT_SETTINGS,
+            skipWithinFileDuplicates = true,
+            skipExistingFormerDuplicates = true,
+            skipCurrentActiveDuplicates = true
+        )
+        val outcome = ChildSurveyImportExport.importFormerStudentsWithMapping(
+            db = db,
+            rows = analysis.rows,
+            hasHeaderRow = analysis.hasHeaderRow,
+            headerRowIndex = analysis.headerRowIndex,
+            columnMappings = mappings,
+            targetSurveyYear = 2026,
+            students = currentStudents,
+            settings = DEFAULT_SETTINGS,
+            skipWithinFileDuplicates = true,
+            skipExistingFormerDuplicates = true,
+            skipCurrentActiveDuplicates = true
+        )
+
+        assertEquals(2, preview.readyNewCount)
+        assertEquals(2, preview.skippedCurrentActiveDuplicateCount)
+        assertEquals(2, preview.skippedSampleRows.size)
+
+        assertEquals(preview.readyNewCount, outcome.importedCount)
+        assertEquals(preview.skippedCurrentActiveDuplicateCount, outcome.skippedCurrentActiveDuplicateCount)
+        assertEquals(listOf("তানভীর আহমেদ", "রিফাত হোসেন"), outcome.updatedDb.formerStudents.map { it.name })
+    }
 }
+

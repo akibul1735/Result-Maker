@@ -213,6 +213,12 @@ data class SurveyAgeWiseReport(
     val externalInstitutionStats: List<SurveyExternalInstitutionStat>
 )
 
+data class SurveyFormerCurrentMatch(
+    val sourceLabelBn: String,
+    val matchedName: String,
+    val reasonBn: String
+)
+
 object ChildSurveyEngine {
 
     fun todayEntryDateStr(): String =
@@ -1397,6 +1403,32 @@ object ChildSurveyEngine {
         return parseSurveyDate(trimmed)?.toAsciiDdMmYyyy() ?: trimmed
     }
 
+    private fun normalizeValidBrnDigits(rawBrn: String): String {
+        val digits = fromBn(rawBrn).filter { it.isDigit() }
+        return if (digits.length >= 10 && digits.toSet().size > 1) digits else ""
+    }
+
+    private fun normalizeRollToken(rawRoll: String): String {
+        val clean = fromBn(rawRoll).trim().lowercase(Locale.ROOT)
+        if (clean.isEmpty()) return ""
+        val digitsOnly = clean.filter { it.isDigit() }
+        return if (digitsOnly.length == clean.length) {
+            digitsOnly.trimStart('0').ifEmpty { "0" }
+        } else {
+            clean
+        }
+    }
+
+    private fun resolveStudentEnglishName(student: Student): String {
+        val candidate = listOf(
+            student.x["NAME_EN"],
+            student.x["nameEn"],
+            student.x["name_en"],
+            student.x["ENGLISH_NAME"]
+        ).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+        return candidate
+    }
+
     fun findMatchingFormerStudent(
         existing: List<SurveyFormerStudent>,
         name: String,
@@ -1407,67 +1439,106 @@ object ChildSurveyEngine {
         mobile: String = "",
         dob: String = "",
         village: String = "",
-        exitYear: String = ""
+        exitYear: String = "",
+        nameEn: String = "",
+        fatherEn: String = "",
+        motherEn: String = "",
+        lastClassLabel: String = "",
+        lastRollNo: String = ""
     ): SurveyFormerStudent? {
         if (linkedStudentId.isNotBlank()) {
             existing.firstOrNull { it.linkedStudentId == linkedStudentId }?.let { return it }
         }
-        val brnDigits = fromBn(birthRegNo).filter { it.isDigit() }
-        if (brnDigits.length >= 10) {
+        val brnDigits = normalizeValidBrnDigits(birthRegNo)
+        if (brnDigits.isNotEmpty()) {
             existing.firstOrNull { f ->
-                val fBrn = fromBn(f.birthRegNo).filter { it.isDigit() }
-                fBrn.length >= 10 && fBrn == brnDigits
+                val fBrn = normalizeValidBrnDigits(f.birthRegNo)
+                fBrn.isNotEmpty() && fBrn == brnDigits
             }?.let { return it }
         }
         val nTok = normalizePersonToken(name)
-        val nEnTok = normalizePersonToken(name.lowercase(Locale.ROOT))
+        val nEnTok = normalizePersonToken(nameEn.ifBlank { name }.lowercase(Locale.ROOT))
         if (nTok.isEmpty() && nEnTok.isEmpty()) return null
 
         val fTok = normalizePersonToken(fatherName)
+        val fEnTok = normalizePersonToken(fatherEn.lowercase(Locale.ROOT))
         val mTok = normalizePersonToken(motherName)
+        val mEnTok = normalizePersonToken(motherEn.lowercase(Locale.ROOT))
         val mobTail = fromBn(mobile).filter { it.isDigit() }.takeLast(8)
         val dobNorm = normalizeSurveyDobToken(dob)
         val vTok = normalizePersonToken(village)
         val yrDigits = fromBn(exitYear).filter { it.isDigit() }
+        val rollNorm = normalizeRollToken(lastRollNo)
+        val clsRank = normalizeClassRank(lastClassLabel)
 
         val nameMatches = existing.filter { f ->
             val fnTok = normalizePersonToken(f.name)
-            val fEnTok = normalizePersonToken(f.nameEn.lowercase(Locale.ROOT))
-            (nTok.isNotEmpty() && fnTok == nTok) ||
-                (nEnTok.isNotEmpty() && fEnTok.isNotEmpty() && fEnTok == nEnTok)
+            val fEnNameTok = normalizePersonToken(f.nameEn.lowercase(Locale.ROOT))
+            (nTok.isNotEmpty() && (fnTok == nTok || (fEnNameTok.isNotEmpty() && fEnNameTok == nTok))) ||
+                (nEnTok.isNotEmpty() && (fEnNameTok == nEnTok || (fnTok.isNotEmpty() && fnTok == nEnTok)))
         }
         if (nameMatches.isEmpty()) return null
 
         return nameMatches.mapNotNull { f ->
+            val cfBrn = normalizeValidBrnDigits(f.birthRegNo)
+            val brnConflict = brnDigits.isNotEmpty() && cfBrn.isNotEmpty() && brnDigits != cfBrn
+            if (brnConflict) return@mapNotNull null
+
             val cfTok = normalizePersonToken(f.fatherName)
+            val cfEnTok = normalizePersonToken(f.fatherEn.lowercase(Locale.ROOT))
             val cmTok = normalizePersonToken(f.motherName)
+            val cmEnTok = normalizePersonToken(f.motherEn.lowercase(Locale.ROOT))
             val cmobTail = fromBn(f.mobile).filter { it.isDigit() }.takeLast(8)
             val cdobNorm = normalizeSurveyDobToken(f.dob)
             val cvTok = normalizePersonToken(f.village)
             val cyrDigits = fromBn(f.exitYear).filter { it.isDigit() }
+            val cRollNorm = normalizeRollToken(f.lastRollNo)
+            val cClsRank = normalizeClassRank(f.lastClassLabel)
 
-            val fatherConflict = fTok.isNotEmpty() && cfTok.isNotEmpty() && fTok != cfTok
-            val motherConflict = mTok.isNotEmpty() && cmTok.isNotEmpty() && mTok != cmTok
+            val fatherMatchBn = fTok.isNotEmpty() && cfTok.isNotEmpty() && fTok == cfTok
+            val fatherMatchEn = fEnTok.isNotEmpty() && cfEnTok.isNotEmpty() && fEnTok == cfEnTok
+            val fatherMatch = fatherMatchBn || fatherMatchEn
+            val fatherConflict = (fTok.isNotEmpty() && cfTok.isNotEmpty() && fTok != cfTok && !fatherMatchEn) ||
+                (fEnTok.isNotEmpty() && cfEnTok.isNotEmpty() && fEnTok != cfEnTok && !fatherMatchBn)
+
+            val motherMatchBn = mTok.isNotEmpty() && cmTok.isNotEmpty() && mTok == cmTok
+            val motherMatchEn = mEnTok.isNotEmpty() && cmEnTok.isNotEmpty() && mEnTok == cmEnTok
+            val motherMatch = motherMatchBn || motherMatchEn
+            val motherConflict = (mTok.isNotEmpty() && cmTok.isNotEmpty() && mTok != cmTok && !motherMatchEn) ||
+                (mEnTok.isNotEmpty() && cmEnTok.isNotEmpty() && mEnTok != cmEnTok && !motherMatchBn)
+
             val dobConflict = dobNorm.isNotEmpty() && cdobNorm.isNotEmpty() && dobNorm != cdobNorm
             if (fatherConflict || motherConflict || dobConflict) return@mapNotNull null
 
-            val fatherMatch = fTok.isNotEmpty() && cfTok.isNotEmpty() && fTok == cfTok
-            val motherMatch = mTok.isNotEmpty() && cmTok.isNotEmpty() && mTok == cmTok
             val mobMatch = mobTail.length >= 8 && cmobTail.length >= 8 && mobTail == cmobTail
             val dobMatch = dobNorm.isNotEmpty() && cdobNorm.isNotEmpty() && dobNorm == cdobNorm
             val villageMatch = vTok.isNotEmpty() && cvTok.isNotEmpty() && vTok == cvTok
             val yearMatch = yrDigits.isNotEmpty() && cyrDigits.isNotEmpty() && yrDigits == cyrDigits
+            val yearConflict = yrDigits.isNotEmpty() && cyrDigits.isNotEmpty() && yrDigits != cyrDigits
+            val sameClassOrBlank = clsRank == null || cClsRank == null || clsRank == cClsRank
+            val rollMatch = rollNorm.isNotEmpty() && cRollNorm.isNotEmpty() && sameClassOrBlank && rollNorm == cRollNorm
+            val rollConflict = (yearMatch || (yrDigits.isEmpty() && cyrDigits.isEmpty())) &&
+                sameClassOrBlank && rollNorm.isNotEmpty() && cRollNorm.isNotEmpty() && rollNorm != cRollNorm
+
+            val hasStrongSecondaryMatch = fatherMatch || motherMatch || mobMatch || dobMatch
+            if ((rollConflict || yearConflict) && !hasStrongSecondaryMatch) {
+                return@mapNotNull null
+            }
 
             val noSecondaryInfoEitherSide = fTok.isEmpty() && cfTok.isEmpty() &&
+                fEnTok.isEmpty() && cfEnTok.isEmpty() &&
                 mTok.isEmpty() && cmTok.isEmpty() &&
+                mEnTok.isEmpty() && cmEnTok.isEmpty() &&
                 mobTail.isEmpty() && cmobTail.isEmpty() &&
                 dobNorm.isEmpty() && cdobNorm.isEmpty() &&
-                vTok.isEmpty() && cvTok.isEmpty()
+                vTok.isEmpty() && cvTok.isEmpty() &&
+                !yearConflict && !rollConflict
 
             val accepted = fatherMatch ||
                 motherMatch ||
                 mobMatch ||
                 dobMatch ||
+                (yearMatch && rollMatch) ||
                 (villageMatch && (fTok.isEmpty() || cfTok.isEmpty())) ||
                 (yearMatch && fTok.isEmpty() && cfTok.isEmpty() && mTok.isEmpty() && cmTok.isEmpty()) ||
                 noSecondaryInfoEitherSide
@@ -1479,10 +1550,162 @@ object ChildSurveyEngine {
             if (motherMatch) score += 7
             if (mobMatch) score += 8
             if (dobMatch) score += 6
+            if (rollMatch) score += 5
             if (villageMatch) score += 3
             if (yearMatch) score += 2
             f to score
         }.maxByOrNull { it.second }?.first
+    }
+
+    fun findCurrentActiveMatchForFormerImport(
+        db: ChildSurveyDatabase,
+        targetSurveyYear: Int,
+        students: List<Student>,
+        settings: Settings,
+        name: String,
+        nameEn: String = "",
+        fatherName: String = "",
+        fatherEn: String = "",
+        motherName: String = "",
+        motherEn: String = "",
+        dob: String = "",
+        birthRegNo: String = "",
+        mobile: String = "",
+        village: String = ""
+    ): SurveyFormerCurrentMatch? {
+        val brnDigits = normalizeValidBrnDigits(birthRegNo)
+        val nTok = normalizePersonToken(name)
+        val nEnTok = normalizePersonToken(nameEn.ifBlank { name }.lowercase(Locale.ROOT))
+        val fTok = normalizePersonToken(fatherName)
+        val fEnTok = normalizePersonToken(fatherEn.lowercase(Locale.ROOT))
+        val mTok = normalizePersonToken(motherName)
+        val mEnTok = normalizePersonToken(motherEn.lowercase(Locale.ROOT))
+        val mobTail = fromBn(mobile).filter { it.isDigit() }.takeLast(8)
+        val dobNorm = normalizeSurveyDobToken(dob)
+        val vTok = normalizePersonToken(village)
+
+        fun matchesPersonCues(
+            cName: String,
+            cNameEn: String,
+            cFather: String,
+            cFatherEn: String,
+            cMother: String,
+            cMotherEn: String,
+            cDob: String,
+            cBrn: String,
+            cMobile: String,
+            cVillage: String
+        ): String? {
+            val targetBrn = normalizeValidBrnDigits(cBrn)
+            if (brnDigits.isNotEmpty() && targetBrn.isNotEmpty()) {
+                return if (brnDigits == targetBrn) "জন্মনিবন্ধন নং মিলেছে" else null
+            }
+            if (nTok.isEmpty() && nEnTok.isEmpty()) return null
+            val cnTok = normalizePersonToken(cName)
+            val cnEnTok = normalizePersonToken(cNameEn.lowercase(Locale.ROOT))
+            val nameOk = (nTok.isNotEmpty() && (cnTok == nTok || (cnEnTok.isNotEmpty() && cnEnTok == nTok))) ||
+                (nEnTok.isNotEmpty() && (cnEnTok == nEnTok || (cnTok.isNotEmpty() && cnTok == nEnTok)))
+            if (!nameOk) return null
+
+            val cfTok = normalizePersonToken(cFather)
+            val cfEnTok = normalizePersonToken(cFatherEn.lowercase(Locale.ROOT))
+            val cmTok = normalizePersonToken(cMother)
+            val cmEnTok = normalizePersonToken(cMotherEn.lowercase(Locale.ROOT))
+            val cdobNorm = normalizeSurveyDobToken(cDob)
+            val cmobTail = fromBn(cMobile).filter { it.isDigit() }.takeLast(8)
+            val cvTok = normalizePersonToken(cVillage)
+
+            val fatherMatchBn = fTok.isNotEmpty() && cfTok.isNotEmpty() && fTok == cfTok
+            val fatherMatchEn = fEnTok.isNotEmpty() && cfEnTok.isNotEmpty() && fEnTok == cfEnTok
+            val fatherMatch = fatherMatchBn || fatherMatchEn
+            val fatherConflict = (fTok.isNotEmpty() && cfTok.isNotEmpty() && fTok != cfTok && !fatherMatchEn) ||
+                (fEnTok.isNotEmpty() && cfEnTok.isNotEmpty() && fEnTok != cfEnTok && !fatherMatchBn)
+
+            val motherMatchBn = mTok.isNotEmpty() && cmTok.isNotEmpty() && mTok == cmTok
+            val motherMatchEn = mEnTok.isNotEmpty() && cmEnTok.isNotEmpty() && mEnTok == cmEnTok
+            val motherMatch = motherMatchBn || motherMatchEn
+            val motherConflict = (mTok.isNotEmpty() && cmTok.isNotEmpty() && mTok != cmTok && !motherMatchEn) ||
+                (mEnTok.isNotEmpty() && cmEnTok.isNotEmpty() && mEnTok != cmEnTok && !motherMatchBn)
+
+            val dobConflict = dobNorm.isNotEmpty() && cdobNorm.isNotEmpty() && dobNorm != cdobNorm
+            if (fatherConflict || motherConflict || dobConflict) return null
+
+            val dobMatch = dobNorm.isNotEmpty() && cdobNorm.isNotEmpty() && dobNorm == cdobNorm
+            val mobMatch = mobTail.length >= 8 && cmobTail.length >= 8 && mobTail == cmobTail
+            val villageMatch = vTok.isNotEmpty() && cvTok.isNotEmpty() && vTok == cvTok
+            val noCandidateCues = fTok.isEmpty() && fEnTok.isEmpty() &&
+                mTok.isEmpty() && mEnTok.isEmpty() &&
+                dobNorm.isEmpty() && mobTail.isEmpty()
+
+            return when {
+                fatherMatch && motherMatch -> "নাম ও পিতা-মাতা মিলেছে"
+                fatherMatch -> "নাম ও পিতার নাম মিলেছে"
+                dobMatch -> "নাম ও জন্মতারিখ মিলেছে"
+                motherMatch -> "নাম ও মাতার নাম মিলেছে"
+                mobMatch -> "নাম ও মোবাইল নম্বর মিলেছে"
+                villageMatch && noCandidateCues -> "নাম ও গ্রাম মিলেছে"
+                else -> null
+            }
+        }
+
+        // 1. Current enrolled school students
+        students.forEach { st ->
+            val reason = matchesPersonCues(
+                cName = st.name,
+                cNameEn = resolveStudentEnglishName(st),
+                cFather = StudentProfileHelper.resolveFatherName(st, settings),
+                cFatherEn = "",
+                cMother = StudentProfileHelper.resolveMotherName(st, settings),
+                cMotherEn = "",
+                cDob = StudentProfileHelper.resolveDob(st, settings),
+                cBrn = resolveStudentBirthRegNo(st, settings),
+                cMobile = st.mobile,
+                cVillage = st.village
+            )
+            if (reason != null) {
+                val clsLabel = surveyClassLabelForStudent(st.cls, settings)
+                return SurveyFormerCurrentMatch(
+                    sourceLabelBn = "বর্তমান শিক্ষার্থী ($clsLabel)",
+                    matchedName = st.name,
+                    reasonBn = reason
+                )
+            }
+        }
+
+        // 2. Active survey children (exclude HOLD_OR_COMPLETED, which are already former/completed)
+        val hhById = db.households.associateBy { it.id }
+        val snapByChildYear = db.snapshots.filter { it.surveyYear == targetSurveyYear }.associateBy { it.childId }
+        val latestSnapByChild = db.snapshots.groupBy { it.childId }.mapValues { (_, list) ->
+            list.maxByOrNull { it.surveyYear }
+        }
+        db.children.forEach { child ->
+            val snap = snapByChildYear[child.id] ?: latestSnapByChild[child.id]
+            if (snap?.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED) {
+                return@forEach
+            }
+            val hh = child.householdId.takeIf { it.isNotBlank() }?.let { hhById[it] }
+            val reason = matchesPersonCues(
+                cName = child.name,
+                cNameEn = child.nameEn,
+                cFather = child.fatherName,
+                cFatherEn = child.fatherEn,
+                cMother = child.motherName,
+                cMotherEn = child.motherEn,
+                cDob = child.dob,
+                cBrn = child.birthRegNo,
+                cMobile = child.mobile.ifBlank { hh?.mobile.orEmpty() },
+                cVillage = child.village.ifBlank { hh?.village.orEmpty() }
+            )
+            if (reason != null) {
+                val statusLabel = snap?.educationStatus?.shortBn ?: "জরিপ তালিকা"
+                return SurveyFormerCurrentMatch(
+                    sourceLabelBn = "বর্তমান জরিপের শিশু ($statusLabel)",
+                    matchedName = child.name,
+                    reasonBn = reason
+                )
+            }
+        }
+        return null
     }
 
     fun formerStudentFromArchivedLeaver(

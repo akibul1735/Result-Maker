@@ -124,6 +124,7 @@ import com.kgps.result.ChildSurveyRegisterPdfGen
 import com.kgps.result.ChildSurveyRegisterPdfPayload
 import com.kgps.result.CustomFieldDef
 import com.kgps.result.DEFAULT_DISTRICT
+import com.kgps.result.DEFAULT_SETTINGS
 import com.kgps.result.DEFAULT_UPAZILA
 import com.kgps.result.DocPreviewTheme
 import com.kgps.result.MonthlyReturnLocalStore
@@ -590,6 +591,8 @@ fun ChildSurveyStudentMatchDialog(
 fun ChildSurveyImportDialog(
     db: ChildSurveyDatabase,
     targetYear: Int,
+    students: List<Student> = emptyList(),
+    settings: Settings = DEFAULT_SETTINGS,
     onDismiss: () -> Unit,
     onPickCsvFile: () -> Unit,
     onImportText: (String) -> Unit,
@@ -666,6 +669,9 @@ fun ChildSurveyImportDialog(
                     ChildSurveyFormerImportPanel(
                         db = db,
                         defaultExitYear = (targetYear - 1).toString(),
+                        targetSurveyYear = targetYear,
+                        students = students,
+                        settings = settings,
                         modifier = Modifier.weight(1f, fill = false),
                         onDismiss = onDismiss,
                         onConfirmImport = onImportFormerOutcome

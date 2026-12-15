@@ -94,6 +94,7 @@ import com.kgps.result.ChildSurveyDatabase
 import com.kgps.result.ChildSurveyEngine
 import com.kgps.result.ChildSurveyImportExport
 import com.kgps.result.ChildSurveySmartAssist
+import com.kgps.result.DEFAULT_SETTINGS
 import com.kgps.result.LeaverCategory
 import com.kgps.result.Settings
 import com.kgps.result.Student
@@ -739,6 +740,9 @@ fun ChildSurveyFormerStudentsDialog(
         ChildSurveyFormerImportDialog(
             db = db,
             defaultExitYear = (surveyYear - 1).toString(),
+            targetSurveyYear = surveyYear,
+            students = students,
+            settings = settings,
             onDismiss = { showBulkImportDialog = false },
             onConfirmImport = { outcome ->
                 onImportFormerOutcome(outcome)
@@ -1121,6 +1125,9 @@ fun ChildSurveyFormerImportDialog(
     db: ChildSurveyDatabase,
     defaultExitYear: String,
     initialRawText: String = "",
+    targetSurveyYear: Int = db.activeYear,
+    students: List<Student> = emptyList(),
+    settings: Settings = DEFAULT_SETTINGS,
     onDismiss: () -> Unit,
     onConfirmImport: (SurveyFormerImportOutcome) -> Unit
 ) {
@@ -1178,6 +1185,9 @@ fun ChildSurveyFormerImportDialog(
                     db = db,
                     defaultExitYear = defaultExitYear,
                     initialRawText = initialRawText,
+                    targetSurveyYear = targetSurveyYear,
+                    students = students,
+                    settings = settings,
                     modifier = Modifier.weight(1f, fill = false),
                     onDismiss = onDismiss,
                     onConfirmImport = onConfirmImport
@@ -1192,6 +1202,9 @@ fun ChildSurveyFormerImportPanel(
     db: ChildSurveyDatabase,
     defaultExitYear: String,
     initialRawText: String = "",
+    targetSurveyYear: Int = db.activeYear,
+    students: List<Student> = emptyList(),
+    settings: Settings = DEFAULT_SETTINGS,
     modifier: Modifier = Modifier,
     onDismiss: () -> Unit,
     onConfirmImport: (SurveyFormerImportOutcome) -> Unit
@@ -1200,6 +1213,9 @@ fun ChildSurveyFormerImportPanel(
     var rawText by remember(initialRawText) { mutableStateOf(initialRawText) }
     var exitYearDefault by remember(defaultExitYear) { mutableStateOf(defaultExitYear) }
     var classDefault by remember { mutableStateOf("") }
+    var skipWithinFileDuplicates by remember { mutableStateOf(true) }
+    var skipExistingFormerDuplicates by remember { mutableStateOf(true) }
+    var skipCurrentActiveDuplicates by remember { mutableStateOf(true) }
 
     val analysis = remember(rawText) {
         ChildSurveyImportExport.analyzeFormerStudentDelimitedText(rawText)
@@ -1235,7 +1251,21 @@ fun ChildSurveyFormerImportPanel(
         it == ChildSurveyImportExport.FormerImportField.NAME ||
             it == ChildSurveyImportExport.FormerImportField.NAME_EN
     }
-    val preview = remember(db.formerStudents, analysis.rows, hasHeaderRow, headerRowIndex, currentMappingsList, exitYearDefault, classDefault) {
+    val preview = remember(
+        db,
+        analysis.rows,
+        hasHeaderRow,
+        headerRowIndex,
+        currentMappingsList,
+        exitYearDefault,
+        classDefault,
+        targetSurveyYear,
+        students,
+        settings,
+        skipWithinFileDuplicates,
+        skipExistingFormerDuplicates,
+        skipCurrentActiveDuplicates
+    ) {
         ChildSurveyImportExport.previewFormerStudentsImport(
             db = db,
             rows = analysis.rows,
@@ -1244,7 +1274,13 @@ fun ChildSurveyFormerImportPanel(
             columnMappings = currentMappingsList,
             defaultExitYear = exitYearDefault,
             defaultClassLabel = classDefault,
-            sampleLimit = 4
+            sampleLimit = 4,
+            targetSurveyYear = targetSurveyYear,
+            students = students,
+            settings = settings,
+            skipWithinFileDuplicates = skipWithinFileDuplicates,
+            skipExistingFormerDuplicates = skipExistingFormerDuplicates,
+            skipCurrentActiveDuplicates = skipCurrentActiveDuplicates
         )
     }
 
@@ -1631,6 +1667,51 @@ fun ChildSurveyFormerImportPanel(
                         )
                     }
                 } else {
+                    // Duplicate Filtering Controls
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SurveyThemeTokens.cardSurface(),
+                        border = BorderStroke(1.dp, SurveyThemeTokens.cardBorder()),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                "ডুপ্লিকেট ফিল্টারিং (স্বয়ংক্রিয়)",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SlateText
+                            )
+                            FormerDuplicateToggleRow(
+                                title = "ফাইলের ভেতরের ডুপ্লিকেট বাদ দিন",
+                                subtitle = "একই Excel/CSV ফাইলে একই শিক্ষার্থী একাধিকবার থাকলে প্রথমটি রেখে বাকিগুলো বাদ যাবে",
+                                checked = skipWithinFileDuplicates,
+                                onCheckedChange = { skipWithinFileDuplicates = it },
+                                testTag = "survey_former_skip_within_dup_switch"
+                            )
+                            FormerDuplicateToggleRow(
+                                title = "বর্তমান শিক্ষার্থী ও সক্রিয় জরিপ থেকে বাদ দিন",
+                                subtitle = "বর্তমান বিদ্যালয়ে বা চলমান জরিপে (Hold/প্রাক্তন ছাড়া) ইতোমধ্যে থাকা শিক্ষার্থী বাদ যাবে",
+                                checked = skipCurrentActiveDuplicates,
+                                onCheckedChange = { skipCurrentActiveDuplicates = it },
+                                testTag = "survey_former_skip_current_dup_switch"
+                            )
+                            FormerDuplicateToggleRow(
+                                title = "আগেই থাকা প্রাক্তন তালিকা থেকে বাদ দিন",
+                                subtitle = if (skipExistingFormerDuplicates) {
+                                    "আগে সংরক্ষিত প্রাক্তন তালিকায় মিলে গেলে বাদ যাবে"
+                                } else {
+                                    "বন্ধ রাখলে আগেই থাকা রেকর্ডের ফাঁকা তথ্য আপডেট/পূরণ হবে"
+                                },
+                                checked = skipExistingFormerDuplicates,
+                                onCheckedChange = { skipExistingFormerDuplicates = it },
+                                testTag = "survey_former_skip_existing_dup_switch"
+                            )
+                        }
+                    }
+
                     // Live Preview Summary + Sample Rows
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -1648,10 +1729,19 @@ fun ChildSurveyFormerImportPanel(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "প্রিভিউ: নতুন ${bn(preview.readyNewCount.toString())} জন • আপডেট ${bn(preview.readyUpdateCount.toString())} জন",
+                                    buildString {
+                                        append("প্রিভিউ: নতুন ${bn(preview.readyNewCount.toString())} জন")
+                                        if (preview.readyUpdateCount > 0) {
+                                            append(" • আপডেট ${bn(preview.readyUpdateCount.toString())} জন")
+                                        }
+                                        if (preview.totalSkippedDuplicatesCount > 0) {
+                                            append(" • ডুপ্লিকেট বাদ ${bn(preview.totalSkippedDuplicatesCount.toString())} জন")
+                                        }
+                                    },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TealDark
+                                    color = TealDark,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 if (preview.partialCount > 0) {
                                     Surface(
@@ -1668,6 +1758,47 @@ fun ChildSurveyFormerImportPanel(
                                         )
                                     }
                                 }
+                            }
+
+                            if (preview.totalSkippedDuplicatesCount > 0) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (preview.skippedWithinFileDuplicateCount > 0) {
+                                        FormerPreviewCountBadge(
+                                            text = "ফাইলে ডুপ্লিকেট ${bn(preview.skippedWithinFileDuplicateCount.toString())}",
+                                            bgColor = AmberBg,
+                                            borderColor = AmberBorder,
+                                            textColor = AmberNotice
+                                        )
+                                    }
+                                    if (preview.skippedCurrentActiveDuplicateCount > 0) {
+                                        FormerPreviewCountBadge(
+                                            text = "বর্তমান/জরিপে ${bn(preview.skippedCurrentActiveDuplicateCount.toString())}",
+                                            bgColor = RoseBg,
+                                            borderColor = RoseDanger.copy(alpha = 0.45f),
+                                            textColor = RoseDanger
+                                        )
+                                    }
+                                    if (preview.skippedExistingFormerDuplicateCount > 0) {
+                                        FormerPreviewCountBadge(
+                                            text = "আগেই প্রাক্তন ${bn(preview.skippedExistingFormerDuplicateCount.toString())}",
+                                            bgColor = IndigoSoft,
+                                            borderColor = IndigoOffice.copy(alpha = 0.35f),
+                                            textColor = IndigoOffice
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (preview.readyNewCount + preview.readyUpdateCount == 0 && preview.totalSkippedDuplicatesCount > 0) {
+                                Text(
+                                    "সবগুলো রেকর্ড ডুপ্লিকেট হিসেবে বাদ পড়েছে — নতুন যোগ করার মতো কোনো শিক্ষার্থী পাওয়া যায়নি।",
+                                    fontSize = 11.sp,
+                                    color = AmberNotice,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
 
                             preview.sampleRows.forEach { sample ->
@@ -1719,6 +1850,68 @@ fun ChildSurveyFormerImportPanel(
                                     }
                                 }
                             }
+
+                            if (preview.skippedSampleRows.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = TealPrimary.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+                                Text(
+                                    "বাদ দেওয়া ডুপ্লিকেট নমুনা (${bn(preview.totalSkippedDuplicatesCount.toString())} জন):",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberNotice
+                                )
+                                preview.skippedSampleRows.forEach { sample ->
+                                    val r = sample.record
+                                    val (badgeText, badgeBg, badgeColor) = when (sample.status) {
+                                        ChildSurveyImportExport.FormerImportRowStatus.SKIP_WITHIN_FILE_DUPLICATE ->
+                                            Triple("ফাইলে ডুপ্লিকেট", AmberBg, AmberNotice)
+                                        ChildSurveyImportExport.FormerImportRowStatus.SKIP_CURRENT_ACTIVE_DUPLICATE ->
+                                            Triple("বর্তমান/জরিপ", RoseBg, RoseDanger)
+                                        ChildSurveyImportExport.FormerImportRowStatus.SKIP_EXISTING_FORMER_DUPLICATE ->
+                                            Triple("আগেই প্রাক্তন", IndigoSoft, IndigoOffice)
+                                        else -> Triple("বাদ", AmberBg, AmberNotice)
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                                            Text(
+                                                "সারি ${bn(sample.sourceRowNumber.toString())}: ${r.name}",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = SlateText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (sample.duplicateReasonBn.isNotBlank()) {
+                                                Text(
+                                                    sample.duplicateReasonBn,
+                                                    fontSize = 10.sp,
+                                                    color = SlateMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = badgeBg
+                                        ) {
+                                            Text(
+                                                badgeText,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = badgeColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1742,7 +1935,13 @@ fun ChildSurveyFormerImportPanel(
                         headerRowIndex = headerRowIndex,
                         columnMappings = columnMappings.toList(),
                         defaultExitYear = exitYearDefault,
-                        defaultClassLabel = classDefault
+                        defaultClassLabel = classDefault,
+                        targetSurveyYear = targetSurveyYear,
+                        students = students,
+                        settings = settings,
+                        skipWithinFileDuplicates = skipWithinFileDuplicates,
+                        skipExistingFormerDuplicates = skipExistingFormerDuplicates,
+                        skipCurrentActiveDuplicates = skipCurrentActiveDuplicates
                     )
                     onConfirmImport(outcome)
                 },
@@ -1760,5 +1959,67 @@ fun ChildSurveyFormerImportPanel(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FormerDuplicateToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        ) {
+            Text(
+                title,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SlateText
+            )
+            Text(
+                subtitle,
+                fontSize = 10.sp,
+                color = SlateMuted
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}
+
+@Composable
+private fun FormerPreviewCountBadge(
+    text: String,
+    bgColor: Color,
+    borderColor: Color,
+    textColor: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Text(
+            text,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }
