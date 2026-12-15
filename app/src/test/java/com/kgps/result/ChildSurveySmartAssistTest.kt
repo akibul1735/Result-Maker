@@ -1073,4 +1073,109 @@ class ChildSurveySmartAssistTest {
         assertEquals(1, mvTotalRow.cells[0].girls)
         assertEquals(3, mvTotalRow.cells[0].total)
     }
+
+    @Test
+    fun buildSurveyBreakdownGroups_supportsAllDimensionsWithAccurateCounts() {
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(
+                SurveyChildRecord(
+                    id = "bd_1",
+                    name = "আরিফ",
+                    dob = "10/05/2019",
+                    gender = SurveyGender.BOY,
+                    religion = "ইসলাম",
+                    village = "কটুরাকান্দি"
+                ),
+                SurveyChildRecord(
+                    id = "bd_2",
+                    name = "সাদিয়া",
+                    dob = "10/05/2019",
+                    gender = SurveyGender.GIRL,
+                    religion = "ইসলাম",
+                    village = "কটুরাকান্দি"
+                ),
+                SurveyChildRecord(
+                    id = "bd_3",
+                    name = "অমিত",
+                    dob = "10/05/2021",
+                    gender = SurveyGender.BOY,
+                    religion = "হিন্দু",
+                    village = "বিলমান্দলা"
+                ),
+                SurveyChildRecord(
+                    id = "bd_4",
+                    name = "তুলি",
+                    dob = "",
+                    gender = SurveyGender.GIRL,
+                    religion = "হিন্দু",
+                    village = ""
+                )
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot("2026_bd_1", "bd_1", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "১ম"),
+                SurveyYearSnapshot("2026_bd_2", "bd_2", 2026, educationStatus = SurveyEducationStatus.OTHER_SCHOOL, institutionName = "নূরানী মাদ্রাসা", classLabel = "২য়"),
+                SurveyYearSnapshot("2026_bd_3", "bd_3", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "প্রাক-প্রাথমিক"),
+                SurveyYearSnapshot("2026_bd_4", "bd_4", 2026, educationStatus = SurveyEducationStatus.NOT_ENROLLED, classLabel = "")
+            )
+        )
+        val resolved = ChildSurveyEngine.resolveItemsForYear(db, 2026, emptyList(), DEFAULT_SETTINGS)
+        val activeItems = resolved.filter { it.snapshot.educationStatus != SurveyEducationStatus.HOLD_OR_COMPLETED }
+        val institutions = ChildSurveyEngine.groupByInstitution(activeItems, DEFAULT_SETTINGS.school)
+
+        val byInst = com.kgps.result.ui.screens.buildSurveyBreakdownGroups(
+            items = activeItems,
+            dimension = com.kgps.result.ui.screens.SurveyBreakdownDimension.INSTITUTION,
+            institutions = institutions
+        )
+        assertEquals(3, byInst.size)
+
+        val byClass = com.kgps.result.ui.screens.buildSurveyBreakdownGroups(
+            items = activeItems,
+            dimension = com.kgps.result.ui.screens.SurveyBreakdownDimension.CLASS,
+            institutions = institutions
+        )
+        assertEquals(listOf("প্রাক-প্রাথমিক", "১ম শ্রেণি", "২য় শ্রেণি", "অভর্তি (শ্রেণি প্রযোজ্য নয়)"), byClass.map { it.title })
+
+        val byStatus = com.kgps.result.ui.screens.buildSurveyBreakdownGroups(
+            items = activeItems,
+            dimension = com.kgps.result.ui.screens.SurveyBreakdownDimension.STATUS,
+            institutions = institutions
+        )
+        assertEquals(3, byStatus.size)
+        assertEquals(2, byStatus.first().total)
+
+        val byVillage = com.kgps.result.ui.screens.buildSurveyBreakdownGroups(
+            items = activeItems,
+            dimension = com.kgps.result.ui.screens.SurveyBreakdownDimension.VILLAGE,
+            institutions = institutions
+        )
+        assertEquals("কটুরাকান্দি", byVillage.first().title)
+        assertEquals(1, byVillage.first().boys)
+        assertEquals(1, byVillage.first().girls)
+        assertTrue(byVillage.any { it.title == "অনির্ধারিত গ্রাম" })
+
+        val byAge = com.kgps.result.ui.screens.buildSurveyBreakdownGroups(
+            items = activeItems,
+            dimension = com.kgps.result.ui.screens.SurveyBreakdownDimension.AGE,
+            institutions = institutions
+        )
+        assertEquals("বয়স / জন্মতারিখ অজানা", byAge.last().title)
+
+        val byGender = com.kgps.result.ui.screens.buildSurveyBreakdownGroups(
+            items = activeItems,
+            dimension = com.kgps.result.ui.screens.SurveyBreakdownDimension.GENDER,
+            institutions = institutions
+        )
+        assertEquals(2, byGender.size)
+        assertEquals(2, byGender.first { it.title == "বালক" }.total)
+        assertEquals(2, byGender.first { it.title == "বালিকা" }.total)
+
+        val byReligion = com.kgps.result.ui.screens.buildSurveyBreakdownGroups(
+            items = activeItems,
+            dimension = com.kgps.result.ui.screens.SurveyBreakdownDimension.RELIGION,
+            institutions = institutions
+        )
+        assertEquals(2, byReligion.size)
+    }
 }
