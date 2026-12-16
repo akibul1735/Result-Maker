@@ -182,6 +182,7 @@ import com.kgps.result.SurveyHousehold
 import com.kgps.result.SurveyResolvedItem
 import com.kgps.result.SurveySiblingFamilyPrefill
 import com.kgps.result.SurveyYearSnapshot
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.backup.XlsxImporter
@@ -361,6 +362,16 @@ fun ChildSurveyScreen(
     }
 
     val birthCertMlKitLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            MlKitDocumentScannerHelper.extractScannedPageUris(result.data).firstOrNull()?.let { uri ->
+                openEditDialogWithScannedUri(uri, true)
+            }
+        }
+    }
+
+    val birthCertMlKitFallbackLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -371,11 +382,13 @@ fun ChildSurveyScreen(
     }
 
     val launchFastSurveyBirthCertScanner: () -> Unit = {
-        MlKitDocumentScannerHelper.launchDocumentScanner(
+        MlKitDocumentScannerHelper.launchManualDefaultDocumentScanner(
             context = ctx,
             launcher = birthCertMlKitLauncher,
+            fallbackIntentSenderLauncher = birthCertMlKitFallbackLauncher,
             pageLimit = 1,
             galleryImportAllowed = true,
+            defaultCaptureMode = GmsDocumentScannerOptions.CAPTURE_MODE_MANUAL,
             onPreparingStatus = { mlKitPrepStatus = it },
             onUnsupportedOrError = {
                 Toast.makeText(
@@ -1665,6 +1678,7 @@ fun ChildSurveyScreen(
         BatchDocumentCameraDialog(
             maxPhotos = 1,
             initialMode = CameraCaptureMode.SINGLE,
+            enableEdgeDetection = true,
             onPhotosCaptured = { capturedUris ->
                 showBirthCertFallbackCamera = false
                 capturedUris.firstOrNull()?.let { uri ->

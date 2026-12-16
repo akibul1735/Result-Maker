@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
@@ -14,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
@@ -22,7 +25,9 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -78,7 +83,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -95,8 +104,10 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.VisionImageOptimizer
 import com.kgps.result.bn
+import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.TealPrimary
 import kotlinx.coroutines.Dispatchers
@@ -124,6 +135,7 @@ private fun hasCameraPermission(context: Context): Boolean =
 fun BatchDocumentCameraDialog(
     maxPhotos: Int,
     initialMode: CameraCaptureMode = CameraCaptureMode.SINGLE,
+    enableEdgeDetection: Boolean = false,
     onPhotosCaptured: (List<Uri>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -152,6 +164,12 @@ fun BatchDocumentCameraDialog(
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
     var focusTapPoint by remember { mutableStateOf<Offset?>(null) }
+    var detectedEdgeQuad by remember { mutableStateOf<NormalizedCropQuad?>(null) }
+    var detectedFrameAspect by remember { mutableStateOf(0.75f) }
+    val lastEdgeCheckMs = remember { AtomicLong(0L) }
+    val analysisExecutor = remember(enableEdgeDetection) {
+        if (enableEdgeDetection) Executors.newSingleThreadExecutor() else null
+    }
 
     LaunchedEffect(focusTapPoint) {
         if (focusTapPoint != null) {
@@ -206,6 +224,7 @@ fun BatchDocumentCameraDialog(
     DisposableEffect(Unit) {
         onDispose {
             runCatching { cameraProviderRef?.unbindAll() }
+            runCatching { analysisExecutor?.shutdownNow() }
             if (!submitted) {
                 capturedShots.forEach { shot ->
                     runCatching { shot.file.delete() }
@@ -549,13 +568,60 @@ fun BatchDocumentCameraDialog(
                                             previewView.display?.rotation?.let { rot ->
                                                 runCatching { captureUseCase.targetRotation = rot }
                                             }
+                                            val analysisUseCase = if (enableEdgeDetection && analysisExecutor != null) {
+                                                ImageAnalysis.Builder()
+                                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                                    .build()
+                                                    .also { analysis ->
+                                                        analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                                                            try {
+                                                                val now = SystemClock.elapsedRealtime()
+                                                                if (now - lastEdgeCheckMs.get() >= 280L) {
+                                                                    lastEdgeCheckMs.set(now)
+                                                                    val rawBmp = runCatching { imageProxy.toBitmap() }.getOrNull()
+                                                                    if (rawBmp != null) {
+                                                                        val rotDeg = imageProxy.imageInfo.rotationDegrees
+                                                                        val oriented = if (rotDeg != 0) {
+                                                                            val m = Matrix().apply { postRotate(rotDeg.toFloat()) }
+                                                                            Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, m, true).also {
+                                                                                if (it !== rawBmp && !rawBmp.isRecycled) rawBmp.recycle()
+                                                                            }
+                                                                        } else rawBmp
+                                                                        val aspect = if (oriented.height > 0) {
+                                                                            oriented.width.toFloat() / oriented.height.toFloat()
+                                                                        } else 0.75f
+                                                                        val quad = VisionImageOptimizer.detectAutoQuad(oriented)
+                                                                        if (!oriented.isRecycled) oriented.recycle()
+                                                                        ContextCompat.getMainExecutor(ctx).execute {
+                                                                            detectedFrameAspect = aspect
+                                                                            detectedEdgeQuad = quad
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } catch (_: Throwable) {
+                                                            } finally {
+                                                                imageProxy.close()
+                                                            }
+                                                        }
+                                                    }
+                                            } else null
                                             provider.unbindAll()
-                                            val cam = provider.bindToLifecycle(
-                                                lifecycleOwner,
-                                                CameraSelector.DEFAULT_BACK_CAMERA,
-                                                previewUseCase,
-                                                captureUseCase
-                                            )
+                                            val cam = if (analysisUseCase != null) {
+                                                provider.bindToLifecycle(
+                                                    lifecycleOwner,
+                                                    CameraSelector.DEFAULT_BACK_CAMERA,
+                                                    previewUseCase,
+                                                    captureUseCase,
+                                                    analysisUseCase
+                                                )
+                                            } else {
+                                                provider.bindToLifecycle(
+                                                    lifecycleOwner,
+                                                    CameraSelector.DEFAULT_BACK_CAMERA,
+                                                    previewUseCase,
+                                                    captureUseCase
+                                                )
+                                            }
                                             imageCapture = captureUseCase
                                             boundCamera = cam
                                             hasFlashUnit = cam.cameraInfo.hasFlashUnit()
@@ -569,6 +635,70 @@ fun BatchDocumentCameraDialog(
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+
+                        if (enableEdgeDetection) {
+                            detectedEdgeQuad?.let { quad ->
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val viewW = size.width
+                                    val viewH = size.height
+                                    if (viewW > 0f && viewH > 0f) {
+                                        val frameAspect = detectedFrameAspect.coerceIn(0.3f, 3.0f)
+                                        val viewAspect = viewW / viewH
+                                        val dispW: Float
+                                        val dispH: Float
+                                        val offX: Float
+                                        val offY: Float
+                                        if (frameAspect > viewAspect) {
+                                            dispW = viewW
+                                            dispH = viewW / frameAspect
+                                            offX = 0f
+                                            offY = (viewH - dispH) * 0.5f
+                                        } else {
+                                            dispH = viewH
+                                            dispW = viewH * frameAspect
+                                            offX = (viewW - dispW) * 0.5f
+                                            offY = 0f
+                                        }
+                                        val tl = Offset(offX + quad.tlX * dispW, offY + quad.tlY * dispH)
+                                        val tr = Offset(offX + quad.trX * dispW, offY + quad.trY * dispH)
+                                        val br = Offset(offX + quad.brX * dispW, offY + quad.brY * dispH)
+                                        val bl = Offset(offX + quad.blX * dispW, offY + quad.blY * dispH)
+                                        val edgePath = Path().apply {
+                                            moveTo(tl.x, tl.y)
+                                            lineTo(tr.x, tr.y)
+                                            lineTo(br.x, br.y)
+                                            lineTo(bl.x, bl.y)
+                                            close()
+                                        }
+                                        drawPath(
+                                            path = edgePath,
+                                            color = EmeraldGrade.copy(alpha = 0.14f)
+                                        )
+                                        drawPath(
+                                            path = edgePath,
+                                            color = EmeraldGrade,
+                                            style = Stroke(
+                                                width = 2.6.dp.toPx(),
+                                                cap = StrokeCap.Round,
+                                                join = StrokeJoin.Round
+                                            )
+                                        )
+                                        listOf(tl, tr, br, bl).forEach { corner ->
+                                            drawCircle(
+                                                color = Color.White,
+                                                radius = 5.5.dp.toPx(),
+                                                center = corner
+                                            )
+                                            drawCircle(
+                                                color = EmeraldGrade,
+                                                radius = 3.5.dp.toPx(),
+                                                center = corner
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         focusTapPoint?.let { tap ->
                             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -605,7 +735,11 @@ fun BatchDocumentCameraDialog(
 
                         // Compact framing hint pill
                         Surface(
-                            color = Color.Black.copy(alpha = 0.52f),
+                            color = if (enableEdgeDetection && detectedEdgeQuad != null && cameraError == null) {
+                                EmeraldGrade.copy(alpha = 0.86f)
+                            } else {
+                                Color.Black.copy(alpha = 0.52f)
+                            },
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
@@ -616,6 +750,10 @@ fun BatchDocumentCameraDialog(
                                     cameraError != null -> cameraError!!
                                     captureMode == CameraCaptureMode.BATCH ->
                                         "প্রতি পাতা তুলতে নিচের বাটনে চাপুন, শেষে 'সম্পন্ন' (${bn(capturedShots.size.toString())}/${bn(safeMaxPhotos.toString())}টি)"
+                                    enableEdgeDetection && detectedEdgeQuad != null ->
+                                        "কিনারা শনাক্ত হয়েছে · ম্যানুয়াল বাটনে ছবি তুলুন"
+                                    enableEdgeDetection ->
+                                        "নথির কিনারা ফ্রেমে রাখুন · অটো ক্যাপচার বন্ধ"
                                     else -> "ছবি ফ্রেমে রেখে নিচের ক্যামেরা বাটনে চাপুন"
                                 },
                                 color = if (cameraError != null) Color(0xFFFF8A80) else Color.White,

@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.os.IBinder
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -13,21 +15,42 @@ import com.google.android.gms.common.moduleinstall.InstallStatusListener
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate
+import com.google.android.gms.internal.mlkit_vision_document_scanner.zzuc
+import com.google.android.gms.internal.mlkit_vision_document_scanner.zzug
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanner
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.google.mlkit.vision.documentscanner.internal.GmsDocumentScanningDelegateActivity
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Wrapper around Google ML Kit Document Scanner (`SCANNER_MODE_FULL`, JPEG output, gallery import +
  * multi-page support) with background `ModuleInstall` pre-warming, single-flight module install,
- * and clean Activity fallback handling on devices where Play Services scanner is unsupported.
+ * optional manual-default capture mode (`CAPTURE_MODE_MANUAL`) with live edge detection, and clean
+ * fallback handling on devices where Play Services scanner is unsupported.
  */
 object MlKitDocumentScannerHelper {
 
     private const val LAUNCH_LOCK_TIMEOUT_MS = 20_000L
+
+    private const val EXTRA_REQUEST_URIS_IN_RESULT_INTENT = "boolean_extra_request_uris_in_result_intent"
+    private const val EXTRA_DEFAULT_CAPTURE_MODE = "int_extra_default_capture_mode"
+    private const val EXTRA_FLASH_MODE_CHANGE_ALLOWED = "boolean_extra_flash_mode_change_allowed"
+    private const val EXTRA_GALLERY_IMPORT_ALLOWED = "boolean_extra_gallery_import_allowed"
+    private const val EXTRA_ENABLE_GALLERY_IMPORT_AUTO_TRANSFORM = "boolean_extra_enable_gallery_import_auto_transform"
+    private const val EXTRA_PAGE_LIMIT_MAX = "int_extra_page_limit_max"
+    private const val EXTRA_PAGE_EDIT_LISTENER_ENABLED = "boolean_extra_page_edit_listener_enabled"
+    private const val EXTRA_RESULT_FORMATS = "int_array_extra_result_formats"
+    private const val EXTRA_ENABLE_ALL_NEW_FEATURES_BY_DEFAULT = "boolean_extra_enable_all_new_features_by_default"
+    private const val EXTRA_FILTER_ALLOWED = "boolean_extra_filter_allowed"
+    private const val EXTRA_SHADOW_REMOVAL_ALLOWED = "boolean_extra_shadow_removal_allowed"
+    private const val EXTRA_STAIN_REMOVAL_ALLOWED = "boolean_extra_stain_removal_allowed"
+    private const val EXTRA_ENABLE_COMPUTE_HASH_FOR_GALLERY_IMAGE = "boolean_extra_enable_compute_hash_for_gallery_image"
+    private const val EXTRA_ENABLE_AUTO_ENHANCEMENTS = "boolean_extra_enable_auto_enhancements"
+    private const val EXTRA_CAMERA_ID = "string_extra_camera_id"
+    private const val EXTRA_CALLBACKS_BUNDLE = "bundle_binder_extra_callbacks"
 
     @Volatile
     private var prewarmStarted = false
@@ -85,6 +108,41 @@ object MlKitDocumentScannerHelper {
         return GmsDocumentScanning.getClient(options)
     }
 
+    private fun createNoOpCallbacksBinder(): IBinder = object : zzug() {
+        override fun zzb(payload: zzuc?) {
+            runCatching { payload?.zza()?.get() }
+        }
+    }
+
+    internal fun buildDelegateScanIntent(
+        context: Context,
+        pageLimit: Int,
+        galleryImportAllowed: Boolean,
+        defaultCaptureMode: Int = GmsDocumentScannerOptions.CAPTURE_MODE_MANUAL
+    ): Intent {
+        val callbacksBundle = Bundle().apply {
+            putBinder(EXTRA_CALLBACKS_BUNDLE, createNoOpCallbacksBinder())
+        }
+        return Intent(context, GmsDocumentScanningDelegateActivity::class.java).apply {
+            putExtra(EXTRA_REQUEST_URIS_IN_RESULT_INTENT, true)
+            putExtra(EXTRA_DEFAULT_CAPTURE_MODE, defaultCaptureMode)
+            putExtra(EXTRA_FLASH_MODE_CHANGE_ALLOWED, true)
+            putExtra(EXTRA_GALLERY_IMPORT_ALLOWED, galleryImportAllowed)
+            putExtra(EXTRA_ENABLE_GALLERY_IMPORT_AUTO_TRANSFORM, true)
+            putExtra(EXTRA_PAGE_LIMIT_MAX, pageLimit.coerceIn(1, 20))
+            putExtra(EXTRA_PAGE_EDIT_LISTENER_ENABLED, false)
+            putExtra(EXTRA_RESULT_FORMATS, intArrayOf(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG))
+            putExtra(EXTRA_ENABLE_ALL_NEW_FEATURES_BY_DEFAULT, true)
+            putExtra(EXTRA_FILTER_ALLOWED, true)
+            putExtra(EXTRA_SHADOW_REMOVAL_ALLOWED, true)
+            putExtra(EXTRA_STAIN_REMOVAL_ALLOWED, true)
+            putExtra(EXTRA_ENABLE_COMPUTE_HASH_FOR_GALLERY_IMAGE, false)
+            putExtra(EXTRA_ENABLE_AUTO_ENHANCEMENTS, true)
+            putExtra(EXTRA_CAMERA_ID, "")
+            putExtra(EXTRA_CALLBACKS_BUNDLE, callbacksBundle)
+        }
+    }
+
     fun prewarmScanner(context: Context) {
         if (prewarmStarted) return
         prewarmStarted = true
@@ -111,7 +169,7 @@ object MlKitDocumentScannerHelper {
     private fun startScanIntent(
         activity: Activity,
         scanner: GmsDocumentScanner,
-        launcher: ActivityResultLauncher<IntentSenderRequest>,
+        onIntentSenderReady: (android.content.IntentSender) -> Unit,
         onReadyOrCleared: () -> Unit,
         onUnsupportedOrError: (Throwable) -> Unit
     ) {
@@ -127,7 +185,7 @@ object MlKitDocumentScannerHelper {
                     runCatching { onReadyOrCleared() }
                     if (!isActivityUsable(activity)) return@addOnSuccessListener
                     runCatching {
-                        launcher.launch(IntentSenderRequest.Builder(intentSender).build())
+                        onIntentSenderReady(intentSender)
                     }.onFailure { err ->
                         runCatching { onUnsupportedOrError(err) }
                     }
@@ -160,6 +218,75 @@ object MlKitDocumentScannerHelper {
         onPreparingStatus: ((String?) -> Unit)? = null,
         onUnsupportedOrError: (Throwable) -> Unit
     ) {
+        launchWithModuleInstall(
+            context = context,
+            pageLimit = pageLimit,
+            galleryImportAllowed = galleryImportAllowed,
+            onPreparingStatus = onPreparingStatus,
+            onUnsupportedOrError = onUnsupportedOrError,
+            onIntentSenderReady = { intentSender ->
+                launcher.launch(IntentSenderRequest.Builder(intentSender).build())
+            }
+        )
+    }
+
+    /**
+     * Google ML Kit ডকুমেন্ট স্ক্যানার চালু করে, যেখানে ডিফল্ট ক্যাপচার মোড ম্যানুয়াল
+     * (`CAPTURE_MODE_MANUAL`) থাকে — অর্থাৎ অটো ক্যাপচার বন্ধ থাকে কিন্তু লাইভ কিনারা (edge) শনাক্ত হয়।
+     */
+    fun launchManualDefaultDocumentScanner(
+        context: Context,
+        launcher: ActivityResultLauncher<Intent>,
+        fallbackIntentSenderLauncher: ActivityResultLauncher<IntentSenderRequest>? = null,
+        pageLimit: Int,
+        galleryImportAllowed: Boolean = true,
+        defaultCaptureMode: Int = GmsDocumentScannerOptions.CAPTURE_MODE_MANUAL,
+        onPreparingStatus: ((String?) -> Unit)? = null,
+        onUnsupportedOrError: (Throwable) -> Unit
+    ) {
+        val activity = findActivity(context)
+        if (activity == null || !isActivityUsable(activity)) {
+            runCatching { onPreparingStatus?.invoke(null) }
+            runCatching {
+                onUnsupportedOrError(IllegalStateException("Activity context required for document scanner"))
+            }
+            return
+        }
+        launchWithModuleInstall(
+            context = activity,
+            pageLimit = pageLimit,
+            galleryImportAllowed = galleryImportAllowed,
+            onPreparingStatus = onPreparingStatus,
+            onUnsupportedOrError = onUnsupportedOrError,
+            onIntentSenderReady = { intentSender ->
+                val delegateIntent = buildDelegateScanIntent(
+                    context = activity,
+                    pageLimit = pageLimit,
+                    galleryImportAllowed = galleryImportAllowed,
+                    defaultCaptureMode = defaultCaptureMode
+                )
+                val launchedCustom = runCatching {
+                    launcher.launch(delegateIntent)
+                }.isSuccess
+                if (!launchedCustom) {
+                    if (fallbackIntentSenderLauncher != null) {
+                        fallbackIntentSenderLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                    } else {
+                        throw IllegalStateException("Failed to launch manual ML Kit document scanner")
+                    }
+                }
+            }
+        )
+    }
+
+    private fun launchWithModuleInstall(
+        context: Context,
+        pageLimit: Int,
+        galleryImportAllowed: Boolean,
+        onPreparingStatus: ((String?) -> Unit)?,
+        onUnsupportedOrError: (Throwable) -> Unit,
+        onIntentSenderReady: (android.content.IntentSender) -> Unit
+    ) {
         val activity = findActivity(context)
         if (activity == null || !isActivityUsable(activity)) {
             runCatching { onPreparingStatus?.invoke(null) }
@@ -191,7 +318,7 @@ object MlKitDocumentScannerHelper {
                             startScanIntent(
                                 activity = activity,
                                 scanner = scanner,
-                                launcher = launcher,
+                                onIntentSenderReady = onIntentSenderReady,
                                 onReadyOrCleared = clearStatus,
                                 onUnsupportedOrError = onUnsupportedOrError
                             )
@@ -217,7 +344,7 @@ object MlKitDocumentScannerHelper {
                                                 startScanIntent(
                                                     activity = activity,
                                                     scanner = scanner,
-                                                    launcher = launcher,
+                                                    onIntentSenderReady = onIntentSenderReady,
                                                     onReadyOrCleared = clearStatus,
                                                     onUnsupportedOrError = onUnsupportedOrError
                                                 )
@@ -264,7 +391,7 @@ object MlKitDocumentScannerHelper {
                                                 startScanIntent(
                                                     activity = activity,
                                                     scanner = scanner,
-                                                    launcher = launcher,
+                                                    onIntentSenderReady = onIntentSenderReady,
                                                     onReadyOrCleared = clearStatus,
                                                     onUnsupportedOrError = onUnsupportedOrError
                                                 )
@@ -288,7 +415,7 @@ object MlKitDocumentScannerHelper {
                                         startScanIntent(
                                             activity = activity,
                                             scanner = scanner,
-                                            launcher = launcher,
+                                            onIntentSenderReady = onIntentSenderReady,
                                             onReadyOrCleared = clearStatus,
                                             onUnsupportedOrError = onUnsupportedOrError
                                         )
@@ -319,7 +446,7 @@ object MlKitDocumentScannerHelper {
                     startScanIntent(
                         activity = activity,
                         scanner = scanner,
-                        launcher = launcher,
+                        onIntentSenderReady = onIntentSenderReady,
                         onReadyOrCleared = clearStatus,
                         onUnsupportedOrError = onUnsupportedOrError
                     )

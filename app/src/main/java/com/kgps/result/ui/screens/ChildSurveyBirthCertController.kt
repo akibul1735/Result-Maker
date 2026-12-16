@@ -91,6 +91,7 @@ import com.kgps.result.ai.BirthCertPreprocessor
 import com.kgps.result.ai.ConfirmedImageStore
 import com.kgps.result.ai.DirectGeminiAiRepository
 import com.kgps.result.ai.ExtractedBirthCertificate
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.ai.NormalizedCropQuad
@@ -919,6 +920,17 @@ internal fun SurveyBirthCertScanCard(
     var showCropDialog by remember { mutableStateOf(false) }
 
     val mlKitScannerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = MlKitDocumentScannerHelper.extractScannedPageUris(result.data).firstOrNull()
+            if (uri != null) {
+                controller.loadAndScanInBackground(uri = uri, fromDocumentScanner = true)
+            }
+        }
+    }
+
+    val mlKitFallbackIntentSenderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -940,11 +952,13 @@ internal fun SurveyBirthCertScanCard(
 
     val launchMlKitScan: () -> Unit = {
         controller.clearError()
-        MlKitDocumentScannerHelper.launchDocumentScanner(
+        MlKitDocumentScannerHelper.launchManualDefaultDocumentScanner(
             context = ctx,
             launcher = mlKitScannerLauncher,
+            fallbackIntentSenderLauncher = mlKitFallbackIntentSenderLauncher,
             pageLimit = 1,
             galleryImportAllowed = true,
+            defaultCaptureMode = GmsDocumentScannerOptions.CAPTURE_MODE_MANUAL,
             onPreparingStatus = { mlKitPrepStatus = it },
             onUnsupportedOrError = {
                 Toast.makeText(
@@ -1553,6 +1567,7 @@ internal fun SurveyBirthCertScanCard(
         BatchDocumentCameraDialog(
             maxPhotos = 1,
             initialMode = CameraCaptureMode.SINGLE,
+            enableEdgeDetection = true,
             onPhotosCaptured = { capturedUris ->
                 showFallbackCamera = false
                 capturedUris.firstOrNull()?.let { uri ->
