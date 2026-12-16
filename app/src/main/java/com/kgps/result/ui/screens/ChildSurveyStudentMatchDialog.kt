@@ -115,7 +115,7 @@ internal fun buildMatchReasonSummaryLine(sg: SurveyStudentMatchSuggestion): Stri
         curCls.isNotBlank() -> curCls
         else -> "তথ্য নেই"
     }
-    val schoolClsRoll = if (sg.student.roll > 0) {
+    val schoolClsRoll = if (sg.yearDelta == 0 && sg.student.roll > 0) {
         "${sg.studentClassLabel}, রোল ${bn(sg.student.roll.toString())}"
     } else {
         sg.studentClassLabel
@@ -123,6 +123,55 @@ internal fun buildMatchReasonSummaryLine(sg: SurveyStudentMatchSuggestion): Stri
     val curAgeText = sg.currentSurveyAgeYears?.takeIf { it >= 0 }?.let { "${bn(it.toString())} বছর" } ?: "অজানা"
     val stAgeText = sg.studentAgeYears?.takeIf { it >= 0 }?.let { "${bn(it.toString())} বছর" } ?: "অজানা"
     val reasonTag = sg.matchReasonBn.ifBlank { "তথ্য মিলেছে" }
+
+    if (sg.isPrimaryGraduatedInSurveyYear) {
+        val sourceNote = sg.sourceSessionYear?.let {
+            "${bn(it.toString())} সেশনে ${sg.sourceStudentClassLabel}"
+        } ?: "স্কুলে ${sg.sourceStudentClassLabel}"
+        val targetDesc = "${sg.studentClassLabel} (অন্য বিদ্যালয়/মাধ্যমিক)"
+        val gradVerb = if (sg.terminalClassRank <= 5) {
+            "প্রাইমারি শেষ করায়"
+        } else {
+            "বিদ্যালয়ের শেষ শ্রেণি (${bn(sg.terminalClassRank.toString())}ম) শেষ করায়"
+        }
+        return when {
+            !sg.needsUpdate ->
+                "$reasonTag — $sourceNote সমাপ্ত করে জরিপে '${curCls.ifBlank { sg.studentClassLabel }}' (অন্য বিদ্যালয়/মাধ্যমিক) ও বয়স ($stAgeText) ঠিকভাবে মিলানো আছে।"
+            !sg.hasClassChange && sg.hasAgeChange ->
+                "$reasonTag — $sourceNote সমাপ্ত শিক্ষার্থী; জন্মতারিখ অনুযায়ী বয়স ($curAgeText → $stAgeText) হালনাগাদ করতে মিলানো হচ্ছে।"
+            else ->
+                "$reasonTag — $sourceNote সমাপ্ত করে $gradVerb জরিপে '$curClsRoll' আপডেট করে '$targetDesc' ও বয়স ($curAgeText → $stAgeText) মিলানো হচ্ছে।"
+        }
+    }
+
+    if (sg.yearDelta != 0) {
+        val sessionNote = sg.sourceSessionYear?.let {
+            "${bn(it.toString())} সেশনের ${sg.sourceStudentClassLabel} থেকে "
+        }.orEmpty()
+        return when {
+            !sg.isStatusAlignedInSurvey ->
+                "$reasonTag — ${sessionNote}জরিপে 'নিজ বিদ্যালয়' (${sg.studentClassLabel}) হিসেবে যুক্ত করতে শ্রেণি ($curClsRoll → ${sg.studentClassLabel}) ও বয়স ($curAgeText → $stAgeText) মিলানো হচ্ছে।"
+            sg.hasClassChange && sg.hasAgeChange ->
+                "$reasonTag — ${sessionNote}শ্রেণি ($curClsRoll → ${sg.studentClassLabel}) ও বয়স ($curAgeText → $stAgeText) হিসাব অনুযায়ী আপডেট করতে মিলানো হচ্ছে।"
+            sg.hasClassChange ->
+                "$reasonTag — ${sessionNote}হিসাব অনুযায়ী জরিপের '$curClsRoll' আপডেট করে '${sg.studentClassLabel}' বসাতে মিলানো হচ্ছে।"
+            sg.hasAgeChange ->
+                "$reasonTag — জন্মতারিখ অনুযায়ী বয়স ($curAgeText → $stAgeText) হালনাগাদ করতে মিলানো হচ্ছে (${sg.studentClassLabel})।"
+            else ->
+                "$reasonTag — ${sessionNote}জরিপে '${sg.studentClassLabel}' ও বয়স ($stAgeText) ঠিকভাবে মিলানো আছে।"
+        }
+    }
+
+    if (sg.isRepeaterInSurveyYear) {
+        return when {
+            !sg.isAlreadyOwnSchoolLinked ->
+                "$reasonTag — মূল অ্যাপে রিপিটার থাকায় জরিপে 'নিজ বিদ্যালয়' ($schoolClsRoll) ও রিপিটার টিক অন করে বয়স ($curAgeText → $stAgeText) মিলানো হচ্ছে।"
+            sg.hasClassChange || sg.hasRepeaterChange || sg.hasAgeChange ->
+                "$reasonTag — মূল অ্যাপে রিপিটার থাকায় জরিপে একই শ্রেণি ($schoolClsRoll) ও রিপিটার টিক আপডেট করে বয়স ($curAgeText → $stAgeText) মিলানো হচ্ছে।"
+            else ->
+                "$reasonTag — রিপিটার হিসেবে জরিপ ও স্কুলের খাতায় $schoolClsRoll এবং বয়স ($stAgeText) হুবহু মিলানো আছে।"
+        }
+    }
 
     return when {
         !sg.isAlreadyOwnSchoolLinked ->
@@ -146,6 +195,9 @@ fun ChildSurveyStudentMatchDialog(
     allStudents: List<Student> = unlistedStudents,
     catchmentVillages: List<String> = emptyList(),
     settings: Settings,
+    sourceSessionYear: Int? = null,
+    yearDelta: Int = 0,
+    highestOwnClassRank: Int = 5,
     onDismiss: () -> Unit,
     onApplySingleMatch: (SurveyStudentMatchSuggestion, updateClassAndRoll: Boolean, updateAge: Boolean) -> Unit,
     onApplyAllMatches: (targets: List<SurveyStudentMatchSuggestion>, updateClassAndRoll: Boolean, updateAge: Boolean) -> Unit,
@@ -159,7 +211,7 @@ fun ChildSurveyStudentMatchDialog(
     var innerTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var onlyPendingFilter by remember(suggestions) {
-        mutableStateOf(suggestions.any { it.hasClassChange || it.hasAgeChange || !it.isAlreadyOwnSchoolLinked })
+        mutableStateOf(suggestions.any { it.needsUpdate })
     }
     var dismissedPairKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingBatchAction by remember { mutableStateOf<BatchMatchActionKind?>(null) }
@@ -171,7 +223,7 @@ fun ChildSurveyStudentMatchDialog(
         suggestions.filterNot { "${it.child.id}_${it.student.id}" in dismissedPairKeys }
     }
     val pendingSuggestions = remember(activeSuggestions) {
-        activeSuggestions.filter { it.hasClassChange || it.hasAgeChange || !it.isAlreadyOwnSchoolLinked }
+        activeSuggestions.filter { it.needsUpdate }
     }
 
     val filteredSuggestions = remember(activeSuggestions, pendingSuggestions, onlyPendingFilter, searchQuery) {
@@ -334,6 +386,46 @@ fun ChildSurveyStudentMatchDialog(
                         }
                     }
 
+                    if (sourceSessionYear != null && yearDelta != 0) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = AmberBg,
+                            border = BorderStroke(1.dp, AmberBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("survey_match_session_projection_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = AmberNotice,
+                                    modifier = Modifier.padding(top = 1.dp).size(15.dp)
+                                )
+                                Text(
+                                    text = if (yearDelta > 0) {
+                                        val gradLabel = when (highestOwnClassRank) {
+                                            5 -> "৫ম সমাপ্ত → ৬ষ্ঠ/অন্য বিদ্যালয়"
+                                            8 -> "৮ম সমাপ্ত → ৯ম/অন্য বিদ্যালয়"
+                                            else -> "${bn(highestOwnClassRank.toString())}ম সমাপ্ত → ${bn((highestOwnClassRank + 1).toString())}ম/অন্য বিদ্যালয়"
+                                        }
+                                        "সেশন মিল নীতি: স্কুলের ${bn(sourceSessionYear.toString())} সেশনের শ্রেণিকে +${bn(yearDelta.toString())} বছর ধরে ${bn(surveyYear.toString())} জরিপের শ্রেণিতে হিসাব করা হচ্ছে ($gradLabel) এবং পুরোনো রোল চাপানো হবে না।"
+                                    } else {
+                                        "সেশন মিল নীতি: স্কুলের ${bn(sourceSessionYear.toString())} সেশন থেকে ${bn(surveyYear.toString())} জরিপের পূর্ববর্তী শ্রেণিতে হিসাব করে মিলানো হচ্ছে।"
+                                    },
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    color = SlateText,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
                     if ((innerTab == 0 && activeSuggestions.size > 4) || (innerTab == 1 && unlistedStudents.size > 4)) {
                         OutlinedTextField(
                             value = searchQuery,
@@ -437,7 +529,7 @@ fun ChildSurveyStudentMatchDialog(
                             }
                         }
                         items(filteredSuggestions, key = { "${it.child.id}_${it.student.id}" }) { sg ->
-                            val needsUpdate = sg.hasClassChange || sg.hasAgeChange || !sg.isAlreadyOwnSchoolLinked
+                            val needsUpdate = sg.needsUpdate
                             val summaryLine = remember(sg) { buildMatchReasonSummaryLine(sg) }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -467,21 +559,60 @@ fun ChildSurveyStudentMatchDialog(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f).padding(end = 6.dp)
                                         )
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = if (needsUpdate) AmberBg else EmeraldSoft,
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (needsUpdate) AmberBorder else EmeraldGrade.copy(alpha = 0.35f)
-                                            )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                text = if (needsUpdate) "আপডেট বাকি" else "মিলানো আছে",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (needsUpdate) AmberNotice else EmeraldGrade,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                            )
+                                            if (sg.isRepeaterInSurveyYear) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = RoseBg,
+                                                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.35f))
+                                                ) {
+                                                    Text(
+                                                        text = "রিপিটার",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = RoseDanger,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (sg.isPrimaryGraduatedInSurveyYear) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = IndigoSoft,
+                                                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.3f))
+                                                ) {
+                                                    Text(
+                                                        text = if (sg.isArchivedAlumniMatch) {
+                                                            "প্রাক্তন → ${sg.studentClassLabel}"
+                                                        } else {
+                                                            "${bn(sg.terminalClassRank.toString())}ম সমাপ্ত → ${sg.studentClassLabel}"
+                                                        },
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = IndigoOffice,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = if (needsUpdate) AmberBg else EmeraldSoft,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (needsUpdate) AmberBorder else EmeraldGrade.copy(alpha = 0.35f)
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = if (needsUpdate) "আপডেট বাকি" else "মিলানো আছে",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (needsUpdate) AmberNotice else EmeraldGrade,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                )
+                                            }
                                         }
                                     }
 
@@ -591,7 +722,14 @@ fun ChildSurveyStudentMatchDialog(
                             }
                         }
                         items(filteredUnlisted, key = { it.id }) { st ->
-                            val clsLbl = ChildSurveyEngine.surveyClassLabelForStudent(st.cls, settings)
+                            val projection = remember(st, settings, yearDelta, highestOwnClassRank) {
+                                ChildSurveyEngine.projectStudentForSurveyYear(
+                                    student = st,
+                                    settings = settings,
+                                    yearDelta = yearDelta,
+                                    highestOwnClassRank = highestOwnClassRank
+                                )
+                            }
                             val suggestedSource = remember(st.village, catchmentVillages) {
                                 ChildSurveyEngine.resolveCatchmentEnrollmentSource(st.village, catchmentVillages)
                             }
@@ -613,8 +751,13 @@ fun ChildSurveyStudentMatchDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val titleText = if (yearDelta == 0) {
+                                            "${st.name} — ${projection.targetClassLabel} (রোল ${bn(st.roll.toString())})"
+                                        } else {
+                                            "${st.name} — ${projection.targetClassLabel}${if (projection.isGraduatedPrimary) " (অন্য বিদ্যালয়)" else ""}"
+                                        }
                                         Text(
-                                            text = "${st.name} — $clsLbl (রোল ${bn(st.roll.toString())})",
+                                            text = titleText,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.5.sp,
                                             color = SlateText,
@@ -622,28 +765,59 @@ fun ChildSurveyStudentMatchDialog(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f).padding(end = 6.dp)
                                         )
-                                        if (catchmentVillages.isNotEmpty() && st.village.isNotBlank()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = if (isSuggestedInArea) EmeraldSoft else IndigoSoft,
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (isSuggestedInArea) EmeraldGrade.copy(alpha = 0.3f) else IndigoOffice.copy(alpha = 0.25f)
-                                                )
-                                            ) {
-                                                Text(
-                                                    text = if (isSuggestedInArea) "এলাকার গ্রাম" else "বাহিরের গ্রাম",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = if (isSuggestedInArea) EmeraldGrade else IndigoOffice,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                                )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (projection.isGraduatedPrimary) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = AmberBg,
+                                                    border = BorderStroke(1.dp, AmberBorder)
+                                                ) {
+                                                    Text(
+                                                        text = "${bn(highestOwnClassRank.toString())}ম সমাপ্ত → ${projection.targetClassLabel}",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = AmberNotice,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (catchmentVillages.isNotEmpty() && st.village.isNotBlank()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = if (isSuggestedInArea) EmeraldSoft else IndigoSoft,
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (isSuggestedInArea) EmeraldGrade.copy(alpha = 0.3f) else IndigoOffice.copy(alpha = 0.25f)
+                                                    )
+                                                ) {
+                                                    Text(
+                                                        text = if (isSuggestedInArea) "এলাকার গ্রাম" else "বাহিরের গ্রাম",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (isSuggestedInArea) EmeraldGrade else IndigoOffice,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                     val fatherName = StudentProfileHelper.resolveFatherName(st, settings)
+                                    val subText = if (sourceSessionYear != null && yearDelta != 0) {
+                                        val rollNote = if (st.roll > 0) ", রোল ${bn(st.roll.toString())}" else ""
+                                        val targetDesc = if (projection.isGraduatedPrimary) {
+                                            "${projection.targetClassLabel} (অন্য বিদ্যালয়/মাধ্যমিক)"
+                                        } else {
+                                            projection.targetClassLabel
+                                        }
+                                        "${bn(sourceSessionYear.toString())} সেশনে ${projection.sourceClassLabel}$rollNote · ${bn(surveyYear.toString())} জরিপে $targetDesc হিসেবে যুক্ত হবে (পিতা: ${fatherName.ifBlank { "-" }}, গ্রাম: ${st.village.ifBlank { "-" }})।"
+                                    } else {
+                                        "স্কুলের খাতায় থাকলেও ${bn(surveyYear.toString())} সালের জরিপে নেই (পিতা: ${fatherName.ifBlank { "-" }}, গ্রাম: ${st.village.ifBlank { "-" }}) — জরিপে যুক্ত করতে বাছাই করুন।"
+                                    }
                                     Text(
-                                        text = "স্কুলের খাতায় থাকলেও ${bn(surveyYear.toString())} সালের জরিপে নেই (পিতা: ${fatherName.ifBlank { "-" }}, গ্রাম: ${st.village.ifBlank { "-" }}) — জরিপে যুক্ত করতে বাছাই করুন।",
+                                        text = subText,
                                         fontSize = 11.5.sp,
                                         lineHeight = 15.5.sp,
                                         color = SlateMuted
@@ -970,7 +1144,11 @@ private fun MatchSuggestionCorrectionDialog(
                         )
                         HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp), color = SurveyThemeTokens.cardBorder())
                         Text(
-                            "মিলানো স্কুল শিক্ষার্থী: ${suggestion.student.name} (${suggestion.studentClassLabel}, রোল ${bn(suggestion.student.roll.toString())})",
+                            text = if (suggestion.yearDelta != 0 && suggestion.sourceSessionYear != null) {
+                                "মিলানো স্কুল শিক্ষার্থী: ${suggestion.student.name} (${bn(suggestion.sourceSessionYear.toString())} সেশন: ${suggestion.sourceStudentClassLabel}, রোল ${bn(suggestion.student.roll.toString())} → ${suggestion.studentClassLabel})"
+                            } else {
+                                "মিলানো স্কুল শিক্ষার্থী: ${suggestion.student.name} (${suggestion.studentClassLabel}, রোল ${bn(suggestion.student.roll.toString())})"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TealPrimary

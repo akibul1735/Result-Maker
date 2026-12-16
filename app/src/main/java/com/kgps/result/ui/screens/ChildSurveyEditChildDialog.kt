@@ -145,7 +145,7 @@ internal fun resolveSurveyAgeFieldState(
     surveyYear: Int
 ): SurveyAgeFieldState {
     val cutoff = ChildSurveyEngine.parseSurveyDate(cutoffDateRaw)
-        ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+        ?: SimpleCalendarDate(surveyYear, 1, 1)
     val cutoffBn = cutoff.toBnDdMmYyyy()
     val parsedDob = ChildSurveyEngine.parseSurveyDate(dobRaw)
     val ageInfo = parsedDob?.let {

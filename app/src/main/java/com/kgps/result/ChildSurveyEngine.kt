@@ -88,6 +88,20 @@ data class SurveyResolvedItem(
     val matchedStudent: Student? = null
 )
 
+data class SurveyRosterSource(
+    val students: List<Student>,
+    val settings: Settings,
+    val sessionYear: Int?,
+    val yearDelta: Int
+)
+
+data class ProjectedSurveyStudentClass(
+    val sourceClassLabel: String,
+    val targetClassLabel: String,
+    val isGraduatedPrimary: Boolean,
+    val isRepeaterPreserved: Boolean = false
+)
+
 data class SurveyStudentMatchSuggestion(
     val child: SurveyChildRecord,
     val snapshot: SurveyYearSnapshot?,
@@ -98,8 +112,28 @@ data class SurveyStudentMatchSuggestion(
     val hasClassChange: Boolean,
     val hasAgeChange: Boolean,
     val isAlreadyOwnSchoolLinked: Boolean,
-    val currentSurveyAgeYears: Int? = null
-)
+    val currentSurveyAgeYears: Int? = null,
+    val sourceSessionYear: Int? = null,
+    val yearDelta: Int = 0,
+    val sourceStudentClassLabel: String = studentClassLabel,
+    val isPrimaryGraduatedInSurveyYear: Boolean = false,
+    val isRepeaterInSurveyYear: Boolean = false,
+    val hasRepeaterChange: Boolean = false,
+    val isArchivedAlumniMatch: Boolean = false,
+    val terminalClassRank: Int = 5
+) {
+    val isStatusAlignedInSurvey: Boolean
+        get() = if (isPrimaryGraduatedInSurveyYear) {
+            child.linkedStudentId == student.id &&
+                (snapshot?.educationStatus == SurveyEducationStatus.OTHER_SCHOOL ||
+                    snapshot?.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED)
+        } else {
+            isAlreadyOwnSchoolLinked
+        }
+
+    val needsUpdate: Boolean
+        get() = hasClassChange || hasAgeChange || hasRepeaterChange || !isStatusAlignedInSurvey
+}
 
 data class SurveyInstitutionGroup(
     val institutionName: String,
@@ -300,7 +334,7 @@ object ChildSurveyEngine {
         cutoffDateRaw: String,
         surveyYear: Int
     ): Int? {
-        val cutoff = parseSurveyDate(cutoffDateRaw) ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+        val cutoff = parseSurveyDate(cutoffDateRaw) ?: SimpleCalendarDate(surveyYear, 1, 1)
         val dobDate = parseSurveyDate(child.dob)
         if (dobDate != null) {
             val info = StudentProfileHelper.calculateStudentAge(dobDate.toAsciiDdMmYyyy(), cutoff)
@@ -362,6 +396,181 @@ object ChildSurveyEngine {
             }
             else -> currentClassLabel
         }
+    }
+
+    private fun extractSessionYearInt(rawYear: String?): Int? {
+        val canonical = AcademicYearEngine.canonicalYearKey(rawYear)
+        val match = Regex("(19\\d{2}|20\\d{2}|2100)").find(canonical)
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1990..2100 }
+    }
+
+    private fun stepDownClassLabel(currentClassLabel: String, steps: Int): String {
+        var rank = normalizeClassRank(currentClassLabel) ?: return currentClassLabel
+        if (steps <= 0) return currentClassLabel
+        rank = (rank - steps).coerceAtLeast(0)
+        return when (rank) {
+            0 -> "প্রাক-প্রাথমিক"
+            1 -> "১ম"
+            2 -> "২য়"
+            3 -> "৩য়"
+            4 -> "৪র্থ"
+            5 -> "৫ম"
+            6 -> "৬ষ্ঠ"
+            else -> "${bn(rank.toString())}ম"
+        }
+    }
+
+    fun resolveRosterSourceForSurveyYear(
+        surveyYear: Int,
+        currentStudents: List<Student>,
+        currentSettings: Settings,
+        academicSessions: List<AcademicYearSession> = emptyList()
+    ): SurveyRosterSource {
+        val currentYear = extractSessionYearInt(currentSettings.year)
+        val exactSession = academicSessions.firstOrNull {
+            extractSessionYearInt(it.year) == surveyYear && it.students.isNotEmpty()
+        }
+
+        if (currentYear == surveyYear && (currentStudents.isNotEmpty() || exactSession == null)) {
+            return SurveyRosterSource(
+                students = currentStudents,
+                settings = currentSettings,
+                sessionYear = currentYear,
+                yearDelta = 0
+            )
+        }
+
+        if (exactSession != null) {
+            val effSettings = if (
+                exactSession.settings.school.isNotBlank() ||
+                exactSession.settings.customClasses.isNotEmpty()
+            ) {
+                exactSession.settings
+            } else {
+                currentSettings
+            }
+            return SurveyRosterSource(
+                students = exactSession.students,
+                settings = effSettings,
+                sessionYear = surveyYear,
+                yearDelta = 0
+            )
+        }
+
+        if (currentYear != null && surveyYear > currentYear && currentStudents.isNotEmpty()) {
+            return SurveyRosterSource(
+                students = currentStudents,
+                settings = currentSettings,
+                sessionYear = currentYear,
+                yearDelta = surveyYear - currentYear
+            )
+        }
+
+        val closestPastSession = academicSessions
+            .mapNotNull { sess ->
+                val y = extractSessionYearInt(sess.year) ?: return@mapNotNull null
+                if (y <= surveyYear && sess.students.isNotEmpty()) y to sess else null
+            }
+            .maxByOrNull { it.first }
+
+        if (closestPastSession != null && (currentYear == null || surveyYear < currentYear || currentStudents.isEmpty())) {
+            val (sessYear, sess) = closestPastSession
+            val effSettings = if (
+                sess.settings.school.isNotBlank() ||
+                sess.settings.customClasses.isNotEmpty()
+            ) {
+                sess.settings
+            } else {
+                currentSettings
+            }
+            return SurveyRosterSource(
+                students = sess.students,
+                settings = effSettings,
+                sessionYear = sessYear,
+                yearDelta = surveyYear - sessYear
+            )
+        }
+
+        return SurveyRosterSource(
+            students = currentStudents,
+            settings = currentSettings,
+            sessionYear = currentYear,
+            yearDelta = if (currentYear != null) surveyYear - currentYear else 0
+        )
+    }
+
+    fun projectStudentForSurveyYear(
+        student: Student,
+        settings: Settings,
+        yearDelta: Int,
+        existingSnapshot: SurveyYearSnapshot? = null,
+        highestOwnClassRank: Int = 5
+    ): ProjectedSurveyStudentClass {
+        val maxOwnRank = highestOwnClassRank.coerceIn(1, 10)
+        val sourceLabel = surveyClassLabelForStudent(student.cls, settings)
+        val baseRank = normalizeClassRank(sourceLabel)
+        if (yearDelta == 0) {
+            return ProjectedSurveyStudentClass(
+                sourceClassLabel = sourceLabel,
+                targetClassLabel = sourceLabel,
+                isGraduatedPrimary = false
+            )
+        }
+
+        if (yearDelta > 0) {
+            val isSameOverride = existingSnapshot != null &&
+                (existingSnapshot.isRepeater || existingSnapshot.classProgressionOverride.equals("same", ignoreCase = true)) &&
+                baseRank != null &&
+                normalizeClassRank(existingSnapshot.classLabel) == baseRank
+            if (isSameOverride) {
+                return ProjectedSurveyStudentClass(
+                    sourceClassLabel = sourceLabel,
+                    targetClassLabel = sourceLabel,
+                    isGraduatedPrimary = false,
+                    isRepeaterPreserved = true
+                )
+            }
+
+            var targetLabel = sourceLabel
+            repeat(yearDelta.coerceAtMost(10)) {
+                val next = nextYearSuggestedClass(targetLabel)
+                if (next == targetLabel) return@repeat
+                targetLabel = next
+            }
+            val targetRank = normalizeClassRank(targetLabel)
+            val schoolTeachesTarget = targetRank != null && (
+                targetRank in 0..maxOwnRank ||
+                    settings.customClasses.any { normalizeClassRank(it.nameBn) == targetRank }
+                )
+            val isGraduated = baseRank != null &&
+                baseRank <= maxOwnRank &&
+                targetRank != null &&
+                targetRank > maxOwnRank &&
+                !schoolTeachesTarget
+            return ProjectedSurveyStudentClass(
+                sourceClassLabel = sourceLabel,
+                targetClassLabel = targetLabel,
+                isGraduatedPrimary = isGraduated
+            )
+        }
+
+        // Negative delta: looking at a past survey year from a newer roster
+        if (yearDelta == -1) {
+            val prevCls = student.x[X_KEY_PROMO_PREV_CLS]?.toIntOrNull()
+            if (prevCls != null && prevCls in 0..20) {
+                return ProjectedSurveyStudentClass(
+                    sourceClassLabel = sourceLabel,
+                    targetClassLabel = surveyClassLabelForStudent(prevCls, settings),
+                    isGraduatedPrimary = false
+                )
+            }
+        }
+        val steppedBack = stepDownClassLabel(sourceLabel, (-yearDelta).coerceAtMost(10))
+        return ProjectedSurveyStudentClass(
+            sourceClassLabel = sourceLabel,
+            targetClassLabel = steppedBack,
+            isGraduatedPrimary = false
+        )
     }
 
     private val REGEX_ZERO_WIDTH = Regex("[\u200B-\u200D\uFEFF]")
@@ -476,23 +685,38 @@ object ChildSurveyEngine {
         db: ChildSurveyDatabase,
         surveyYear: Int,
         students: List<Student>,
-        settings: Settings
+        settings: Settings,
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): List<SurveyStudentMatchSuggestion> {
-        if (students.isEmpty() || db.children.isEmpty()) return emptyList()
-        val cfg = db.configForYear(surveyYear, settings)
-        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+        if (db.children.isEmpty()) return emptyList()
+        val rosterSource = resolveRosterSourceForSurveyYear(
+            surveyYear = surveyYear,
+            currentStudents = students,
+            currentSettings = settings,
+            academicSessions = academicSessions
+        )
+        val rosterStudents = rosterSource.students
+        val rosterSettings = rosterSource.settings
+        val cfg = db.configForYear(surveyYear, rosterSettings)
+        val highestOwnRank = cfg.ownSchoolLevel.maxClassRank
+        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear, 1, 1)
         val snapByChildId = db.snapshots.filter { it.surveyYear == surveyYear }.associateBy { it.childId }
-        val stuById = students.associateBy { it.id }
+        val prevOwnSnapByChildId = db.snapshots
+            .asSequence()
+            .filter { it.surveyYear < surveyYear }
+            .groupBy { it.childId }
+            .mapValues { (_, list) -> list.maxByOrNull { it.surveyYear } }
+        val stuById = rosterStudents.associateBy { it.id }
 
         val stuByBrn = mutableMapOf<String, Student>()
         val stuByNameFather = mutableMapOf<String, MutableList<Student>>()
         val stuByNameOnly = mutableMapOf<String, MutableList<Student>>()
 
-        students.forEach { st ->
-            val brn = fromBn(resolveStudentBirthRegNo(st, settings)).filter { it.isDigit() }
+        rosterStudents.forEach { st ->
+            val brn = fromBn(resolveStudentBirthRegNo(st, rosterSettings)).filter { it.isDigit() }
             if (brn.length >= 10) stuByBrn[brn] = st
             val nTok = normalizePersonToken(st.name)
-            val fTok = normalizePersonToken(StudentProfileHelper.resolveFatherName(st, settings))
+            val fTok = normalizePersonToken(StudentProfileHelper.resolveFatherName(st, rosterSettings))
             if (nTok.isNotEmpty() && fTok.isNotEmpty()) {
                 stuByNameFather.getOrPut("$nTok|$fTok") { mutableListOf() }.add(st)
             }
@@ -501,10 +725,67 @@ object ChildSurveyEngine {
             }
         }
 
+        data class ArchivedAlumniCandidate(
+            val student: Student,
+            val settings: Settings,
+            val sourceCls: Int,
+            val exitYearInt: Int
+        )
+
+        val alumniById = linkedMapOf<String, ArchivedAlumniCandidate>()
+        academicSessions.forEach { sess ->
+            val sessSettings = if (
+                sess.settings.school.isNotBlank() ||
+                sess.settings.customClasses.isNotEmpty() ||
+                sess.settings.customFields.isNotEmpty()
+            ) {
+                sess.settings
+            } else {
+                rosterSettings
+            }
+            val sessYearInt = extractSessionYearInt(sess.year)
+            sess.archivedLeavers.forEach { leaver ->
+                val exitYr = extractSessionYearInt(leaver.exitYear) ?: sessYearInt ?: return@forEach
+                if (exitYr >= surveyYear) return@forEach
+                val isAlumniOrTerminal = leaver.category == LeaverCategory.ALUMNI || leaver.sourceCls >= highestOwnRank
+                if (!isAlumniOrTerminal) return@forEach
+                val st = leaver.student
+                if (st.id in stuById) return@forEach
+                val existing = alumniById[st.id]
+                if (existing == null || exitYr > existing.exitYearInt) {
+                    alumniById[st.id] = ArchivedAlumniCandidate(
+                        student = st.copy(cls = leaver.sourceCls),
+                        settings = sessSettings,
+                        sourceCls = leaver.sourceCls,
+                        exitYearInt = exitYr
+                    )
+                }
+            }
+        }
+
+        if (rosterStudents.isEmpty() && alumniById.isEmpty()) return emptyList()
+
+        val alumniByBrn = mutableMapOf<String, ArchivedAlumniCandidate>()
+        val alumniByNameFather = mutableMapOf<String, MutableList<ArchivedAlumniCandidate>>()
+        val alumniByNameOnly = mutableMapOf<String, MutableList<ArchivedAlumniCandidate>>()
+        alumniById.values.forEach { cand ->
+            val brn = fromBn(resolveStudentBirthRegNo(cand.student, cand.settings)).filter { it.isDigit() }
+            if (brn.length >= 10) alumniByBrn[brn] = cand
+            val nTok = normalizePersonToken(cand.student.name)
+            val fTok = normalizePersonToken(StudentProfileHelper.resolveFatherName(cand.student, cand.settings))
+            if (nTok.isNotEmpty() && fTok.isNotEmpty()) {
+                alumniByNameFather.getOrPut("$nTok|$fTok") { mutableListOf() }.add(cand)
+            }
+            if (nTok.isNotEmpty()) {
+                alumniByNameOnly.getOrPut(nTok) { mutableListOf() }.add(cand)
+            }
+        }
+
         val suggestions = mutableListOf<SurveyStudentMatchSuggestion>()
         db.children.forEach { child ->
             val snap = snapByChildId[child.id]
             var matched: Student? = child.linkedStudentId.takeIf { it.isNotBlank() }?.let { stuById[it] }
+            var matchedAlumni: ArchivedAlumniCandidate? = null
             var reason = if (matched != null) "আগে থেকেই স্কুলের সাথে যুক্ত" else ""
 
             if (matched == null) {
@@ -531,7 +812,7 @@ object ChildSurveyEngine {
                         val mTok = normalizePersonToken(child.motherName)
                         matched = candidates.firstOrNull { st ->
                             val sMob = fromBn(st.mobile).filter { it.isDigit() }.takeLast(8)
-                            val sMother = normalizePersonToken(StudentProfileHelper.resolveMotherName(st, settings))
+                            val sMother = normalizePersonToken(StudentProfileHelper.resolveMotherName(st, rosterSettings))
                             (cMob.length >= 6 && cMob == sMob) || (mTok.isNotEmpty() && mTok == sMother)
                         } ?: candidates.first()
                         reason = "নাম, পিতা ও অভিভাবকের তথ্য মিলেছে"
@@ -547,7 +828,7 @@ object ChildSurveyEngine {
                     val candidates = stuByNameOnly[nTok].orEmpty()
                     val best = candidates.firstOrNull { st ->
                         val sMob = fromBn(st.mobile).filter { it.isDigit() }.takeLast(8)
-                        val sDob = parseSurveyDate(StudentProfileHelper.resolveDob(st, settings))
+                        val sDob = parseSurveyDate(StudentProfileHelper.resolveDob(st, rosterSettings))
                         (cMob.length >= 8 && cMob == sMob) || (cDob != null && cDob == sDob)
                     }
                     if (best != null) {
@@ -557,21 +838,140 @@ object ChildSurveyEngine {
                 }
             }
 
+            // Fallback: Match archived ALUMNI (e.g. 2026 Class 5 graduates) for children still in this year's survey
+            if (matched == null && snap != null && alumniById.isNotEmpty()) {
+                matchedAlumni = child.linkedStudentId.takeIf { it.isNotBlank() }?.let { alumniById[it] }
+                if (matchedAlumni != null) {
+                    reason = "আগে থেকেই স্কুলের সাথে যুক্ত (প্রাক্তন ${bn(matchedAlumni.exitYearInt.toString())})"
+                }
+                if (matchedAlumni == null) {
+                    val cBrn = fromBn(child.birthRegNo).filter { it.isDigit() }
+                    if (cBrn.length >= 10) {
+                        val found = alumniByBrn[cBrn]
+                        if (found != null) {
+                            matchedAlumni = found
+                            reason = "জন্মনিবন্ধন নম্বর মিলেছে (প্রাক্তন ${bn(found.exitYearInt.toString())})"
+                        }
+                    }
+                }
+                if (matchedAlumni == null) {
+                    val nTok = normalizePersonToken(child.name)
+                    val fTok = normalizePersonToken(child.fatherName)
+                    if (nTok.isNotEmpty() && fTok.isNotEmpty()) {
+                        val candidates = alumniByNameFather["$nTok|$fTok"].orEmpty()
+                        if (candidates.size == 1) {
+                            matchedAlumni = candidates.first()
+                            reason = "নাম ও পিতার নাম মিলেছে (প্রাক্তন ${bn(matchedAlumni.exitYearInt.toString())})"
+                        } else if (candidates.size > 1) {
+                            val cMob = fromBn(child.mobile).filter { it.isDigit() }.takeLast(8)
+                            val mTok = normalizePersonToken(child.motherName)
+                            val best = candidates.firstOrNull { cand ->
+                                val sMob = fromBn(cand.student.mobile).filter { it.isDigit() }.takeLast(8)
+                                val sMother = normalizePersonToken(StudentProfileHelper.resolveMotherName(cand.student, cand.settings))
+                                (cMob.length >= 6 && cMob == sMob) || (mTok.isNotEmpty() && mTok == sMother)
+                            } ?: candidates.first()
+                            matchedAlumni = best
+                            reason = "নাম, পিতা ও অভিভাবকের তথ্য মিলেছে (প্রাক্তন ${bn(best.exitYearInt.toString())})"
+                        }
+                    }
+                }
+                if (matchedAlumni == null) {
+                    val nTok = normalizePersonToken(child.name)
+                    val cMob = fromBn(child.mobile).filter { it.isDigit() }.takeLast(8)
+                    val cDob = parseSurveyDate(child.dob)
+                    if (nTok.isNotEmpty()) {
+                        val candidates = alumniByNameOnly[nTok].orEmpty()
+                        val best = candidates.firstOrNull { cand ->
+                            val sMob = fromBn(cand.student.mobile).filter { it.isDigit() }.takeLast(8)
+                            val sDob = parseSurveyDate(StudentProfileHelper.resolveDob(cand.student, cand.settings))
+                            (cMob.length >= 8 && cMob == sMob) || (cDob != null && cDob == sDob)
+                        }
+                        if (best != null) {
+                            matchedAlumni = best
+                            reason = "নাম ও জন্মতারিখ/মোবাইল মিলেছে (প্রাক্তন ${bn(best.exitYearInt.toString())})"
+                        }
+                    }
+                }
+                if (matchedAlumni != null) {
+                    matched = matchedAlumni.student
+                }
+            }
+
             if (matched != null) {
-                val stDob = StudentProfileHelper.resolveDob(matched, settings)
+                val isAlumni = matchedAlumni != null
+                val effSettings = matchedAlumni?.settings ?: rosterSettings
+                val effDelta = if (matchedAlumni != null) {
+                    (surveyYear - matchedAlumni.exitYearInt).coerceAtLeast(1)
+                } else {
+                    rosterSource.yearDelta
+                }
+                val effSessionYear = matchedAlumni?.exitYearInt ?: rosterSource.sessionYear
+                val effHighestOwnRank = if (matchedAlumni != null) {
+                    minOf(highestOwnRank, matchedAlumni.sourceCls)
+                } else {
+                    highestOwnRank
+                }
+
+                val stDob = StudentProfileHelper.resolveDob(matched, effSettings)
                 val effectiveDob = stDob.ifBlank { child.dob }
                 val stAge = parseSurveyDate(effectiveDob)?.let {
                     StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
                 }
                 val currentSurveyAge = resolveAgeYears(child, snap, cfg.ageCutoffDate, surveyYear)
-                val stClassLabel = surveyClassLabelForStudent(matched.cls, settings)
+                val projection = projectStudentForSurveyYear(
+                    student = matched,
+                    settings = effSettings,
+                    yearDelta = effDelta,
+                    existingSnapshot = snap,
+                    highestOwnClassRank = effHighestOwnRank
+                )
+                val stClassLabel = projection.targetClassLabel
                 val snapClassRank = snap?.classLabel?.let(::normalizeClassRank)
                 val stClassRank = normalizeClassRank(stClassLabel)
-                val classChanged = snap == null ||
-                    snap.educationStatus != SurveyEducationStatus.OWN_SCHOOL ||
-                    (stClassRank != null && stClassRank != snapClassRank) ||
-                    (snap.rollNo != matched.roll.toString() && matched.roll > 0)
+                val rollChanged = !isAlumni &&
+                    effDelta == 0 &&
+                    matched.roll > 0 &&
+                    snap?.rollNo != matched.roll.toString()
+
+                val classChanged = if (projection.isGraduatedPrimary) {
+                    val isGraduatedAligned = snap != null && (
+                        snap.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED ||
+                            (snap.educationStatus == SurveyEducationStatus.OTHER_SCHOOL &&
+                                snapClassRank != null &&
+                                snapClassRank > effHighestOwnRank)
+                        )
+                    !isGraduatedAligned ||
+                        (snap?.educationStatus == SurveyEducationStatus.OTHER_SCHOOL &&
+                            stClassRank != null &&
+                            snapClassRank != stClassRank)
+                } else {
+                    snap == null ||
+                        snap.educationStatus != SurveyEducationStatus.OWN_SCHOOL ||
+                        (stClassRank != null && stClassRank != snapClassRank) ||
+                        rollChanged
+                }
                 val ageChanged = stAge != null && stAge != currentSurveyAge
+
+                val promoStatus = matched.x[X_KEY_PROMO_STATUS]?.trim().orEmpty()
+                val isExplicitRepeater = promoStatus.equals(PROMO_STATUS_REPEATER, ignoreCase = true)
+                val isExplicitPromotedOrNew = promoStatus.equals(PROMO_STATUS_PROMOTED, ignoreCase = true) ||
+                    promoStatus.equals(PROMO_STATUS_NEW, ignoreCase = true)
+                val prevSnap = prevOwnSnapByChildId[child.id]
+                val isSameClassAsPrevSurvey = !isExplicitPromotedOrNew &&
+                    prevSnap != null &&
+                    prevSnap.educationStatus == SurveyEducationStatus.OWN_SCHOOL &&
+                    stClassRank != null &&
+                    stClassRank >= 1 &&
+                    normalizeClassRank(prevSnap.classLabel) == stClassRank
+                val isRepeaterInSurvey = !isAlumni &&
+                    !projection.isGraduatedPrimary &&
+                    effDelta == 0 &&
+                    (isExplicitRepeater || isSameClassAsPrevSurvey)
+                val isStaleRepeater = !isAlumni &&
+                    effDelta == 0 &&
+                    promoStatus.equals(PROMO_STATUS_PROMOTED, ignoreCase = true) &&
+                    snap?.isRepeater == true
+                val repeaterChanged = (isRepeaterInSurvey && snap?.isRepeater != true) || isStaleRepeater
 
                 suggestions += SurveyStudentMatchSuggestion(
                     child = child,
@@ -584,25 +984,50 @@ object ChildSurveyEngine {
                     hasAgeChange = ageChanged,
                     isAlreadyOwnSchoolLinked = child.linkedStudentId == matched.id &&
                         snap?.educationStatus == SurveyEducationStatus.OWN_SCHOOL,
-                    currentSurveyAgeYears = currentSurveyAge
+                    currentSurveyAgeYears = currentSurveyAge,
+                    sourceSessionYear = effSessionYear,
+                    yearDelta = effDelta,
+                    sourceStudentClassLabel = projection.sourceClassLabel,
+                    isPrimaryGraduatedInSurveyYear = projection.isGraduatedPrimary,
+                    isRepeaterInSurveyYear = isRepeaterInSurvey,
+                    hasRepeaterChange = repeaterChanged,
+                    isArchivedAlumniMatch = isAlumni,
+                    terminalClassRank = matchedAlumni?.sourceCls ?: highestOwnRank
                 )
             }
         }
-        return suggestions.sortedWith(compareByDescending<SurveyStudentMatchSuggestion> { it.hasClassChange || it.hasAgeChange }.thenBy { it.student.cls }.thenBy { it.student.roll })
+        return suggestions.sortedWith(
+            compareByDescending<SurveyStudentMatchSuggestion> { it.needsUpdate }
+                .thenBy { it.student.cls }
+                .thenBy { it.student.roll }
+        )
     }
 
     fun findUnlistedSchoolStudents(
         db: ChildSurveyDatabase,
         surveyYear: Int,
         students: List<Student>,
-        settings: Settings
+        settings: Settings,
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): List<Student> {
-        val matches = findStudentMatches(db, surveyYear, students, settings)
+        val rosterSource = resolveRosterSourceForSurveyYear(
+            surveyYear = surveyYear,
+            currentStudents = students,
+            currentSettings = settings,
+            academicSessions = academicSessions
+        )
+        val matches = findStudentMatches(
+            db = db,
+            surveyYear = surveyYear,
+            students = rosterSource.students,
+            settings = rosterSource.settings,
+            academicSessions = academicSessions
+        )
         val matchedStudentIds = matches.mapTo(HashSet()) { it.student.id }
         val linkedIds = db.children.mapNotNullTo(HashSet()) { it.linkedStudentId.takeIf { id -> id.isNotBlank() } }
-        return students
+        return rosterSource.students
             .filter { it.id !in matchedStudentIds && it.id !in linkedIds }
-            .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }))
+            .sortedWith(compareBy({ classSortOrder(it.cls, rosterSource.settings) }, { it.roll }))
     }
 
     fun applyStudentMatchUpdate(
@@ -634,21 +1059,81 @@ object ChildSurveyEngine {
         }
         val resolvedEntryDate = existingSnap?.entryDate?.takeIf { it.isNotBlank() } ?: todayEntryDateStr()
         val nextSnap = if (updateClassAndRoll) {
-            (existingSnap ?: SurveyYearSnapshot(
+            val baseSnap = existingSnap ?: SurveyYearSnapshot(
                 snapshotId = "${surveyYear}_${nextChild.id}",
                 childId = nextChild.id,
                 surveyYear = surveyYear
-            )).copy(
-                ageYearsOverride = if (updateAgeFromStudentDob) suggestion.studentAgeYears else existingSnap?.ageYearsOverride,
-                educationStatus = SurveyEducationStatus.OWN_SCHOOL,
-                institutionName = schoolName,
-                classLabel = suggestion.studentClassLabel,
-                rollNo = if (st.roll > 0) st.roll.toString() else existingSnap?.rollNo.orEmpty(),
-                attendsRegularly = existingSnap?.attendsRegularly?.takeIf { it.isNotBlank() } ?: "হ্যাঁ",
-                entryDate = resolvedEntryDate,
-                confirmedAtMs = System.currentTimeMillis(),
-                updatedAtMs = System.currentTimeMillis()
             )
+            if (suggestion.isPrimaryGraduatedInSurveyYear) {
+                val targetStatus = if (existingSnap?.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED) {
+                    SurveyEducationStatus.HOLD_OR_COMPLETED
+                } else {
+                    SurveyEducationStatus.OTHER_SCHOOL
+                }
+                val keptExternalInst = if (
+                    existingSnap?.educationStatus == SurveyEducationStatus.OTHER_SCHOOL ||
+                    existingSnap?.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED
+                ) {
+                    existingSnap.institutionName
+                } else {
+                    ""
+                }
+                val keptExternalRoll = if (existingSnap?.educationStatus != SurveyEducationStatus.OWN_SCHOOL) {
+                    existingSnap?.rollNo.orEmpty()
+                } else {
+                    ""
+                }
+                val keptProgOverride = if (existingSnap?.classProgressionOverride.equals("same", ignoreCase = true)) {
+                    ""
+                } else {
+                    existingSnap?.classProgressionOverride.orEmpty()
+                }
+                baseSnap.copy(
+                    ageYearsOverride = if (updateAgeFromStudentDob) suggestion.studentAgeYears else existingSnap?.ageYearsOverride,
+                    educationStatus = targetStatus,
+                    institutionName = keptExternalInst,
+                    classLabel = suggestion.studentClassLabel,
+                    rollNo = keptExternalRoll,
+                    isRepeater = false,
+                    classProgressionOverride = keptProgOverride,
+                    attendsRegularly = existingSnap?.attendsRegularly?.takeIf { it.isNotBlank() } ?: "হ্যাঁ",
+                    entryDate = resolvedEntryDate,
+                    confirmedAtMs = System.currentTimeMillis(),
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            } else {
+                val targetRoll = if (suggestion.yearDelta == 0 && st.roll > 0) {
+                    st.roll.toString()
+                } else {
+                    existingSnap?.rollNo.orEmpty()
+                }
+                val promoStatus = st.x[X_KEY_PROMO_STATUS].orEmpty()
+                val nextIsRepeater = when {
+                    suggestion.isRepeaterInSurveyYear -> true
+                    suggestion.yearDelta == 0 && promoStatus.equals(PROMO_STATUS_PROMOTED, ignoreCase = true) -> false
+                    else -> existingSnap?.isRepeater ?: false
+                }
+                val nextProgOverride = when {
+                    suggestion.isRepeaterInSurveyYear -> "same"
+                    suggestion.yearDelta == 0 &&
+                        promoStatus.equals(PROMO_STATUS_PROMOTED, ignoreCase = true) &&
+                        existingSnap?.classProgressionOverride.equals("same", ignoreCase = true) -> ""
+                    else -> existingSnap?.classProgressionOverride.orEmpty()
+                }
+                baseSnap.copy(
+                    ageYearsOverride = if (updateAgeFromStudentDob) suggestion.studentAgeYears else existingSnap?.ageYearsOverride,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = schoolName,
+                    classLabel = suggestion.studentClassLabel,
+                    rollNo = targetRoll,
+                    isRepeater = nextIsRepeater,
+                    classProgressionOverride = nextProgOverride,
+                    attendsRegularly = existingSnap?.attendsRegularly?.takeIf { it.isNotBlank() } ?: "হ্যাঁ",
+                    entryDate = resolvedEntryDate,
+                    confirmedAtMs = System.currentTimeMillis(),
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
         } else {
             (existingSnap ?: SurveyYearSnapshot(
                 snapshotId = "${surveyYear}_${nextChild.id}",
@@ -724,7 +1209,8 @@ object ChildSurveyEngine {
         childId: String,
         newStudent: Student?,
         surveyYear: Int,
-        settings: Settings
+        settings: Settings,
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): ChildSurveyDatabase {
         val target = db.children.firstOrNull { it.id == childId } ?: return db
         if (newStudent == null) {
@@ -734,31 +1220,56 @@ object ChildSurveyEngine {
             }
             return db.copy(children = nextChildren, updatedAtMs = System.currentTimeMillis())
         }
-        val cfg = db.configForYear(surveyYear, settings)
-        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
-        val stDob = StudentProfileHelper.resolveDob(newStudent, settings)
+        val rosterSource = resolveRosterSourceForSurveyYear(
+            surveyYear = surveyYear,
+            currentStudents = listOf(newStudent),
+            currentSettings = settings,
+            academicSessions = academicSessions
+        )
+        val rosterSettings = rosterSource.settings
+        val cfg = db.configForYear(surveyYear, rosterSettings)
+        val highestOwnRank = cfg.ownSchoolLevel.maxClassRank
+        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear, 1, 1)
+        val stDob = StudentProfileHelper.resolveDob(newStudent, rosterSettings)
         val stAge = parseSurveyDate(stDob.ifBlank { target.dob })?.let {
             StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
         }
         val currentSnap = db.snapshots.firstOrNull { it.childId == childId && it.surveyYear == surveyYear }
         val currentSurveyAge = resolveAgeYears(target, currentSnap, cfg.ageCutoffDate, surveyYear)
+        val projection = projectStudentForSurveyYear(
+            student = newStudent,
+            settings = rosterSettings,
+            yearDelta = rosterSource.yearDelta,
+            existingSnapshot = currentSnap,
+            highestOwnClassRank = highestOwnRank
+        )
+        val isExplicitRepeater = !projection.isGraduatedPrimary &&
+            rosterSource.yearDelta == 0 &&
+            newStudent.x[X_KEY_PROMO_STATUS]?.equals(PROMO_STATUS_REPEATER, ignoreCase = true) == true
         val relinkSuggestion = SurveyStudentMatchSuggestion(
             child = target,
             snapshot = currentSnap,
             student = newStudent,
             studentAgeYears = stAge,
-            studentClassLabel = surveyClassLabelForStudent(newStudent.cls, settings),
+            studentClassLabel = projection.targetClassLabel,
             matchReasonBn = "ম্যানুয়াল লিংক",
             hasClassChange = true,
             hasAgeChange = stAge != null,
             isAlreadyOwnSchoolLinked = false,
-            currentSurveyAgeYears = currentSurveyAge
+            currentSurveyAgeYears = currentSurveyAge,
+            sourceSessionYear = rosterSource.sessionYear,
+            yearDelta = rosterSource.yearDelta,
+            sourceStudentClassLabel = projection.sourceClassLabel,
+            isPrimaryGraduatedInSurveyYear = projection.isGraduatedPrimary,
+            isRepeaterInSurveyYear = isExplicitRepeater,
+            hasRepeaterChange = isExplicitRepeater && (currentSnap?.isRepeater != true),
+            terminalClassRank = highestOwnRank
         )
         return applyStudentMatchUpdate(
             db = db,
             suggestion = relinkSuggestion,
             surveyYear = surveyYear,
-            settings = settings,
+            settings = rosterSettings,
             updateClassAndRoll = true,
             updateAgeFromStudentDob = stDob.isNotBlank()
         )
@@ -770,7 +1281,8 @@ object ChildSurveyEngine {
         surveyYear: Int,
         settings: Settings,
         catchmentVillages: List<String>,
-        mode: SurveyUnlistedBatchSourceMode
+        mode: SurveyUnlistedBatchSourceMode,
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): Pair<ChildSurveyDatabase, Int> {
         if (studentsToAdd.isEmpty()) return db to 0
         var working = db
@@ -788,7 +1300,8 @@ object ChildSurveyEngine {
                 student = st,
                 surveyYear = surveyYear,
                 settings = settings,
-                enrollmentSource = src
+                enrollmentSource = src,
+                academicSessions = academicSessions
             )
         }
         return working to studentsToAdd.size
@@ -799,10 +1312,25 @@ object ChildSurveyEngine {
         student: Student,
         surveyYear: Int,
         settings: Settings,
-        enrollmentSource: SurveyEnrollmentSource
+        enrollmentSource: SurveyEnrollmentSource,
+        academicSessions: List<AcademicYearSession> = emptyList()
     ): ChildSurveyDatabase {
-        val cfg = db.configForYear(surveyYear, settings)
-        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear - 1, 12, 31)
+        val rosterSource = resolveRosterSourceForSurveyYear(
+            surveyYear = surveyYear,
+            currentStudents = listOf(student),
+            currentSettings = settings,
+            academicSessions = academicSessions
+        )
+        val rosterSettings = rosterSource.settings
+        val cfg = db.configForYear(surveyYear, rosterSettings)
+        val highestOwnRank = cfg.ownSchoolLevel.maxClassRank
+        val projection = projectStudentForSurveyYear(
+            student = student,
+            settings = rosterSettings,
+            yearDelta = rosterSource.yearDelta,
+            highestOwnClassRank = highestOwnRank
+        )
+        val cutoff = parseSurveyDate(cfg.ageCutoffDate) ?: SimpleCalendarDate(surveyYear, 1, 1)
         val father = StudentProfileHelper.resolveFatherName(student, settings)
         val mother = StudentProfileHelper.resolveMotherName(student, settings)
         val dob = StudentProfileHelper.resolveDob(student, settings)
@@ -869,15 +1397,32 @@ object ChildSurveyEngine {
             linkedStudentId = student.id,
             createdYear = surveyYear
         )
+        val isRepeaterStu = !projection.isGraduatedPrimary &&
+            rosterSource.yearDelta == 0 &&
+            student.x[X_KEY_PROMO_STATUS]?.equals(PROMO_STATUS_REPEATER, ignoreCase = true) == true
         val snap = SurveyYearSnapshot(
             snapshotId = "${surveyYear}_$childId",
             childId = childId,
             surveyYear = surveyYear,
             ageYearsOverride = age,
-            educationStatus = SurveyEducationStatus.OWN_SCHOOL,
-            institutionName = settings.school.trim().ifBlank { "নিজ বিদ্যালয়" },
-            classLabel = surveyClassLabelForStudent(student.cls, settings),
-            rollNo = if (student.roll > 0) student.roll.toString() else "",
+            educationStatus = if (projection.isGraduatedPrimary) {
+                SurveyEducationStatus.OTHER_SCHOOL
+            } else {
+                SurveyEducationStatus.OWN_SCHOOL
+            },
+            institutionName = if (projection.isGraduatedPrimary) {
+                ""
+            } else {
+                settings.school.trim().ifBlank { "নিজ বিদ্যালয়" }
+            },
+            classLabel = projection.targetClassLabel,
+            rollNo = if (!projection.isGraduatedPrimary && rosterSource.yearDelta == 0 && student.roll > 0) {
+                student.roll.toString()
+            } else {
+                ""
+            },
+            isRepeater = isRepeaterStu,
+            classProgressionOverride = if (isRepeaterStu) "same" else "",
             enrollmentSource = enrollmentSource,
             attendsRegularly = "হ্যাঁ",
             entryDate = todayEntryDateStr(),
@@ -906,7 +1451,8 @@ object ChildSurveyEngine {
         val sourceSnapshots = db.snapshots.filter { it.surveyYear == sourceYear }
         val childById = db.children.associateBy { it.id }
         val targetCfg = db.configForYear(targetYear, settings)
-        val cutoff = parseSurveyDate(targetCfg.ageCutoffDate) ?: SimpleCalendarDate(targetYear - 1, 12, 31)
+        val cutoff = parseSurveyDate(targetCfg.ageCutoffDate) ?: SimpleCalendarDate(targetYear, 1, 1)
+        val highestOwnRank = targetCfg.ownSchoolLevel.maxClassRank
 
         var carried = 0
         var skipped = 0
@@ -929,9 +1475,15 @@ object ChildSurveyEngine {
                 SurveyEducationStatus.OWN_SCHOOL, SurveyEducationStatus.OTHER_SCHOOL -> nextYearSuggestedClass(src.classLabel)
                 else -> src.classLabel
             }
+            val nextRank = normalizeClassRank(suggestedClass)
+            val exceededOwnLevel = src.educationStatus == SurveyEducationStatus.OWN_SCHOOL &&
+                nextRank != null &&
+                nextRank > highestOwnRank
             val suggestedStatus = when {
                 suggestedClass.equals("Hold", ignoreCase = true) ->
                     SurveyEducationStatus.HOLD_OR_COMPLETED
+                exceededOwnLevel ->
+                    SurveyEducationStatus.OTHER_SCHOOL
                 else -> src.educationStatus
             }
 
@@ -940,6 +1492,7 @@ object ChildSurveyEngine {
                 surveyYear = targetYear,
                 ageYearsOverride = newAge,
                 educationStatus = suggestedStatus,
+                institutionName = if (exceededOwnLevel) "" else src.institutionName,
                 classLabel = suggestedClass,
                 rollNo = if (suggestedStatus == SurveyEducationStatus.HOLD_OR_COMPLETED) src.rollNo else "",
                 isRepeater = false,
@@ -957,7 +1510,7 @@ object ChildSurveyEngine {
             val prevCfg = db.configForYear(sourceYear, settings)
             nextConfigs[targetYear] = prevCfg.copy(
                 surveyYear = targetYear,
-                ageCutoffDate = "31/12/${targetYear - 1}",
+                ageCutoffDate = "01/01/${targetYear}",
                 dropoutCohort = SurveyDropoutCohortOverride()
             )
         }

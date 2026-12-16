@@ -141,7 +141,8 @@ class ChildSurveyEngineTest {
         assertEquals(2, rollover.carriedCount)
         val nextSnaps = rollover.updatedDb.snapshots.filter { it.surveyYear == 2026 }.associateBy { it.childId }
         assertEquals(SurveyEducationStatus.NOT_ENROLLED, nextSnaps["srv_10"]!!.educationStatus)
-        assertEquals(5, nextSnaps["srv_10"]!!.ageYearsOverride)
+        assertEquals(6, nextSnaps["srv_10"]!!.ageYearsOverride)
+        assertEquals("01/01/2026", rollover.updatedDb.yearConfigs[2026]?.ageCutoffDate)
         assertEquals("৩য়", nextSnaps["srv_11"]!!.classLabel)
         assertEquals("আলফাডাঙ্গা মাদ্রাসা", nextSnaps["srv_11"]!!.institutionName)
     }
@@ -1193,5 +1194,520 @@ class ChildSurveyEngineTest {
         assertTrue(importSteps.size >= 5)
         // Verify CWSN records preserved
         assertEquals(29, outcome.updatedDb.formerStudents.count { it.specialNeeds == SurveySpecialNeedsType.MILD_ELIGIBLE })
+    }
+
+    @Test
+    fun findStudentMatches_projects2026SessionForwardTo2027AndHandlesClass5Graduation() {
+        val settings2026 = DEFAULT_SETTINGS.copy(
+            year = "২০২৬",
+            school = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়"
+        )
+        val mujahid2026 = Student(
+            id = "st_mujahid",
+            cls = 2,
+            roll = 3,
+            name = "মুজাহিদ গাজী",
+            guardian = "করিম গাজী",
+            village = "কটুরাকান্দি",
+            x = mapOf("DOB" to "01/01/2018", "GENDER" to "বালক")
+        )
+        val ilma2026 = Student(
+            id = "st_ilma",
+            cls = 5,
+            roll = 3,
+            name = "খাদিজা ইসলাম ইলমা",
+            guardian = "রফিকুল ইসলাম",
+            village = "কটুরাকান্দি",
+            x = mapOf("DOB" to "01/01/2016", "GENDER" to "বালিকা")
+        )
+
+        val mujahidChild = SurveyChildRecord(
+            id = "ch_mujahid",
+            householdId = "hh1",
+            name = "মুজাহিদ গাজী",
+            fatherName = "করিম গাজী",
+            dob = "01/01/2018",
+            gender = SurveyGender.BOY,
+            linkedStudentId = "st_mujahid"
+        )
+        val ilmaChild = SurveyChildRecord(
+            id = "ch_ilma",
+            householdId = "hh2",
+            name = "খাদিজা ইসলাম ইলমা",
+            fatherName = "রফিকুল ইসলাম",
+            dob = "01/01/2016",
+            gender = SurveyGender.GIRL,
+            linkedStudentId = "st_ilma"
+        )
+
+        // Case 1: 2027 survey is already rolled over properly (Mujahid in 3rd Own School, Ilma in 6th Other School)
+        val alignedDb2027 = ChildSurveyDatabase(
+            activeYear = 2027,
+            children = listOf(mujahidChild, ilmaChild),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_mujahid",
+                    childId = "ch_mujahid",
+                    surveyYear = 2027,
+                    ageYearsOverride = 9,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2026.school,
+                    classLabel = "৩য়",
+                    rollNo = "5"
+                ),
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_ilma",
+                    childId = "ch_ilma",
+                    surveyYear = 2027,
+                    ageYearsOverride = 11,
+                    educationStatus = SurveyEducationStatus.OTHER_SCHOOL,
+                    institutionName = "স্থানীয় উচ্চ বিদ্যালয়",
+                    classLabel = "৬ষ্ঠ",
+                    rollNo = ""
+                )
+            )
+        )
+        val alignedMatches = ChildSurveyEngine.findStudentMatches(
+            db = alignedDb2027,
+            surveyYear = 2027,
+            students = listOf(mujahid2026, ilma2026),
+            settings = settings2026
+        )
+        assertEquals(2, alignedMatches.size)
+        val mujahidAligned = alignedMatches.first { it.child.id == "ch_mujahid" }
+        val ilmaAligned = alignedMatches.first { it.child.id == "ch_ilma" }
+        assertEquals(1, mujahidAligned.yearDelta)
+        assertEquals("৩য়", mujahidAligned.studentClassLabel)
+        assertFalse(mujahidAligned.isPrimaryGraduatedInSurveyYear)
+        assertFalse(mujahidAligned.hasClassChange)
+        assertFalse(mujahidAligned.needsUpdate)
+
+        assertEquals(1, ilmaAligned.yearDelta)
+        assertEquals("৬ষ্ঠ", ilmaAligned.studentClassLabel)
+        assertTrue(ilmaAligned.isPrimaryGraduatedInSurveyYear)
+        assertFalse(ilmaAligned.hasClassChange)
+        assertTrue(ilmaAligned.isStatusAlignedInSurvey)
+        assertFalse(ilmaAligned.needsUpdate)
+
+        // Case 2: 2027 survey still has stale 2026 classes -> batch apply promotes Mujahid to 3rd & Ilma to 6th OTHER_SCHOOL
+        val staleDb2027 = ChildSurveyDatabase(
+            activeYear = 2027,
+            children = listOf(mujahidChild.copy(linkedStudentId = ""), ilmaChild.copy(linkedStudentId = "")),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_mujahid",
+                    childId = "ch_mujahid",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    classLabel = "২য়",
+                    rollNo = "9"
+                ),
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_ilma",
+                    childId = "ch_ilma",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2026.school,
+                    classLabel = "৫ম",
+                    rollNo = "3"
+                )
+            )
+        )
+        val staleMatches = ChildSurveyEngine.findStudentMatches(
+            db = staleDb2027,
+            surveyYear = 2027,
+            students = listOf(mujahid2026, ilma2026),
+            settings = settings2026
+        )
+        assertTrue(staleMatches.all { it.needsUpdate })
+
+        val updatedDb = ChildSurveyEngine.applyBatchStudentMatchUpdates(
+            db = staleDb2027,
+            suggestions = staleMatches,
+            surveyYear = 2027,
+            settings = settings2026,
+            updateClassAndRoll = true,
+            updateAgeFromStudentDob = true
+        )
+        val updMujahidSnap = updatedDb.snapshots.first { it.childId == "ch_mujahid" && it.surveyYear == 2027 }
+        val updIlmaSnap = updatedDb.snapshots.first { it.childId == "ch_ilma" && it.surveyYear == 2027 }
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, updMujahidSnap.educationStatus)
+        assertEquals("৩য়", updMujahidSnap.classLabel)
+        // Cross-year projection must not overwrite 2027 roll with 2026 roll 3
+        assertEquals("9", updMujahidSnap.rollNo)
+
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL, updIlmaSnap.educationStatus)
+        assertEquals("৬ষ্ঠ", updIlmaSnap.classLabel)
+        assertEquals("", updIlmaSnap.institutionName)
+        assertEquals("", updIlmaSnap.rollNo)
+
+        // Case 3: Unlisted 2026 students added into 2027 survey get projected classes & Class 5 graduation status
+        val (addedDb, addedCount) = ChildSurveyEngine.addBatchSchoolStudentsToSurvey(
+            db = ChildSurveyDatabase(activeYear = 2027),
+            studentsToAdd = listOf(mujahid2026, ilma2026),
+            surveyYear = 2027,
+            settings = settings2026,
+            catchmentVillages = listOf("কটুরাকান্দি"),
+            mode = ChildSurveyEngine.SurveyUnlistedBatchSourceMode.AUTO_BY_VILLAGE
+        )
+        assertEquals(2, addedCount)
+        val addedMujahid = addedDb.children.first { it.linkedStudentId == "st_mujahid" }
+        val addedIlma = addedDb.children.first { it.linkedStudentId == "st_ilma" }
+        val addedMujahidSnap = addedDb.snapshots.first { it.childId == addedMujahid.id }
+        val addedIlmaSnap = addedDb.snapshots.first { it.childId == addedIlma.id }
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, addedMujahidSnap.educationStatus)
+        assertEquals("৩য়", addedMujahidSnap.classLabel)
+        assertEquals("", addedMujahidSnap.rollNo)
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL, addedIlmaSnap.educationStatus)
+        assertEquals("৬ষ্ঠ", addedIlmaSnap.classLabel)
+        assertEquals("", addedIlmaSnap.institutionName)
+        assertEquals("", addedIlmaSnap.rollNo)
+    }
+
+    @Test
+    fun findStudentMatches_prefersExactAcademicSessionOverProjectionWhenAvailable() {
+        val settings2026 = DEFAULT_SETTINGS.copy(year = "২০২৬", school = "কটুরাকান্দি সপ্রাবি")
+        val settings2027 = DEFAULT_SETTINGS.copy(year = "২০২৭", school = "কটুরাকান্দি সপ্রাবি")
+        val mujahid2026 = Student(id = "st_m", cls = 2, roll = 3, name = "মুজাহিদ গাজী", guardian = "করিম গাজী")
+        val mujahid2027 = Student(id = "st_m", cls = 3, roll = 1, name = "মুজাহিদ গাজী", guardian = "করিম গাজী")
+        val session2027 = AcademicYearSession(
+            year = "২০২৭",
+            students = listOf(mujahid2027),
+            settings = settings2027
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2027,
+            children = listOf(
+                SurveyChildRecord(
+                    id = "ch_m",
+                    name = "মুজাহিদ গাজী",
+                    fatherName = "করিম গাজী",
+                    linkedStudentId = "st_m"
+                )
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_m",
+                    childId = "ch_m",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    classLabel = "৩য়",
+                    rollNo = "3"
+                )
+            )
+        )
+        val matches = ChildSurveyEngine.findStudentMatches(
+            db = db,
+            surveyYear = 2027,
+            students = listOf(mujahid2026),
+            settings = settings2026,
+            academicSessions = listOf(session2027)
+        )
+        assertEquals(1, matches.size)
+        val sg = matches.first()
+        assertEquals(0, sg.yearDelta)
+        assertEquals(2027, sg.sourceSessionYear)
+        assertEquals(1, sg.student.roll)
+        assertTrue(sg.hasClassChange) // exact 2027 session roll 1 differs from survey roll 3
+    }
+
+    @Test
+    fun defaultConfig_usesJanFirstCutoffAndJsonRoundTripsOwnSchoolLevel() {
+        val cfg2027 = SurveyYearConfig.defaultForYear(2027, DEFAULT_SETTINGS)
+        assertEquals("01/01/2027", cfg2027.ageCutoffDate)
+        assertEquals(SurveyOwnSchoolLevel.PRIMARY_5, cfg2027.ownSchoolLevel)
+
+        val child = SurveyChildRecord(id = "ch_jan1", name = "নুসাইবা", dob = "01/01/2021")
+        assertEquals(6, ChildSurveyEngine.resolveAgeYears(child, null, cfg2027.ageCutoffDate, 2027))
+
+        val juniorDb = ChildSurveyDatabase(
+            activeYear = 2027,
+            yearConfigs = mapOf(
+                2027 to cfg2027.copy(ownSchoolLevel = SurveyOwnSchoolLevel.JUNIOR_8)
+            )
+        )
+        val roundTripped = ChildSurveyDatabase.fromJsonObject(juniorDb.toJsonObject())
+        assertEquals("01/01/2027", roundTripped.yearConfigs[2027]?.ageCutoffDate)
+        assertEquals(SurveyOwnSchoolLevel.JUNIOR_8, roundTripped.yearConfigs[2027]?.ownSchoolLevel)
+    }
+
+    @Test
+    fun findStudentMatches_januaryPromotionAutoMarksRepeatersAndClearsPromoted() {
+        val settings2027 = DEFAULT_SETTINGS.copy(year = "২০২৭", school = "কটুরাকান্দি সপ্রাবি")
+        val repeaterStu = Student(
+            id = "st_rep",
+            cls = 3,
+            roll = 4,
+            name = "রিমন মিয়া",
+            guardian = "রফিক মিয়া",
+            x = mapOf(X_KEY_PROMO_STATUS to PROMO_STATUS_REPEATER)
+        )
+        val promotedStu = Student(
+            id = "st_pro",
+            cls = 4,
+            roll = 2,
+            name = "তানহা আক্তার",
+            guardian = "কামাল মিয়া",
+            x = mapOf(X_KEY_PROMO_STATUS to PROMO_STATUS_PROMOTED)
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2027,
+            children = listOf(
+                SurveyChildRecord(id = "ch_rep", name = "রিমন মিয়া", fatherName = "রফিক মিয়া", linkedStudentId = "st_rep"),
+                SurveyChildRecord(id = "ch_pro", name = "তানহা আক্তার", fatherName = "কামাল মিয়া", linkedStudentId = "st_pro")
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_rep",
+                    childId = "ch_rep",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2027.school,
+                    classLabel = "৩য়",
+                    rollNo = "4",
+                    isRepeater = false
+                ),
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_pro",
+                    childId = "ch_pro",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2027.school,
+                    classLabel = "৪র্থ",
+                    rollNo = "2",
+                    isRepeater = true,
+                    classProgressionOverride = "same"
+                )
+            )
+        )
+
+        val matches = ChildSurveyEngine.findStudentMatches(
+            db = db,
+            surveyYear = 2027,
+            students = listOf(repeaterStu, promotedStu),
+            settings = settings2027
+        )
+        assertEquals(2, matches.size)
+        val repMatch = matches.first { it.child.id == "ch_rep" }
+        val proMatch = matches.first { it.child.id == "ch_pro" }
+        assertTrue(repMatch.isRepeaterInSurveyYear)
+        assertTrue(repMatch.hasRepeaterChange)
+        assertTrue(repMatch.needsUpdate)
+
+        assertFalse(proMatch.isRepeaterInSurveyYear)
+        assertTrue(proMatch.hasRepeaterChange)
+        assertTrue(proMatch.needsUpdate)
+
+        val updated = ChildSurveyEngine.applyBatchStudentMatchUpdates(
+            db = db,
+            suggestions = matches,
+            surveyYear = 2027,
+            settings = settings2027,
+            updateClassAndRoll = true,
+            updateAgeFromStudentDob = true
+        )
+        val repSnap = updated.snapshots.first { it.childId == "ch_rep" && it.surveyYear == 2027 }
+        val proSnap = updated.snapshots.first { it.childId == "ch_pro" && it.surveyYear == 2027 }
+        assertTrue(repSnap.isRepeater)
+        assertEquals("same", repSnap.classProgressionOverride)
+        assertFalse(proSnap.isRepeater)
+        assertEquals("", proSnap.classProgressionOverride)
+    }
+
+    @Test
+    fun findStudentMatches_matches2026ArchivedAlumniNotIn2027ActiveRoster() {
+        val settings2026 = DEFAULT_SETTINGS.copy(year = "২০২৬", school = "কটুরাকান্দি সপ্রাবি")
+        val settings2027 = DEFAULT_SETTINGS.copy(year = "২০২৭", school = "কটুরাকান্দি সপ্রাবি")
+        val active2027Student = Student(id = "st_mujahid", cls = 3, roll = 1, name = "মুজাহিদ গাজী", guardian = "করিম গাজী")
+        val alumniIlma2026 = Student(
+            id = "st_ilma",
+            cls = 5,
+            roll = 3,
+            name = "খাদিজা ইসলাম ইলমা",
+            guardian = "রফিকুল ইসলাম",
+            x = mapOf("DOB" to "01/01/2016")
+        )
+        val session2026 = AcademicYearSession(
+            year = "২০২৬",
+            students = listOf(alumniIlma2026),
+            settings = settings2026,
+            archivedLeavers = listOf(
+                ArchivedStudentRecord(
+                    student = alumniIlma2026,
+                    category = LeaverCategory.ALUMNI,
+                    sourceCls = 5,
+                    finalRoll = 3,
+                    exitYear = "২০২৬"
+                )
+            )
+        )
+        val db2027 = ChildSurveyDatabase(
+            activeYear = 2027,
+            children = listOf(
+                SurveyChildRecord(
+                    id = "ch_ilma",
+                    name = "খাদিজা ইসলাম ইলমা",
+                    fatherName = "রফিকুল ইসলাম",
+                    dob = "01/01/2016",
+                    linkedStudentId = ""
+                )
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_ilma",
+                    childId = "ch_ilma",
+                    surveyYear = 2027,
+                    ageYearsOverride = 11,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2027.school,
+                    classLabel = "৫ম",
+                    rollNo = "3"
+                )
+            )
+        )
+
+        val matches = ChildSurveyEngine.findStudentMatches(
+            db = db2027,
+            surveyYear = 2027,
+            students = listOf(active2027Student),
+            settings = settings2027,
+            academicSessions = listOf(session2026)
+        )
+        assertEquals(1, matches.size)
+        val ilmaMatch = matches.first()
+        assertTrue(ilmaMatch.isArchivedAlumniMatch)
+        assertTrue(ilmaMatch.isPrimaryGraduatedInSurveyYear)
+        assertEquals("৬ষ্ঠ", ilmaMatch.studentClassLabel)
+        assertEquals(2026, ilmaMatch.sourceSessionYear)
+        assertTrue(ilmaMatch.needsUpdate)
+
+        val applied = ChildSurveyEngine.applyStudentMatchUpdate(
+            db = db2027,
+            suggestion = ilmaMatch,
+            surveyYear = 2027,
+            settings = settings2027,
+            updateClassAndRoll = true,
+            updateAgeFromStudentDob = true
+        )
+        val ilmaSnap = applied.snapshots.first { it.childId == "ch_ilma" && it.surveyYear == 2027 }
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL, ilmaSnap.educationStatus)
+        assertEquals("৬ষ্ঠ", ilmaSnap.classLabel)
+        assertEquals("", ilmaSnap.institutionName)
+        assertEquals("", ilmaSnap.rollNo)
+
+        val recheck = ChildSurveyEngine.findStudentMatches(
+            db = applied,
+            surveyYear = 2027,
+            students = listOf(active2027Student),
+            settings = settings2027,
+            academicSessions = listOf(session2026)
+        )
+        assertFalse(recheck.first().needsUpdate)
+    }
+
+    @Test
+    fun ownSchoolLevelJunior8_keepsClasses6To8InOwnSchoolAndGraduatesAtClass9() {
+        val settings2026 = DEFAULT_SETTINGS.copy(year = "২০২৬", school = "কটুরাকান্দি নিম্ন মাধ্যমিক")
+        val cfg2027Junior8 = SurveyYearConfig.defaultForYear(2027, settings2026)
+            .copy(ownSchoolLevel = SurveyOwnSchoolLevel.JUNIOR_8)
+
+        val cls5Stu = Student(id = "st_5", cls = 5, roll = 2, name = "সায়েম", guardian = "আবুল")
+        val cls8Stu = Student(id = "st_8", cls = 8, roll = 1, name = "মীম", guardian = "জামাল")
+
+        val db = ChildSurveyDatabase(
+            activeYear = 2027,
+            children = listOf(
+                SurveyChildRecord(id = "ch_5", name = "সায়েম", fatherName = "আবুল", linkedStudentId = "st_5"),
+                SurveyChildRecord(id = "ch_8", name = "মীম", fatherName = "জামাল", linkedStudentId = "st_8")
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_5",
+                    childId = "ch_5",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2026.school,
+                    classLabel = "৫ম"
+                ),
+                SurveyYearSnapshot(
+                    snapshotId = "2027_ch_8",
+                    childId = "ch_8",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2026.school,
+                    classLabel = "৮ম"
+                )
+            ),
+            yearConfigs = mapOf(2027 to cfg2027Junior8)
+        )
+
+        val matches = ChildSurveyEngine.findStudentMatches(
+            db = db,
+            surveyYear = 2027,
+            students = listOf(cls5Stu, cls8Stu),
+            settings = settings2026
+        )
+        val m5 = matches.first { it.child.id == "ch_5" }
+        val m8 = matches.first { it.child.id == "ch_8" }
+        assertEquals("৬ষ্ঠ", m5.studentClassLabel)
+        assertFalse(m5.isPrimaryGraduatedInSurveyYear)
+        assertEquals("৯ম", m8.studentClassLabel)
+        assertTrue(m8.isPrimaryGraduatedInSurveyYear)
+        assertEquals(8, m8.terminalClassRank)
+
+        val updated = ChildSurveyEngine.applyBatchStudentMatchUpdates(
+            db = db,
+            suggestions = matches,
+            surveyYear = 2027,
+            settings = settings2026,
+            updateClassAndRoll = true,
+            updateAgeFromStudentDob = true
+        )
+        val s5 = updated.snapshots.first { it.childId == "ch_5" }
+        val s8 = updated.snapshots.first { it.childId == "ch_8" }
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, s5.educationStatus)
+        assertEquals("৬ষ্ঠ", s5.classLabel)
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL, s8.educationStatus)
+        assertEquals("৯ম", s8.classLabel)
+        assertEquals("", s8.institutionName)
+
+        // Rollover under JUNIOR_8 keeps Class 5 -> Class 6 OWN_SCHOOL, graduates Class 8 -> Class 9 OTHER_SCHOOL
+        val rolloverSourceDb = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(
+                SurveyChildRecord(id = "r_5", name = "সায়েম"),
+                SurveyChildRecord(id = "r_8", name = "মীম")
+            ),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2026_r_5",
+                    childId = "r_5",
+                    surveyYear = 2026,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2026.school,
+                    classLabel = "৫ম"
+                ),
+                SurveyYearSnapshot(
+                    snapshotId = "2026_r_8",
+                    childId = "r_8",
+                    surveyYear = 2026,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2026.school,
+                    classLabel = "৮ম"
+                )
+            ),
+            yearConfigs = mapOf(
+                2026 to SurveyYearConfig.defaultForYear(2026, settings2026)
+                    .copy(ownSchoolLevel = SurveyOwnSchoolLevel.JUNIOR_8),
+                2027 to cfg2027Junior8
+            )
+        )
+        val rollover = ChildSurveyEngine.rolloverFromYear(rolloverSourceDb, 2026, 2027, settings2026)
+        val rSnaps = rollover.updatedDb.snapshots.filter { it.surveyYear == 2027 }.associateBy { it.childId }
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL, rSnaps["r_5"]!!.educationStatus)
+        assertEquals("৬ষ্ঠ", rSnaps["r_5"]!!.classLabel)
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL, rSnaps["r_8"]!!.educationStatus)
+        assertEquals("৯ম", rSnaps["r_8"]!!.classLabel)
+        assertEquals("", rSnaps["r_8"]!!.institutionName)
     }
 }

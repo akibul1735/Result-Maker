@@ -166,6 +166,7 @@ import com.kgps.result.SurveyHouseholdPdfLayoutMode
 import com.kgps.result.SurveyHouseholdSerialOrder
 import com.kgps.result.SurveyHouseholdSerialStyle
 import com.kgps.result.SurveyHouseholdSummary
+import com.kgps.result.SurveyOwnSchoolLevel
 import com.kgps.result.SurveyResolvedItem
 import com.kgps.result.SurveyStudentMatchSuggestion
 import com.kgps.result.SurveyYearConfig
@@ -694,6 +695,7 @@ fun ChildSurveyYearConfigDialog(
     var ownSchool by remember {
         mutableStateOf(initialConfig.ownSchoolName.ifBlank { defaultSchoolName.trim() })
     }
+    var ownSchoolLevel by remember { mutableStateOf(initialConfig.ownSchoolLevel) }
     var emisCode by remember { mutableStateOf(bn(initialConfig.emisCode)) }
     var admissionAgesText by remember {
         mutableStateOf(initialConfig.effectiveAdmissionAges().joinToString(", ") { bn(it.toString()) })
@@ -767,8 +769,9 @@ fun ChildSurveyYearConfigDialog(
         val agesToSave = parsedAdmissionAges.ifEmpty { SurveyYearConfig.DEFAULT_ADMISSION_AGES }
         onSave(
             initialConfig.copy(
-                ageCutoffDate = fromBn(cutoff.trim()).ifBlank { "31/12/${initialConfig.surveyYear - 1}" },
+                ageCutoffDate = fromBn(cutoff.trim()).ifBlank { "01/01/${initialConfig.surveyYear}" },
                 ownSchoolName = ownSchool.trim(),
+                ownSchoolLevel = ownSchoolLevel,
                 emisCode = fromBn(emisCode.trim()),
                 targetAdmissionAges = agesToSave,
                 clusterName = cluster.trim(),
@@ -944,6 +947,7 @@ fun ChildSurveyYearConfigDialog(
                                     ChromePreferenceGroup {
                                         val identitySub = buildList {
                                             if (ownSchool.isNotBlank()) add(ownSchool.trim())
+                                            add(ownSchoolLevel.shortBn)
                                             if (emisCode.isNotBlank()) add("EMIS: ${bn(emisCode.trim())}")
                                             if (upazila.isNotBlank()) add(upazila.trim())
                                         }.joinToString(" · ").ifBlank { "বিদ্যালয়ের নাম, EMIS ও অবস্থান নির্ধারণ করুন" }
@@ -952,12 +956,12 @@ fun ChildSurveyYearConfigDialog(
                                             subtitle = identitySub,
                                             icon = Icons.Rounded.School,
                                             iconTint = TealPrimary,
-                                            badgeText = if (ownSchool.isNotBlank()) "সেট" else "খালি",
+                                            badgeText = ownSchoolLevel.shortBn,
                                             testTag = "survey_settings_group_identity",
                                             onClick = { activePage = SurveyConfigGroupPage.SCHOOL_AND_IDENTITY }
                                         )
                                         ChromeRowDivider()
-                                        val ageSub = "ভিত্তি: ${bn(cutoff.ifBlank { "৩১/১২/${initialConfig.surveyYear - 1}" })} · অভর্তি বয়স: ${
+                                        val ageSub = "ভিত্তি: ${bn(cutoff.ifBlank { "০১/০১/${initialConfig.surveyYear}" })} · অভর্তি বয়স: ${
                                             parsedAdmissionAges.joinToString(", ") { bn(it.toString()) }.ifBlank { "৪, ৫, ৬" }
                                         }"
                                         ChromePreferenceRow(
@@ -1069,6 +1073,57 @@ fun ChildSurveyYearConfigDialog(
                                                 color = SlateMuted
                                             )
                                             HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                                            Text(
+                                                "বিদ্যালয়ের শ্রেণিসীমা (শুধু জরিপের জন্য)",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TealDark
+                                            )
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                SurveyOwnSchoolLevel.entries.forEach { lvl ->
+                                                    val isSelected = ownSchoolLevel == lvl
+                                                    Surface(
+                                                        onClick = { ownSchoolLevel = lvl },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = if (isSelected) TealSoft else SurveyThemeTokens.pillSurface(),
+                                                        border = BorderStroke(
+                                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                                            color = if (isSelected) TealPrimary else SlateOutline.copy(alpha = 0.45f)
+                                                        ),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .defaultMinSize(minHeight = 48.dp)
+                                                            .testTag("survey_config_school_level_${lvl.id}")
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.School,
+                                                                contentDescription = null,
+                                                                tint = if (isSelected) TealPrimary else SlateMuted,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    lvl.labelBn,
+                                                                    fontSize = 12.5.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = SlateText
+                                                                )
+                                                                Text(
+                                                                    lvl.subtitleBn,
+                                                                    fontSize = 11.sp,
+                                                                    color = SlateMuted
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
                                             OutlinedTextField(
                                                 value = hmName,
                                                 onValueChange = { hmName = it },
@@ -1116,7 +1171,7 @@ fun ChildSurveyYearConfigDialog(
                                             OutlinedTextField(
                                                 value = cutoff,
                                                 onValueChange = { cutoff = bn(it) },
-                                                label = { Text("বয়স গণনার ভিত্তি তারিখ (যেমন ৩১/১২/২০২৫)") },
+                                                label = { Text("বয়স গণনার ভিত্তি তারিখ (যেমন ০১/০১/${bn(initialConfig.surveyYear.toString())})") },
                                                 singleLine = true,
                                                 modifier = Modifier.fillMaxWidth()
                                             )

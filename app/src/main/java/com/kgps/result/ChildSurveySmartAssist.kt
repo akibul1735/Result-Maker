@@ -401,7 +401,7 @@ object ChildSurveySmartAssist {
     ): List<SurveyCrossSessionCandidate> {
         val cfg = db.configForYear(targetSurveyYear, currentSettings)
         val cutoff = ChildSurveyEngine.parseSurveyDate(cfg.ageCutoffDate)
-            ?: SimpleCalendarDate(targetSurveyYear - 1, 12, 31)
+            ?: SimpleCalendarDate(targetSurveyYear, 1, 1)
 
         val collected = mutableListOf<SurveyCrossSessionCandidate>()
         val activeYearCanonical = AcademicYearEngine.canonicalYearKey(currentSettings.year)

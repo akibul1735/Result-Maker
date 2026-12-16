@@ -156,6 +156,34 @@ enum class SurveyEnrollmentSource(
     }
 }
 
+enum class SurveyOwnSchoolLevel(
+    val id: String,
+    val maxClassRank: Int,
+    val labelBn: String,
+    val shortBn: String,
+    val subtitleBn: String
+) {
+    PRIMARY_5(
+        id = "primary_5",
+        maxClassRank = 5,
+        labelBn = "৫ম শ্রেণি পর্যন্ত (প্রাথমিক)",
+        shortBn = "৫ম পর্যন্ত",
+        subtitleBn = "৫ম শেষ হলে ৬ষ্ঠ শ্রেণি অন্য বিদ্যালয় / মাধ্যমিক হিসেবে ধরা হবে"
+    ),
+    JUNIOR_8(
+        id = "junior_8",
+        maxClassRank = 8,
+        labelBn = "৮ম শ্রেণি পর্যন্ত (নিম্ন মাধ্যমিক/সংযুক্ত)",
+        shortBn = "৮ম পর্যন্ত",
+        subtitleBn = "৬ষ্ঠ–৮ম শ্রেণিও নিজ বিদ্যালয়ে ধরা হবে; ৮ম শেষ হলে ৯ম অন্য বিদ্যালয়"
+    );
+
+    companion object {
+        fun fromId(raw: String?): SurveyOwnSchoolLevel =
+            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: PRIMARY_5
+    }
+}
+
 data class SurveyHousehold(
     val id: String,
     val houseNo: String = "",
@@ -832,8 +860,9 @@ data class SurveyAgeReportLayoutConfig(
 
 data class SurveyYearConfig(
     val surveyYear: Int,
-    val ageCutoffDate: String = "31/12/${surveyYear - 1}",
+    val ageCutoffDate: String = "01/01/${surveyYear}",
     val ownSchoolName: String = "",
+    val ownSchoolLevel: SurveyOwnSchoolLevel = SurveyOwnSchoolLevel.PRIMARY_5,
     val emisCode: String = "",
     val targetAdmissionAges: List<Int> = DEFAULT_ADMISSION_AGES,
     val clusterName: String = "",
@@ -860,6 +889,9 @@ data class SurveyYearConfig(
         put("surveyYear", surveyYear)
         put("ageCutoffDate", ageCutoffDate)
         put("ownSchoolName", ownSchoolName)
+        if (ownSchoolLevel != SurveyOwnSchoolLevel.PRIMARY_5) {
+            put("ownSchoolLevel", ownSchoolLevel.id)
+        }
         if (emisCode.isNotBlank()) put("emisCode", emisCode)
         put("targetAdmissionAges", JSONArray().also { arr ->
             effectiveAdmissionAges().forEach { arr.put(it) }
@@ -905,8 +937,9 @@ data class SurveyYearConfig(
         fun defaultForYear(year: Int, settings: Settings? = null): SurveyYearConfig =
             SurveyYearConfig(
                 surveyYear = year,
-                ageCutoffDate = "31/12/${year - 1}",
+                ageCutoffDate = "01/01/${year}",
                 ownSchoolName = settings?.school?.trim().orEmpty(),
+                ownSchoolLevel = SurveyOwnSchoolLevel.PRIMARY_5,
                 targetAdmissionAges = DEFAULT_ADMISSION_AGES,
                 clusterName = "",
                 upazilaName = DEFAULT_UPAZILA,
@@ -951,8 +984,9 @@ data class SurveyYearConfig(
             }
             return SurveyYearConfig(
                 surveyYear = year,
-                ageCutoffDate = obj.optString("ageCutoffDate", "31/12/${year - 1}").trim().ifBlank { "31/12/${year - 1}" },
+                ageCutoffDate = obj.optString("ageCutoffDate", "01/01/${year}").trim().ifBlank { "01/01/${year}" },
                 ownSchoolName = obj.optString("ownSchoolName").trim(),
+                ownSchoolLevel = SurveyOwnSchoolLevel.fromId(obj.optString("ownSchoolLevel")),
                 emisCode = obj.optString("emisCode").trim(),
                 targetAdmissionAges = parsedAges.ifEmpty { DEFAULT_ADMISSION_AGES },
                 clusterName = obj.optString("clusterName").trim(),

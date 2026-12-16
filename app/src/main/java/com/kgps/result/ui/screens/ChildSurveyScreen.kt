@@ -490,11 +490,19 @@ fun ChildSurveyScreen(
     val holdSurveyItems = remember(resolvedItems) {
         resolvedItems.filter { it.snapshot.educationStatus == SurveyEducationStatus.HOLD_OR_COMPLETED }
     }
-    val matchSuggestions = remember(db, selectedYear, students, settings) {
-        ChildSurveyEngine.findStudentMatches(db, selectedYear, students, settings)
+    val matchRosterSource = remember(selectedYear, students, settings, academicSessions) {
+        ChildSurveyEngine.resolveRosterSourceForSurveyYear(
+            surveyYear = selectedYear,
+            currentStudents = students,
+            currentSettings = settings,
+            academicSessions = academicSessions
+        )
     }
-    val unlistedStudents = remember(db, selectedYear, students, settings) {
-        ChildSurveyEngine.findUnlistedSchoolStudents(db, selectedYear, students, settings)
+    val matchSuggestions = remember(db, selectedYear, students, settings, academicSessions) {
+        ChildSurveyEngine.findStudentMatches(db, selectedYear, students, settings, academicSessions)
+    }
+    val unlistedStudents = remember(db, selectedYear, students, settings, academicSessions) {
+        ChildSurveyEngine.findUnlistedSchoolStudents(db, selectedYear, students, settings, academicSessions)
     }
     val tables = remember(db, selectedYear, students, settings, academicSessions) {
         ChildSurveyEngine.computeSurveyTables(db, selectedYear, students, settings, academicSessions)
@@ -753,7 +761,7 @@ fun ChildSurveyScreen(
                 .padding(innerPad)
         ) {
             val pendingChanges = remember(matchSuggestions) {
-                matchSuggestions.count { it.hasAgeChange || it.hasClassChange }
+                matchSuggestions.count { it.needsUpdate }
             }
             val confirmedCount = remember(activeSurveyItems) {
                 activeSurveyItems.count { it.snapshot.confirmedAtMs > 0L }
@@ -1400,16 +1408,19 @@ fun ChildSurveyScreen(
             surveyYear = selectedYear,
             suggestions = matchSuggestions,
             unlistedStudents = unlistedStudents,
-            allStudents = students,
+            allStudents = matchRosterSource.students,
             catchmentVillages = tables.config.catchmentVillages,
-            settings = settings,
+            settings = matchRosterSource.settings,
+            sourceSessionYear = matchRosterSource.sessionYear,
+            yearDelta = matchRosterSource.yearDelta,
+            highestOwnClassRank = tables.config.ownSchoolLevel.maxClassRank,
             onDismiss = { showMatchDialog = false },
             onApplySingleMatch = { sg, updateClass, updateAge ->
                 val updated = ChildSurveyEngine.applyStudentMatchUpdate(
                     db = db,
                     suggestion = sg,
                     surveyYear = selectedYear,
-                    settings = settings,
+                    settings = matchRosterSource.settings,
                     updateClassAndRoll = updateClass,
                     updateAgeFromStudentDob = updateAge
                 )
@@ -1420,7 +1431,7 @@ fun ChildSurveyScreen(
                     db = db,
                     suggestions = targets,
                     surveyYear = selectedYear,
-                    settings = settings,
+                    settings = matchRosterSource.settings,
                     updateClassAndRoll = updateClass,
                     updateAgeFromStudentDob = updateAge
                 )
@@ -1443,7 +1454,8 @@ fun ChildSurveyScreen(
                     childId = ch.id,
                     newStudent = chosenStudent,
                     surveyYear = selectedYear,
-                    settings = settings
+                    settings = settings,
+                    academicSessions = academicSessions
                 )
                 val msg = if (chosenStudent != null) {
                     "${chosenStudent.name} এর সাথে লিংক হয়েছে"
@@ -1458,7 +1470,8 @@ fun ChildSurveyScreen(
                     student = st,
                     surveyYear = selectedYear,
                     settings = settings,
-                    enrollmentSource = src
+                    enrollmentSource = src,
+                    academicSessions = academicSessions
                 )
                 persistDb(updated, "${st.name} জরিপে যুক্ত হয়েছে")
             },
@@ -1469,7 +1482,8 @@ fun ChildSurveyScreen(
                     surveyYear = selectedYear,
                     settings = settings,
                     catchmentVillages = tables.config.catchmentVillages,
-                    mode = mode
+                    mode = mode,
+                    academicSessions = academicSessions
                 )
                 if (addedCount > 0) {
                     persistDb(updated, "মোট ${bn(addedCount.toString())} জন শিক্ষার্থী জরিপে যুক্ত হয়েছে")
@@ -1478,7 +1492,7 @@ fun ChildSurveyScreen(
             onEditUnlistedStudent = { st ->
                 presetHouseholdForNewChild = null
                 pendingNewHousehold = null
-                pendingBirthCertPrefill = ChildSurveySmartAssist.prefillFromStudent(st, settings)
+                pendingBirthCertPrefill = ChildSurveySmartAssist.prefillFromStudent(st, matchRosterSource.settings)
                 pendingSiblingPrefill = null
                 editDialogNonce++
                 editingChildPair = Pair(null, null)
