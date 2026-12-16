@@ -7,10 +7,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +58,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +82,7 @@ import com.kgps.result.ChildSurveyEngine
 import com.kgps.result.ChildSurveyEngine.SurveyUnlistedBatchSourceMode
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.StudentProfileHelper
 import com.kgps.result.SurveyChildRecord
 import com.kgps.result.SurveyEnrollmentSource
 import com.kgps.result.SurveyStudentMatchSuggestion
@@ -99,6 +105,37 @@ import com.kgps.result.ui.theme.TealSoft
 private enum class BatchMatchActionKind {
     CLASS_AND_AGE,
     AGE_ONLY
+}
+
+internal fun buildMatchReasonSummaryLine(sg: SurveyStudentMatchSuggestion): String {
+    val curCls = sg.snapshot?.classLabel?.trim().orEmpty()
+    val curRoll = sg.snapshot?.rollNo?.trim().orEmpty()
+    val curClsRoll = when {
+        curCls.isNotBlank() && curRoll.isNotBlank() -> "$curCls, রোল ${bn(curRoll)}"
+        curCls.isNotBlank() -> curCls
+        else -> "তথ্য নেই"
+    }
+    val schoolClsRoll = if (sg.student.roll > 0) {
+        "${sg.studentClassLabel}, রোল ${bn(sg.student.roll.toString())}"
+    } else {
+        sg.studentClassLabel
+    }
+    val curAgeText = sg.currentSurveyAgeYears?.takeIf { it >= 0 }?.let { "${bn(it.toString())} বছর" } ?: "অজানা"
+    val stAgeText = sg.studentAgeYears?.takeIf { it >= 0 }?.let { "${bn(it.toString())} বছর" } ?: "অজানা"
+    val reasonTag = sg.matchReasonBn.ifBlank { "তথ্য মিলেছে" }
+
+    return when {
+        !sg.isAlreadyOwnSchoolLinked ->
+            "$reasonTag — জরিপে 'নিজ বিদ্যালয়' হিসেবে যুক্ত করতে শ্রেণি ($curClsRoll → $schoolClsRoll) ও বয়স ($curAgeText → $stAgeText) মিলানো হচ্ছে।"
+        sg.hasClassChange && sg.hasAgeChange ->
+            "$reasonTag — শ্রেণি/রোল ($curClsRoll → $schoolClsRoll) ও বয়স ($curAgeText → $stAgeText) স্কুলের খাতার সাথে মিলিয়ে আপডেট করতে মিলানো হচ্ছে।"
+        sg.hasClassChange ->
+            "$reasonTag — স্কুলের খাতায় শ্রেণি/রোল বদলানোয় জরিপের '$curClsRoll' আপডেট করে '$schoolClsRoll' বসাতে মিলানো হচ্ছে।"
+        sg.hasAgeChange ->
+            "$reasonTag — স্কুলের জন্মতারিখ অনুযায়ী বয়স ($curAgeText → $stAgeText) হালনাগাদ করতে মিলানো হচ্ছে ($schoolClsRoll)।"
+        else ->
+            "$reasonTag — জরিপ ও স্কুলের খাতায় $schoolClsRoll এবং বয়স ($stAgeText) হুবহু মিলানো আছে।"
+    }
 }
 
 @Composable
@@ -286,7 +323,7 @@ fun ChildSurveyStudentMatchDialog(
                             )
                             Text(
                                 text = if (innerTab == 0) {
-                                    "নির্দেশনা: একসাথে করতে '১-ক্লিকে সব মিলান' চাপুন (কনফার্মেশন চাইবে)। এককভাবে 'শুধু বয়স' বা 'বয়স ও শ্রেণি' দিন; ভুল মিল হলে 'এডিট' চেপে সংশোধন বা বাতিল করুন।"
+                                    "নির্দেশনা: একসাথে করতে '১-ক্লিকে সব মিলান' চাপুন (কনফার্মেশন চাইবে)। এককভাবে 'শুধু বয়স', 'বয়স ও শ্রেণি', ফর্ম সংশোধনে 'এডিট', এবং ভুল ম্যাচ হলে 'ভুল মিল' চাপুন।"
                                 } else {
                                     "নির্দেশনা: স্কুলের নতুন/অতালিকাভুক্ত শিক্ষার্থী যোগ করতে '১-ক্লিকে সব যোগ' চাপুন (কনফার্মেশন চাইবে), অথবা কার্ড থেকে 'জরিপ এলাকা', 'বাহিরের' বা 'এডিট' ব্যবহার করুন।"
                                 },
@@ -401,6 +438,7 @@ fun ChildSurveyStudentMatchDialog(
                         }
                         items(filteredSuggestions, key = { "${it.child.id}_${it.student.id}" }) { sg ->
                             val needsUpdate = sg.hasClassChange || sg.hasAgeChange || !sg.isAlreadyOwnSchoolLinked
+                            val summaryLine = remember(sg) { buildMatchReasonSummaryLine(sg) }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(
@@ -412,8 +450,8 @@ fun ChildSurveyStudentMatchDialog(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -429,43 +467,36 @@ fun ChildSurveyStudentMatchDialog(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f).padding(end = 6.dp)
                                         )
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = if (needsUpdate) AmberBg else EmeraldSoft,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (needsUpdate) AmberBorder else EmeraldGrade.copy(alpha = 0.35f)
+                                            )
                                         ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = if (needsUpdate) AmberBg else EmeraldSoft,
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (needsUpdate) AmberBorder else EmeraldGrade.copy(alpha = 0.35f)
-                                                )
-                                            ) {
-                                                Text(
-                                                    text = if (needsUpdate) "আপডেট বাকি" else "মিলানো আছে",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (needsUpdate) AmberNotice else EmeraldGrade,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                                )
-                                            }
+                                            Text(
+                                                text = if (needsUpdate) "আপডেট বাকি" else "মিলানো আছে",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (needsUpdate) AmberNotice else EmeraldGrade,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                            )
                                         }
                                     }
 
                                     Text(
-                                        text = "${sg.matchReasonBn} · জরিপ: ${sg.snapshot?.classLabel?.ifBlank { "-" } ?: "-"} (রোল ${sg.snapshot?.rollNo?.takeIf { it.isNotBlank() }?.let(::bn) ?: "-"}) → স্কুল: ${sg.studentClassLabel} (রোল ${bn(sg.student.roll.toString())}), বয়স ${sg.studentAgeYears?.let { "${bn(it.toString())}+" } ?: "—"}",
+                                        text = summaryLine,
                                         fontSize = 11.5.sp,
                                         lineHeight = 15.5.sp,
-                                        color = SlateMuted
+                                        color = if (needsUpdate) SlateText else EmeraldGrade
                                     )
 
-                                    // Multiple low-height action buttons + Edit
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
+                                    // Low-height reliable 1-tap action buttons (no horizontalScroll interception)
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         MatchCompactPillButton(
                                             label = "শুধু বয়স",
@@ -494,8 +525,18 @@ fun ChildSurveyStudentMatchDialog(
                                             contentColor = SlateText,
                                             borderColor = SurveyThemeTokens.cardBorder(),
                                             heightDp = 31,
-                                            onClick = { editingSuggestion = sg },
+                                            onClick = { onEditSurveyChild(sg.child) },
                                             modifier = Modifier.testTag("survey_match_edit_btn_${sg.child.id}")
+                                        )
+                                        MatchCompactPillButton(
+                                            label = "ভুল মিল",
+                                            icon = Icons.Rounded.LinkOff,
+                                            containerColor = RoseBg,
+                                            contentColor = RoseDanger,
+                                            borderColor = RoseDanger.copy(alpha = 0.35f),
+                                            heightDp = 31,
+                                            onClick = { editingSuggestion = sg },
+                                            modifier = Modifier.testTag("survey_match_wrong_btn_${sg.child.id}")
                                         )
                                     }
                                 }
@@ -600,17 +641,17 @@ fun ChildSurveyStudentMatchDialog(
                                             }
                                         }
                                     }
+                                    val fatherName = StudentProfileHelper.resolveFatherName(st, settings)
                                     Text(
-                                        text = "গ্রাম: ${st.village.ifBlank { "-" }} | মোবাইল: ${st.mobile.takeIf { it.isNotBlank() }?.let(::bn) ?: "-"}",
+                                        text = "স্কুলের খাতায় থাকলেও ${bn(surveyYear.toString())} সালের জরিপে নেই (পিতা: ${fatherName.ifBlank { "-" }}, গ্রাম: ${st.village.ifBlank { "-" }}) — জরিপে যুক্ত করতে বাছাই করুন।",
                                         fontSize = 11.5.sp,
+                                        lineHeight = 15.5.sp,
                                         color = SlateMuted
                                     )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         MatchCompactPillButton(
                                             label = "জরিপ এলাকা",
@@ -684,7 +725,7 @@ fun ChildSurveyStudentMatchDialog(
                         color = SlateText
                     )
                     Text(
-                        text = "স্কুলের মূল খাতার কোনো তথ্য বদলাবে না। কোনো ভুল হলে পরে কার্ডের 'এডিট' বাটনে গিয়ে সংশোধন বা লিংক বাতিল করতে পারবেন।",
+                        text = "স্কুলের মূল খাতার কোনো তথ্য বদলাবে না। কোনো ভুল হলে পরে কার্ডের 'এডিট' বাটনে তথ্য বদলাতে বা 'ভুল মিল' বাটনে লিংক বাতিল করতে পারবেন।",
                         fontSize = 11.5.sp,
                         color = SlateMuted
                     )
@@ -948,6 +989,7 @@ private fun MatchSuggestionCorrectionDialog(
                         contentColor = Color.White,
                         borderColor = IndigoOffice,
                         heightDp = 36,
+                        fillWidth = true,
                         onClick = onEditChildRecord,
                         modifier = Modifier.weight(1f).testTag("survey_match_edit_child_form_btn")
                     )
@@ -958,6 +1000,7 @@ private fun MatchSuggestionCorrectionDialog(
                         contentColor = TealPrimary,
                         borderColor = TealPrimary.copy(alpha = 0.4f),
                         heightDp = 36,
+                        fillWidth = true,
                         onClick = { showRelinkPicker = !showRelinkPicker },
                         modifier = Modifier.weight(1f).testTag("survey_match_relink_toggle_btn")
                     )
@@ -1017,6 +1060,7 @@ private fun MatchSuggestionCorrectionDialog(
                     contentColor = RoseDanger,
                     borderColor = RoseDanger.copy(alpha = 0.4f),
                     heightDp = 35,
+                    fillWidth = true,
                     onClick = onUnlinkWrongMatch,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1035,40 +1079,58 @@ private fun MatchCompactPillButton(
     contentColor: Color,
     borderColor: Color,
     heightDp: Int = 32,
+    fillWidth: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(9.dp)
-    Surface(
-        shape = shape,
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+    val interactionSource = remember { MutableInteractionSource() }
+    val focusManager = LocalFocusManager.current
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(heightDp.dp)
-            .clip(shape)
-            .clickable(onClick = onClick)
+            .heightIn(min = 42.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    focusManager.clearFocus()
+                    onClick()
+                }
+            )
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+        Surface(
+            shape = shape,
+            color = containerColor,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = Modifier
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                .height(heightDp.dp)
+                .clip(shape)
+                .indication(interactionSource, ripple(bounded = true))
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(14.dp)
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = label,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

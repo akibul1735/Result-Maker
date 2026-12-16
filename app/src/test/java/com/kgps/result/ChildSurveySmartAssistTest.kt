@@ -1328,5 +1328,48 @@ class ChildSurveySmartAssistTest {
         )
         assertTrue(allOutDb.snapshots.all { it.enrollmentSource == SurveyEnrollmentSource.OUTSIDE_SURVEY })
     }
+
+    @Test
+    fun buildMatchReasonDisplay_explainsWhyMatchIsShownInPlainBangla() {
+        val settings = DEFAULT_SETTINGS.copy(school = "কটুরাকান্দি সরকারি প্রাথমিক বিদ্যালয়")
+        val stu = Student(
+            id = "stu_ex1",
+            cls = 3,
+            roll = 5,
+            name = "তানভীর শেখ",
+            guardian = "সোহেল শেখ",
+            village = "কটুরাকান্দি",
+            x = mapOf("DOB" to "10/04/2017")
+        )
+        val child = SurveyChildRecord(
+            id = "c_ex1",
+            householdId = "hh1",
+            name = "তানভীর শেখ",
+            fatherName = "সোহেল শেখ",
+            dob = "10/04/2017",
+            linkedStudentId = "stu_ex1"
+        )
+        val snapClassChange = SurveyYearSnapshot(
+            snapshotId = "2026_c_ex1",
+            childId = "c_ex1",
+            surveyYear = 2026,
+            educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+            classLabel = "২য়",
+            rollNo = "12"
+        )
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            children = listOf(child),
+            snapshots = listOf(snapClassChange)
+        )
+        val sg = ChildSurveyEngine.findStudentMatches(db, 2026, listOf(stu), settings).first()
+        assertNotNull(sg.currentSurveyAgeYears)
+        val summaryLine = com.kgps.result.ui.screens.buildMatchReasonSummaryLine(sg)
+        assertTrue(summaryLine.contains("আগে থেকেই স্কুলের সাথে যুক্ত"))
+        assertTrue(summaryLine.contains("২য়"))
+        assertTrue(summaryLine.contains("৩য়"))
+        assertTrue(summaryLine.contains("মিলানো হচ্ছে"))
+    }
 }
+
 

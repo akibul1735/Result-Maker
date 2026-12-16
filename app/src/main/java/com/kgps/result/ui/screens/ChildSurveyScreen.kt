@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -2336,22 +2337,38 @@ private fun SurveyCardActionChip(
     shape: RoundedCornerShape = RoundedCornerShape(7.dp),
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
 ) {
-    Surface(
-        shape = shape,
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 0.dp,
+    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .heightIn(min = 24.dp)
-            .clip(shape)
-            .clickable(onClick = onClick)
+            .heightIn(min = 34.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    focusManager.clearFocus()
+                    onClick()
+                }
+            )
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            content = content
-        )
+        Surface(
+            shape = shape,
+            color = containerColor,
+            border = BorderStroke(1.dp, borderColor),
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .heightIn(min = 26.dp)
+                .clip(shape)
+                .indication(interactionSource, androidx.compose.material3.ripple(bounded = true))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                content = content
+            )
+        }
     }
 }
 

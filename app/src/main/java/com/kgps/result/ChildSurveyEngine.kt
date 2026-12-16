@@ -97,7 +97,8 @@ data class SurveyStudentMatchSuggestion(
     val matchReasonBn: String,
     val hasClassChange: Boolean,
     val hasAgeChange: Boolean,
-    val isAlreadyOwnSchoolLinked: Boolean
+    val isAlreadyOwnSchoolLinked: Boolean,
+    val currentSurveyAgeYears: Int? = null
 )
 
 data class SurveyInstitutionGroup(
@@ -504,7 +505,7 @@ object ChildSurveyEngine {
         db.children.forEach { child ->
             val snap = snapByChildId[child.id]
             var matched: Student? = child.linkedStudentId.takeIf { it.isNotBlank() }?.let { stuById[it] }
-            var reason = if (matched != null) "পূর্বের লিংককৃত শিক্ষার্থী" else ""
+            var reason = if (matched != null) "আগে থেকেই স্কুলের সাথে যুক্ত" else ""
 
             if (matched == null) {
                 val cBrn = fromBn(child.birthRegNo).filter { it.isDigit() }
@@ -582,7 +583,8 @@ object ChildSurveyEngine {
                     hasClassChange = classChanged,
                     hasAgeChange = ageChanged,
                     isAlreadyOwnSchoolLinked = child.linkedStudentId == matched.id &&
-                        snap?.educationStatus == SurveyEducationStatus.OWN_SCHOOL
+                        snap?.educationStatus == SurveyEducationStatus.OWN_SCHOOL,
+                    currentSurveyAgeYears = currentSurveyAge
                 )
             }
         }
@@ -738,16 +740,19 @@ object ChildSurveyEngine {
         val stAge = parseSurveyDate(stDob.ifBlank { target.dob })?.let {
             StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
         }
+        val currentSnap = db.snapshots.firstOrNull { it.childId == childId && it.surveyYear == surveyYear }
+        val currentSurveyAge = resolveAgeYears(target, currentSnap, cfg.ageCutoffDate, surveyYear)
         val relinkSuggestion = SurveyStudentMatchSuggestion(
             child = target,
-            snapshot = db.snapshots.firstOrNull { it.childId == childId && it.surveyYear == surveyYear },
+            snapshot = currentSnap,
             student = newStudent,
             studentAgeYears = stAge,
             studentClassLabel = surveyClassLabelForStudent(newStudent.cls, settings),
             matchReasonBn = "ম্যানুয়াল লিংক",
             hasClassChange = true,
             hasAgeChange = stAge != null,
-            isAlreadyOwnSchoolLinked = false
+            isAlreadyOwnSchoolLinked = false,
+            currentSurveyAgeYears = currentSurveyAge
         )
         return applyStudentMatchUpdate(
             db = db,
