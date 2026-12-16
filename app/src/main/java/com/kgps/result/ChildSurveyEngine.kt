@@ -167,7 +167,8 @@ data class SurveyAuditReport(
 data class SurveyRolloverResult(
     val updatedDb: ChildSurveyDatabase,
     val carriedCount: Int,
-    val skippedExistingCount: Int
+    val skippedExistingCount: Int,
+    val movedToFormerCount: Int = 0
 )
 
 data class SurveyAgeWiseReportRow(
@@ -781,9 +782,23 @@ object ChildSurveyEngine {
             }
         }
 
+        val formerSourceChildIds = db.formerStudents.mapNotNullTo(HashSet()) {
+            it.sourceChildId.takeIf { id -> id.isNotBlank() }
+        }
+        val formerLinkedIds = db.formerStudents.mapNotNullTo(HashSet()) {
+            it.linkedStudentId.takeIf { id -> id.isNotBlank() }
+        }
+
         val suggestions = mutableListOf<SurveyStudentMatchSuggestion>()
         db.children.forEach { child ->
             val snap = snapByChildId[child.id]
+            if (snap == null && (
+                    child.id in formerSourceChildIds ||
+                        (child.linkedStudentId.isNotBlank() && child.linkedStudentId in formerLinkedIds)
+                    )
+            ) {
+                return@forEach
+            }
             var matched: Student? = child.linkedStudentId.takeIf { it.isNotBlank() }?.let { stuById[it] }
             var matchedAlumni: ArchivedAlumniCandidate? = null
             var reason = if (matched != null) "আগে থেকেই স্কুলের সাথে যুক্ত" else ""
@@ -1443,20 +1458,25 @@ object ChildSurveyEngine {
         settings: Settings
     ): SurveyRolloverResult {
         if (sourceYear == targetYear) {
-            return SurveyRolloverResult(db, 0, 0)
+            return SurveyRolloverResult(db, 0, 0, 0)
         }
         val existingTargetChildIds = db.snapshots
             .filter { it.surveyYear == targetYear }
             .mapTo(HashSet()) { it.childId }
         val sourceSnapshots = db.snapshots.filter { it.surveyYear == sourceYear }
         val childById = db.children.associateBy { it.id }
+        val hhById = db.households.associateBy { it.id }
         val targetCfg = db.configForYear(targetYear, settings)
         val cutoff = parseSurveyDate(targetCfg.ageCutoffDate) ?: SimpleCalendarDate(targetYear, 1, 1)
         val highestOwnRank = targetCfg.ownSchoolLevel.maxClassRank
+        val maxSurveyAge = targetCfg.effectiveMaxSurveyAge()
 
         var carried = 0
         var skipped = 0
+        var movedToFormer = 0
         val newSnaps = mutableListOf<SurveyYearSnapshot>()
+        val workingFormer = db.formerStudents.toMutableList()
+
         sourceSnapshots.forEach { src ->
             if (src.childId in existingTargetChildIds) {
                 skipped++
@@ -1469,6 +1489,27 @@ object ChildSurveyEngine {
                 }
             } else {
                 src.ageYearsOverride?.let { it + (targetYear - sourceYear) }
+            }
+
+            if (newAge != null && newAge > maxSurveyAge) {
+                if (child != null) {
+                    val hh = child.householdId.takeIf { it.isNotBlank() }?.let { hhById[it] }
+                    val converted = formerStudentFromSurveyChild(
+                        child = child,
+                        snapshot = src,
+                        household = hh,
+                        existing = workingFormer,
+                        noteOverride = "বয়সসীমা অতিক্রান্ত (${bn(newAge.toString())}+ বছর)"
+                    )
+                    val existingIdx = workingFormer.indexOfFirst { it.id == converted.id }
+                    if (existingIdx >= 0) {
+                        workingFormer[existingIdx] = converted
+                    } else {
+                        workingFormer += converted
+                    }
+                }
+                movedToFormer++
+                return@forEach
             }
 
             val suggestedClass = when (src.educationStatus) {
@@ -1518,10 +1559,11 @@ object ChildSurveyEngine {
         val nextDb = db.copy(
             activeYear = targetYear,
             snapshots = db.snapshots + newSnaps,
+            formerStudents = workingFormer,
             yearConfigs = nextConfigs,
             updatedAtMs = System.currentTimeMillis()
         )
-        return SurveyRolloverResult(nextDb, carried, skipped)
+        return SurveyRolloverResult(nextDb, carried, skipped, movedToFormer)
     }
 
     fun computeSurveyTables(
@@ -2806,7 +2848,8 @@ object ChildSurveyEngine {
         child: SurveyChildRecord,
         snapshot: SurveyYearSnapshot?,
         household: SurveyHousehold?,
-        existing: List<SurveyFormerStudent>
+        existing: List<SurveyFormerStudent>,
+        noteOverride: String = ""
     ): SurveyFormerStudent {
         val matched = findMatchingFormerStudent(
             existing = existing,
@@ -2820,40 +2863,52 @@ object ChildSurveyEngine {
             village = child.village.ifBlank { household?.village.orEmpty() }
         )
         val rawCls = snapshot?.classLabel?.trim().orEmpty()
-        val resolvedLastCls = if (rawCls.isBlank() || rawCls.equals("hold", ignoreCase = true)) "৫ম" else rawCls
+        val resolvedLastCls = if (rawCls.isBlank() || rawCls.equals("hold", ignoreCase = true)) {
+            matched?.lastClassLabel?.takeIf { it.isNotBlank() } ?: "৫ম"
+        } else {
+            rawCls
+        }
         return SurveyFormerStudent(
             id = matched?.id ?: generateFormerStudentId(existing),
             name = child.name.trim(),
-            nameEn = child.nameEn.trim(),
-            fatherName = child.fatherName.trim(),
-            fatherEn = child.fatherEn.trim(),
-            motherName = child.motherName.trim(),
-            motherEn = child.motherEn.trim(),
-            dob = child.dob.trim(),
-            birthRegNo = child.birthRegNo.trim(),
-            gender = child.gender,
-            specialNeeds = child.specialNeeds,
-            religion = child.religion.ifBlank { "ইসলাম" },
-            village = child.village.ifBlank { household?.village.orEmpty() }.trim(),
-            post = child.post.trim(),
-            union = child.union.ifBlank { household?.union.orEmpty() }.trim(),
-            upazila = child.upazila.ifBlank { household?.upazila.orEmpty() }.trim(),
-            district = child.district.ifBlank { household?.district.orEmpty() }.trim(),
-            birthPlace = child.birthPlace.trim(),
-            mobile = child.mobile.ifBlank { household?.mobile.orEmpty() }.trim(),
-            addressNote = child.addressNote.ifBlank { household?.addressNote.orEmpty() }.trim(),
+            nameEn = child.nameEn.trim().ifBlank { matched?.nameEn.orEmpty() },
+            fatherName = child.fatherName.trim().ifBlank { matched?.fatherName.orEmpty() },
+            fatherEn = child.fatherEn.trim().ifBlank { matched?.fatherEn.orEmpty() },
+            motherName = child.motherName.trim().ifBlank { matched?.motherName.orEmpty() },
+            motherEn = child.motherEn.trim().ifBlank { matched?.motherEn.orEmpty() },
+            dob = child.dob.trim().ifBlank { matched?.dob.orEmpty() },
+            birthRegNo = child.birthRegNo.trim().ifBlank { matched?.birthRegNo.orEmpty() },
+            gender = if (child.gender != SurveyGender.UNKNOWN) child.gender else (matched?.gender ?: SurveyGender.UNKNOWN),
+            specialNeeds = if (child.specialNeeds != SurveySpecialNeedsType.NONE) child.specialNeeds else (matched?.specialNeeds ?: SurveySpecialNeedsType.NONE),
+            religion = child.religion.ifBlank { matched?.religion ?: "ইসলাম" },
+            village = child.village.ifBlank { household?.village.orEmpty() }.trim().ifBlank { matched?.village.orEmpty() },
+            post = child.post.trim().ifBlank { matched?.post.orEmpty() },
+            union = child.union.ifBlank { household?.union.orEmpty() }.trim().ifBlank { matched?.union.orEmpty() },
+            upazila = child.upazila.ifBlank { household?.upazila.orEmpty() }.trim().ifBlank { matched?.upazila.orEmpty() },
+            district = child.district.ifBlank { household?.district.orEmpty() }.trim().ifBlank { matched?.district.orEmpty() },
+            birthPlace = child.birthPlace.trim().ifBlank { matched?.birthPlace.orEmpty() },
+            mobile = child.mobile.ifBlank { household?.mobile.orEmpty() }.trim().ifBlank { matched?.mobile.orEmpty() },
+            addressNote = child.addressNote.ifBlank { household?.addressNote.orEmpty() }.trim().ifBlank { matched?.addressNote.orEmpty() },
             exitYear = (snapshot?.surveyYear ?: child.createdYear).toString(),
             lastClassLabel = resolvedLastCls,
-            lastRollNo = snapshot?.rollNo.orEmpty(),
-            currentStatusNote = snapshot?.remarks?.trim().orEmpty().ifBlank { "প্রাক্তন" },
-            linkedStudentId = child.linkedStudentId.trim()
+            lastRollNo = snapshot?.rollNo.orEmpty().ifBlank { matched?.lastRollNo.orEmpty() },
+            currentStatusNote = noteOverride.trim()
+                .ifBlank { snapshot?.remarks?.trim().orEmpty() }
+                .ifBlank { matched?.currentStatusNote.orEmpty() }
+                .ifBlank { "প্রাক্তন" },
+            linkedStudentId = child.linkedStudentId.trim().ifBlank { matched?.linkedStudentId.orEmpty() },
+            sourceChildId = child.id.trim().ifBlank { matched?.sourceChildId.orEmpty() },
+            sourceHouseholdId = child.householdId.trim().ifBlank { matched?.sourceHouseholdId.orEmpty() },
+            sourceEducationStatusId = snapshot?.educationStatus?.id.orEmpty().ifBlank { matched?.sourceEducationStatusId.orEmpty() },
+            sourceInstitutionName = snapshot?.institutionName?.trim().orEmpty().ifBlank { matched?.sourceInstitutionName.orEmpty() }
         )
     }
 
-    fun moveHoldSurveyChildToFormer(
+    fun moveSurveyChildToFormerForYear(
         db: ChildSurveyDatabase,
         childId: String,
-        surveyYear: Int
+        surveyYear: Int,
+        noteOverride: String = ""
     ): ChildSurveyDatabase {
         val child = db.children.firstOrNull { it.id == childId } ?: return db
         val snap = db.snapshots.firstOrNull { it.childId == childId && it.surveyYear == surveyYear }
@@ -2861,10 +2916,15 @@ object ChildSurveyEngine {
         val hh = child.householdId.takeIf { it.isNotBlank() }?.let { id ->
             db.households.firstOrNull { it.id == id }
         }
-        val converted = formerStudentFromSurveyChild(child, snap, hh, db.formerStudents)
+        val converted = formerStudentFromSurveyChild(child, snap, hh, db.formerStudents, noteOverride)
         val nextFormer = db.formerStudents.filterNot { it.id == converted.id } + converted
-        val nextChildren = db.children.filterNot { it.id == childId }
-        val nextSnapshots = db.snapshots.filterNot { it.childId == childId }
+        val nextSnapshots = db.snapshots.filterNot { it.childId == childId && it.surveyYear == surveyYear }
+        val hasOtherYearSnapshots = nextSnapshots.any { it.childId == childId }
+        val nextChildren = if (hasOtherYearSnapshots) {
+            db.children
+        } else {
+            db.children.filterNot { it.id == childId }
+        }
         return pruneEmptyHouseholds(
             db.copy(
                 children = nextChildren,
@@ -2873,6 +2933,202 @@ object ChildSurveyEngine {
                 updatedAtMs = System.currentTimeMillis()
             )
         )
+    }
+
+    fun moveHoldSurveyChildToFormer(
+        db: ChildSurveyDatabase,
+        childId: String,
+        surveyYear: Int
+    ): ChildSurveyDatabase = moveSurveyChildToFormerForYear(
+        db = db,
+        childId = childId,
+        surveyYear = surveyYear
+    )
+
+    fun moveOverAgeSurveyChildrenToFormer(
+        db: ChildSurveyDatabase,
+        surveyYear: Int,
+        settings: Settings
+    ): Pair<ChildSurveyDatabase, Int> {
+        val cfg = db.configForYear(surveyYear, settings)
+        val maxAge = cfg.effectiveMaxSurveyAge()
+        val overAgeItems = resolveItemsForYear(db, surveyYear, emptyList(), settings).filter { item ->
+            item.snapshot.educationStatus != SurveyEducationStatus.HOLD_OR_COMPLETED &&
+                (item.resolvedAgeYears ?: -1) > maxAge
+        }
+        if (overAgeItems.isEmpty()) return db to 0
+        var working = db
+        overAgeItems.forEach { item ->
+            val ageText = item.resolvedAgeYears?.let { "${bn(it.toString())}+ বছর" }.orEmpty()
+            working = moveSurveyChildToFormerForYear(
+                db = working,
+                childId = item.child.id,
+                surveyYear = surveyYear,
+                noteOverride = if (ageText.isNotBlank()) "বয়সসীমা অতিক্রান্ত ($ageText)" else "বয়সসীমা অতিক্রান্ত"
+            )
+        }
+        return working to overAgeItems.size
+    }
+
+    fun restoreFormerStudentToSurvey(
+        db: ChildSurveyDatabase,
+        former: SurveyFormerStudent,
+        targetSurveyYear: Int,
+        settings: Settings,
+        removeFromFormer: Boolean = true
+    ): ChildSurveyDatabase {
+        val cfg = db.configForYear(targetSurveyYear, settings)
+        val ownSchoolName = cfg.effectiveOwnSchoolName(settings)
+        val hhById = db.households.associateBy { it.id }
+
+        val existingChild = former.sourceChildId.takeIf { it.isNotBlank() }?.let { cid ->
+            db.children.firstOrNull { it.id == cid }
+        } ?: db.children.firstOrNull { ch ->
+            val fBrn = fromBn(former.birthRegNo).filter { it.isDigit() }
+            val cBrn = fromBn(ch.birthRegNo).filter { it.isDigit() }
+            (former.linkedStudentId.isNotBlank() && ch.linkedStudentId == former.linkedStudentId) ||
+                (fBrn.length >= 10 && fBrn == cBrn) ||
+                (normalizePersonToken(ch.name) == normalizePersonToken(former.name) &&
+                    normalizePersonToken(ch.fatherName) == normalizePersonToken(former.fatherName) &&
+                    normalizePersonToken(ch.name).isNotEmpty() &&
+                    normalizePersonToken(ch.fatherName).isNotEmpty())
+        }
+
+        val resolvedChildId = existingChild?.id
+            ?: former.sourceChildId.takeIf { it.isNotBlank() && db.children.none { c -> c.id == it } }
+            ?: generateSurveyId(db.children)
+
+        val existingHhId = existingChild?.householdId?.takeIf { it in hhById }
+            ?: former.sourceHouseholdId.takeIf { it.isNotBlank() && it in hhById }
+
+        val resolvedHhId = existingHhId ?: findOrCreateHouseholdId(
+            existing = db.households,
+            fatherName = former.fatherName,
+            motherName = former.motherName,
+            mobile = former.mobile,
+            village = former.village,
+            children = db.children
+        )
+        val nextHouseholds = if (resolvedHhId in hhById) {
+            db.households
+        } else {
+            db.households + SurveyHousehold(
+                id = resolvedHhId,
+                headName = former.fatherName.ifBlank { former.motherName }.ifBlank { former.name },
+                village = former.village.trim(),
+                union = former.union.trim(),
+                upazila = former.upazila.ifBlank { DEFAULT_UPAZILA },
+                district = former.district.ifBlank { DEFAULT_DISTRICT },
+                mobile = former.mobile.trim(),
+                totalFamilyMembers = 3,
+                isCatchmentArea = true,
+                addressNote = former.addressNote.trim()
+            )
+        }
+
+        val restoredChild = SurveyChildRecord(
+            id = resolvedChildId,
+            householdId = resolvedHhId,
+            name = former.name.trim(),
+            nameEn = former.nameEn.trim().ifBlank { existingChild?.nameEn.orEmpty() },
+            fatherName = former.fatherName.trim().ifBlank { existingChild?.fatherName.orEmpty() },
+            fatherEn = former.fatherEn.trim().ifBlank { existingChild?.fatherEn.orEmpty() },
+            motherName = former.motherName.trim().ifBlank { existingChild?.motherName.orEmpty() },
+            motherEn = former.motherEn.trim().ifBlank { existingChild?.motherEn.orEmpty() },
+            dob = former.dob.trim().ifBlank { existingChild?.dob.orEmpty() },
+            birthRegNo = former.birthRegNo.trim().ifBlank { existingChild?.birthRegNo.orEmpty() },
+            gender = if (former.gender != SurveyGender.UNKNOWN) former.gender else (existingChild?.gender ?: SurveyGender.UNKNOWN),
+            specialNeeds = if (former.specialNeeds != SurveySpecialNeedsType.NONE) former.specialNeeds else (existingChild?.specialNeeds ?: SurveySpecialNeedsType.NONE),
+            religion = former.religion.ifBlank { existingChild?.religion ?: "ইসলাম" },
+            village = former.village.trim().ifBlank { existingChild?.village.orEmpty() },
+            post = former.post.trim().ifBlank { existingChild?.post.orEmpty() },
+            union = former.union.trim().ifBlank { existingChild?.union.orEmpty() },
+            upazila = former.upazila.trim().ifBlank { existingChild?.upazila.orEmpty() },
+            district = former.district.trim().ifBlank { existingChild?.district.orEmpty() },
+            birthPlace = former.birthPlace.trim().ifBlank { existingChild?.birthPlace.orEmpty() },
+            mobile = former.mobile.trim().ifBlank { existingChild?.mobile.orEmpty() },
+            addressNote = former.addressNote.trim().ifBlank { existingChild?.addressNote.orEmpty() },
+            linkedStudentId = former.linkedStudentId.trim().ifBlank { existingChild?.linkedStudentId.orEmpty() },
+            createdYear = existingChild?.createdYear ?: targetSurveyYear
+        )
+
+        val existingSnap = db.snapshots.firstOrNull {
+            it.childId == resolvedChildId && it.surveyYear == targetSurveyYear
+        }
+        val resolvedAge = resolveAgeYears(restoredChild, existingSnap, cfg.ageCutoffDate, targetSurveyYear)
+        val restoredStatus = run {
+            val savedStatus = former.sourceEducationStatusId.takeIf { it.isNotBlank() }?.let {
+                SurveyEducationStatus.entries.firstOrNull { st -> st.id == it }
+            }
+            when {
+                savedStatus != null && savedStatus != SurveyEducationStatus.HOLD_OR_COMPLETED -> savedStatus
+                former.sourceInstitutionName.isNotBlank() &&
+                    normalizeInstitutionKey(former.sourceInstitutionName) == normalizeInstitutionKey(ownSchoolName) ->
+                    SurveyEducationStatus.OWN_SCHOOL
+                former.linkedStudentId.isNotBlank() &&
+                    (normalizeClassRank(former.lastClassLabel) ?: 99) <= cfg.ownSchoolLevel.maxClassRank ->
+                    SurveyEducationStatus.OWN_SCHOOL
+                else -> SurveyEducationStatus.OTHER_SCHOOL
+            }
+        }
+        val restoredInstitution = when (restoredStatus) {
+            SurveyEducationStatus.OWN_SCHOOL -> ownSchoolName
+            SurveyEducationStatus.OTHER_SCHOOL -> former.sourceInstitutionName.trim()
+            else -> ""
+        }
+        val restoredSnap = (existingSnap ?: SurveyYearSnapshot(
+            snapshotId = "${targetSurveyYear}_$resolvedChildId",
+            childId = resolvedChildId,
+            surveyYear = targetSurveyYear
+        )).copy(
+            ageYearsOverride = resolvedAge,
+            educationStatus = restoredStatus,
+            institutionName = restoredInstitution,
+            classLabel = former.lastClassLabel.trim().ifBlank { existingSnap?.classLabel.orEmpty() },
+            rollNo = former.lastRollNo.trim().ifBlank { existingSnap?.rollNo.orEmpty() },
+            entryDate = existingSnap?.entryDate?.takeIf { it.isNotBlank() } ?: todayEntryDateStr(),
+            confirmedAtMs = System.currentTimeMillis(),
+            updatedAtMs = System.currentTimeMillis()
+        )
+
+        val nextChildren = db.children.filterNot { it.id == resolvedChildId } + restoredChild
+        val nextSnapshots = db.snapshots.filterNot {
+            it.childId == resolvedChildId && it.surveyYear == targetSurveyYear
+        } + restoredSnap
+        val nextFormer = if (removeFromFormer) {
+            db.formerStudents.filterNot { it.id == former.id }
+        } else {
+            db.formerStudents
+        }
+
+        return db.copy(
+            households = nextHouseholds,
+            children = nextChildren,
+            snapshots = nextSnapshots,
+            formerStudents = nextFormer,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    fun restoreBatchFormerStudentsToSurvey(
+        db: ChildSurveyDatabase,
+        formers: List<SurveyFormerStudent>,
+        targetSurveyYear: Int,
+        settings: Settings,
+        removeFromFormer: Boolean = true
+    ): Pair<ChildSurveyDatabase, Int> {
+        if (formers.isEmpty()) return db to 0
+        var working = db
+        formers.forEach { former ->
+            working = restoreFormerStudentToSurvey(
+                db = working,
+                former = former,
+                targetSurveyYear = targetSurveyYear,
+                settings = settings,
+                removeFromFormer = removeFromFormer
+            )
+        }
+        return working to formers.size
     }
 
     fun countPendingArchivedAlumni(

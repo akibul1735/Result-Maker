@@ -865,6 +865,7 @@ data class SurveyYearConfig(
     val ownSchoolLevel: SurveyOwnSchoolLevel = SurveyOwnSchoolLevel.PRIMARY_5,
     val emisCode: String = "",
     val targetAdmissionAges: List<Int> = DEFAULT_ADMISSION_AGES,
+    val maxSurveyAge: Int = DEFAULT_MAX_SURVEY_AGE,
     val clusterName: String = "",
     val upazilaName: String = DEFAULT_UPAZILA,
     val districtName: String = DEFAULT_DISTRICT,
@@ -885,6 +886,9 @@ data class SurveyYearConfig(
     fun effectiveAdmissionAges(): List<Int> =
         targetAdmissionAges.filter { it in 1..18 }.distinct().sorted().ifEmpty { DEFAULT_ADMISSION_AGES }
 
+    fun effectiveMaxSurveyAge(): Int =
+        maxSurveyAge.coerceIn(8, 25)
+
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("surveyYear", surveyYear)
         put("ageCutoffDate", ageCutoffDate)
@@ -896,6 +900,9 @@ data class SurveyYearConfig(
         put("targetAdmissionAges", JSONArray().also { arr ->
             effectiveAdmissionAges().forEach { arr.put(it) }
         })
+        if (effectiveMaxSurveyAge() != DEFAULT_MAX_SURVEY_AGE) {
+            put("maxSurveyAge", effectiveMaxSurveyAge())
+        }
         put("clusterName", clusterName)
         put("upazilaName", upazilaName)
         put("districtName", districtName)
@@ -933,6 +940,7 @@ data class SurveyYearConfig(
 
     companion object {
         val DEFAULT_ADMISSION_AGES = listOf(4, 5, 6)
+        const val DEFAULT_MAX_SURVEY_AGE = 15
 
         fun defaultForYear(year: Int, settings: Settings? = null): SurveyYearConfig =
             SurveyYearConfig(
@@ -941,6 +949,7 @@ data class SurveyYearConfig(
                 ownSchoolName = settings?.school?.trim().orEmpty(),
                 ownSchoolLevel = SurveyOwnSchoolLevel.PRIMARY_5,
                 targetAdmissionAges = DEFAULT_ADMISSION_AGES,
+                maxSurveyAge = DEFAULT_MAX_SURVEY_AGE,
                 clusterName = "",
                 upazilaName = DEFAULT_UPAZILA,
                 districtName = DEFAULT_DISTRICT,
@@ -989,6 +998,7 @@ data class SurveyYearConfig(
                 ownSchoolLevel = SurveyOwnSchoolLevel.fromId(obj.optString("ownSchoolLevel")),
                 emisCode = obj.optString("emisCode").trim(),
                 targetAdmissionAges = parsedAges.ifEmpty { DEFAULT_ADMISSION_AGES },
+                maxSurveyAge = obj.optInt("maxSurveyAge", DEFAULT_MAX_SURVEY_AGE).coerceIn(8, 25),
                 clusterName = obj.optString("clusterName").trim(),
                 upazilaName = obj.optString("upazilaName", DEFAULT_UPAZILA).trim().ifBlank { DEFAULT_UPAZILA },
                 districtName = obj.optString("districtName", DEFAULT_DISTRICT).trim().ifBlank { DEFAULT_DISTRICT },
@@ -1033,6 +1043,10 @@ data class SurveyFormerStudent(
     val lastRollNo: String = "",
     val currentStatusNote: String = "",
     val linkedStudentId: String = "",
+    val sourceChildId: String = "",
+    val sourceHouseholdId: String = "",
+    val sourceEducationStatusId: String = "",
+    val sourceInstitutionName: String = "",
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
     val sessionLabel: String get() = exitYear
@@ -1063,6 +1077,10 @@ data class SurveyFormerStudent(
         if (lastRollNo.isNotBlank()) put("lastRollNo", lastRollNo)
         if (currentStatusNote.isNotBlank()) put("currentStatusNote", currentStatusNote)
         if (linkedStudentId.isNotBlank()) put("linkedStudentId", linkedStudentId)
+        if (sourceChildId.isNotBlank()) put("sourceChildId", sourceChildId)
+        if (sourceHouseholdId.isNotBlank()) put("sourceHouseholdId", sourceHouseholdId)
+        if (sourceEducationStatusId.isNotBlank()) put("sourceEducationStatusId", sourceEducationStatusId)
+        if (sourceInstitutionName.isNotBlank()) put("sourceInstitutionName", sourceInstitutionName)
         put("updatedAtMs", updatedAtMs)
     }
 
@@ -1105,6 +1123,10 @@ data class SurveyFormerStudent(
                 lastRollNo = obj.optString("lastRollNo").trim(),
                 currentStatusNote = obj.optString("currentStatusNote").trim(),
                 linkedStudentId = obj.optString("linkedStudentId").trim(),
+                sourceChildId = obj.optString("sourceChildId").trim(),
+                sourceHouseholdId = obj.optString("sourceHouseholdId").trim(),
+                sourceEducationStatusId = obj.optString("sourceEducationStatusId").trim(),
+                sourceInstitutionName = obj.optString("sourceInstitutionName").trim(),
                 updatedAtMs = obj.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
             )
         }

@@ -157,7 +157,11 @@ fun ChildSurveyFormerStudentsDialog(
     onMoveHoldSurveyChildren: () -> Unit = {},
     onImportFormerOutcome: (SurveyFormerImportOutcome) -> Unit,
     onExportCsv: () -> Unit,
-    onAddSiblingToSurvey: (SurveyFormerStudent) -> Unit
+    onAddSiblingToSurvey: (SurveyFormerStudent) -> Unit,
+    overAgeSurveyCount: Int = 0,
+    onMoveOverAgeToFormer: () -> Unit = {},
+    onRestoreFormerToSurvey: (SurveyFormerStudent) -> Unit = {},
+    onRestoreManyFormerToSurvey: (List<SurveyFormerStudent>) -> Unit = {}
 ) {
     val ctx = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -414,36 +418,36 @@ fun ChildSurveyFormerStudentsDialog(
                         border = BorderStroke(0.5.dp, RoseDanger.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                IconButton(
-                                    onClick = { selectedFormerIds = emptySet() },
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .testTag("survey_former_clear_selection_btn")
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "বাছাই বাতিল", tint = RoseDanger)
+                                    IconButton(
+                                        onClick = { selectedFormerIds = emptySet() },
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("survey_former_clear_selection_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "বাছাই বাতিল", tint = RoseDanger)
+                                    }
+                                    Text(
+                                        text = "${bn(activeSelectedIds.size.toString())} জন নির্বাচিত",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = RoseDanger
+                                    )
                                 }
-                                Text(
-                                    text = "${bn(activeSelectedIds.size.toString())} জন নির্বাচিত",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = RoseDanger
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
                                 OutlinedButton(
                                     onClick = {
                                         selectedFormerIds = if (allFilteredSelected) {
@@ -467,6 +471,31 @@ fun ChildSurveyFormerStudentsDialog(
                                         fontWeight = FontWeight.SemiBold,
                                         color = RoseDanger
                                     )
+                                }
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val targets = db.formerStudents.filter { it.id in activeSelectedIds }
+                                        if (targets.isNotEmpty()) {
+                                            onRestoreManyFormerToSurvey(targets)
+                                            selectedFormerIds = emptySet()
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary, contentColor = Color.White),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 38.dp)
+                                        .testTag("survey_former_multi_restore_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Restore, contentDescription = "নির্বাচিতদের জরিপে ফেরান", modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("জরিপে ফেরান", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Button(
                                     onClick = {
@@ -552,6 +581,39 @@ fun ChildSurveyFormerStudentsDialog(
                             }
                         }
                     }
+
+                    if (overAgeSurveyCount > 0) {
+                        Surface(
+                            onClick = onMoveOverAgeToFormer,
+                            shape = RoundedCornerShape(10.dp),
+                            color = AmberBg,
+                            border = BorderStroke(1.dp, AmberBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 42.dp)
+                                .testTag("survey_former_move_overage_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.DriveFileMove,
+                                    contentDescription = null,
+                                    tint = AmberNotice,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    "${bn(surveyYear.toString())} জরিপে বয়সসীমা পার হওয়া ${bn(overAgeSurveyCount.toString())} জনকে প্রাক্তনে নিন",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberNotice,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = SurveyThemeTokens.cardBorder())
@@ -580,7 +642,7 @@ fun ChildSurveyFormerStudentsDialog(
                                 color = SlateText
                             )
                             Text(
-                                "এখানে যোগ বা আমদানি করা প্রাক্তন শিক্ষার্থীর তথ্য শুধু মাত্র সার্চ ও ফর্ম প্রি-ফিলের (নিজ বা ভাই/বোনের তথ্য) কাজে ব্যবহৃত হবে — জরিপ, খানা বা কোনো ছক সংখ্যায় গণনা হবে না।",
+                                "এখানে থাকা প্রাক্তন শিক্ষার্থীরা জরিপ বা ছক সংখ্যায় গণনা হবে না (সার্চ ও ভাই/বোনের তথ্য প্রি-ফিলে কাজে লাগবে)। প্রয়োজন হলে যেকোনো সময় 'জরিপে ফেরান' চাপলে আবার সক্রিয় জরিপ বছরে ফিরে যাবে।",
                                 fontSize = 12.sp,
                                 color = SlateMuted
                             )
@@ -775,70 +837,85 @@ fun ChildSurveyFormerStudentsDialog(
                                     }
 
                                     if (!selectionActive) {
-                                        Row(
+                                        FlowRow(
                                             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                if (former.mobile.isNotBlank()) {
-                                                    Surface(
-                                                        onClick = {
-                                                            launchStudentDial(ctx, former.mobile) { msg ->
-                                                                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
-                                                            }
-                                                        },
-                                                        shape = RoundedCornerShape(7.dp),
-                                                        color = EmeraldSoft,
-                                                        border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
-                                                        modifier = Modifier.heightIn(min = 28.dp)
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                                        ) {
-                                                            Icon(Icons.Rounded.Call, contentDescription = "কল", tint = EmeraldGrade, modifier = Modifier.size(12.dp))
-                                                            Text("কল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = EmeraldGrade)
-                                                        }
-                                                    }
-                                                }
+                                            if (former.mobile.isNotBlank()) {
                                                 Surface(
-                                                    onClick = { onAddSiblingToSurvey(former) },
+                                                    onClick = {
+                                                        launchStudentDial(ctx, former.mobile) { msg ->
+                                                            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    },
                                                     shape = RoundedCornerShape(7.dp),
-                                                    color = TealSoft,
-                                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                                                    modifier = Modifier
-                                                        .heightIn(min = 28.dp)
-                                                        .testTag("survey_former_add_sibling_${former.id}")
+                                                    color = EmeraldSoft,
+                                                    border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f)),
+                                                    modifier = Modifier.heightIn(min = 32.dp)
                                                 ) {
                                                     Row(
-                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                                     ) {
-                                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(12.dp))
-                                                        Icon(Icons.Rounded.FamilyRestroom, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(12.dp))
-                                                        Text("ভাই/বোন প্রি-ফিল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary)
+                                                        Icon(Icons.Rounded.Call, contentDescription = "কল", tint = EmeraldGrade, modifier = Modifier.size(13.dp))
+                                                        Text("কল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = EmeraldGrade)
                                                     }
                                                 }
                                             }
-
+                                            Surface(
+                                                onClick = { onAddSiblingToSurvey(former) },
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = TealSoft,
+                                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                                                modifier = Modifier
+                                                    .heightIn(min = 32.dp)
+                                                    .testTag("survey_former_add_sibling_${former.id}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(12.dp))
+                                                    Icon(Icons.Rounded.FamilyRestroom, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(12.dp))
+                                                    Text("ভাই/বোন প্রি-ফিল", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TealPrimary)
+                                                }
+                                            }
+                                            Surface(
+                                                onClick = { onRestoreFormerToSurvey(former) },
+                                                shape = RoundedCornerShape(7.dp),
+                                                color = TealSoft,
+                                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)),
+                                                modifier = Modifier
+                                                    .heightIn(min = 32.dp)
+                                                    .testTag("survey_former_restore_${former.id}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Restore, contentDescription = "জরিপে ফেরান", tint = TealPrimary, modifier = Modifier.size(13.dp))
+                                                    Text("জরিপে ফেরান", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TealPrimary)
+                                                }
+                                            }
                                             Surface(
                                                 onClick = { editingFormer = Pair(true, former) },
                                                 shape = RoundedCornerShape(7.dp),
                                                 color = IndigoSoft,
                                                 border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.28f)),
                                                 modifier = Modifier
-                                                    .heightIn(min = 28.dp)
+                                                    .heightIn(min = 32.dp)
                                                     .testTag("survey_former_edit_${former.id}")
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Edit, contentDescription = "সম্পাদনা", tint = IndigoOffice, modifier = Modifier.size(12.dp))
+                                                    Icon(Icons.Rounded.Edit, contentDescription = "সম্পাদনা", tint = IndigoOffice, modifier = Modifier.size(13.dp))
                                                     Text("সম্পাদনা", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
                                                 }
                                             }

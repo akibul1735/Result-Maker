@@ -1710,4 +1710,200 @@ class ChildSurveyEngineTest {
         assertEquals("৯ম", rSnaps["r_8"]!!.classLabel)
         assertEquals("", rSnaps["r_8"]!!.institutionName)
     }
+
+    @Test
+    fun maxSurveyAgeConfig_roundTripsJsonWithFormerRestoreMetadata() {
+        val defaultCfg = SurveyYearConfig.defaultForYear(2027, DEFAULT_SETTINGS)
+        assertEquals(SurveyYearConfig.DEFAULT_MAX_SURVEY_AGE, defaultCfg.maxSurveyAge)
+        assertEquals(15, defaultCfg.effectiveMaxSurveyAge())
+
+        val customCfg = defaultCfg.copy(maxSurveyAge = 14)
+        val parsedCfg = SurveyYearConfig.fromJsonObject(customCfg.toJsonObject())
+        assertNotNull(parsedCfg)
+        assertEquals(14, parsedCfg!!.maxSurveyAge)
+        assertEquals(14, parsedCfg.effectiveMaxSurveyAge())
+
+        val former = SurveyFormerStudent(
+            id = "frm_meta_1",
+            name = "আরিফ",
+            sourceChildId = "srv_99",
+            sourceHouseholdId = "hh_99",
+            sourceEducationStatusId = SurveyEducationStatus.OWN_SCHOOL.id,
+            sourceInstitutionName = "কটুরাকান্দি সপ্রাবি"
+        )
+        val parsedFormer = SurveyFormerStudent.fromJsonObject(former.toJsonObject())
+        assertNotNull(parsedFormer)
+        assertEquals("srv_99", parsedFormer!!.sourceChildId)
+        assertEquals("hh_99", parsedFormer.sourceHouseholdId)
+        assertEquals(SurveyEducationStatus.OWN_SCHOOL.id, parsedFormer.sourceEducationStatusId)
+        assertEquals("কটুরাকান্দি সপ্রাবি", parsedFormer.sourceInstitutionName)
+    }
+
+    @Test
+    fun rollover_movesOverAgeToFormerWithoutDeletingSourceHistory_andRestoreBringsBack() {
+        val settings2027 = DEFAULT_SETTINGS.copy(year = "২০২৭", school = "কটুরাকান্দি সপ্রাবি")
+        val hh = SurveyHousehold(id = "hh_age", headName = "মোঃ জব্বার", village = "কটুরাকান্দি")
+        // On 01/01/2027: DOB 01/01/2011 -> 16 years (> maxSurveyAge 14)
+        val olderChild = SurveyChildRecord(
+            id = "srv_old",
+            householdId = "hh_age",
+            name = "ইমরান",
+            fatherName = "মোঃ জব্বার",
+            dob = "01/01/2011",
+            gender = SurveyGender.BOY,
+            linkedStudentId = "stu_old"
+        )
+        // On 01/01/2027: DOB 01/01/2016 -> 11 years (<= maxSurveyAge 14)
+        val youngChild = SurveyChildRecord(
+            id = "srv_young",
+            householdId = "hh_age",
+            name = "নুসরাত",
+            fatherName = "মোঃ জব্বার",
+            dob = "01/01/2016",
+            gender = SurveyGender.GIRL
+        )
+        val snaps2026 = listOf(
+            SurveyYearSnapshot(
+                snapshotId = "2026_srv_old",
+                childId = "srv_old",
+                surveyYear = 2026,
+                educationStatus = SurveyEducationStatus.OTHER_SCHOOL,
+                institutionName = "কটুরাকান্দি উচ্চ বিদ্যালয়",
+                classLabel = "৯ম",
+                rollNo = "5"
+            ),
+            SurveyYearSnapshot(
+                snapshotId = "2026_srv_young",
+                childId = "srv_young",
+                surveyYear = 2026,
+                educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                institutionName = settings2027.school,
+                classLabel = "৪র্থ",
+                rollNo = "2"
+            )
+        )
+        val cfg2027 = SurveyYearConfig.defaultForYear(2027, settings2027).copy(maxSurveyAge = 14)
+        val db2026 = ChildSurveyDatabase(
+            activeYear = 2026,
+            households = listOf(hh),
+            children = listOf(olderChild, youngChild),
+            snapshots = snaps2026,
+            yearConfigs = mapOf(2027 to cfg2027)
+        )
+
+        val rollover = ChildSurveyEngine.rolloverFromYear(db2026, 2026, 2027, settings2027)
+        assertEquals(1, rollover.carriedCount)
+        assertEquals(1, rollover.movedToFormerCount)
+
+        val rolledDb = rollover.updatedDb
+        // 2027 snapshot only has youngChild
+        val snaps2027 = rolledDb.snapshots.filter { it.surveyYear == 2027 }
+        assertEquals(listOf("srv_young"), snaps2027.map { it.childId })
+        // 2026 historical snapshot stays intact for both children
+        assertEquals(2, rolledDb.snapshots.count { it.surveyYear == 2026 })
+
+        // Former students contains olderChild with note & source metadata
+        assertEquals(1, rolledDb.formerStudents.size)
+        val archivedOld = rolledDb.formerStudents.first()
+        assertEquals("ইমরান", archivedOld.name)
+        assertTrue(archivedOld.currentStatusNote.contains("বয়সসীমা অতিক্রান্ত"))
+        assertEquals("srv_old", archivedOld.sourceChildId)
+        assertEquals("hh_age", archivedOld.sourceHouseholdId)
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL.id, archivedOld.sourceEducationStatusId)
+        assertEquals("কটুরাকান্দি উচ্চ বিদ্যালয়", archivedOld.sourceInstitutionName)
+
+        // findStudentMatches in 2027 must skip un-restored aged-out child even if linkedStudentId matches active list
+        val activeStuOld = Student(
+            id = "stu_old",
+            cls = 5,
+            roll = 1,
+            name = "ইমরান",
+            guardian = "মোঃ জব্বার",
+            x = mapOf("DOB" to "01/01/2011")
+        )
+        val matchesBeforeRestore = ChildSurveyEngine.findStudentMatches(
+            db = rolledDb,
+            surveyYear = 2027,
+            students = listOf(activeStuOld),
+            settings = settings2027
+        )
+        assertTrue(matchesBeforeRestore.none { it.child.id == "srv_old" })
+
+        // Restore olderChild back to 2027 survey
+        val restoredDb = ChildSurveyEngine.restoreFormerStudentToSurvey(
+            db = rolledDb,
+            former = archivedOld,
+            targetSurveyYear = 2027,
+            settings = settings2027
+        )
+        assertTrue(restoredDb.formerStudents.isEmpty())
+        val restoredSnap = restoredDb.snapshots.firstOrNull { it.childId == "srv_old" && it.surveyYear == 2027 }
+        assertNotNull(restoredSnap)
+        assertEquals(SurveyEducationStatus.OTHER_SCHOOL, restoredSnap!!.educationStatus)
+        assertEquals("কটুরাকান্দি উচ্চ বিদ্যালয়", restoredSnap.institutionName)
+        assertEquals("৯ম", restoredSnap.classLabel)
+
+        // After restore, findStudentMatches can match the child again
+        val matchesAfterRestore = ChildSurveyEngine.findStudentMatches(
+            db = restoredDb,
+            surveyYear = 2027,
+            students = listOf(activeStuOld),
+            settings = settings2027
+        )
+        assertTrue(matchesAfterRestore.any { it.child.id == "srv_old" })
+    }
+
+    @Test
+    fun moveOverAgeSurveyChildrenToFormer_movesOnlyOverAgeInTargetYear() {
+        val settings2027 = DEFAULT_SETTINGS.copy(year = "২০২৭", school = "কটুরাকান্দি সপ্রাবি")
+        val hh = SurveyHousehold(id = "hh_m1", headName = "মোঃ রফিক", village = "কটুরাকান্দি")
+        val overAgeChild = SurveyChildRecord(
+            id = "srv_over",
+            householdId = "hh_m1",
+            name = "তারেক",
+            fatherName = "মোঃ রফিক",
+            dob = "01/01/2010", // 17 yrs on 01/01/2027
+            gender = SurveyGender.BOY
+        )
+        val validChild = SurveyChildRecord(
+            id = "srv_valid",
+            householdId = "hh_m1",
+            name = "মীম",
+            fatherName = "মোঃ রফিক",
+            dob = "01/01/2018", // 9 yrs on 01/01/2027
+            gender = SurveyGender.GIRL
+        )
+        val cfg2027 = SurveyYearConfig.defaultForYear(2027, settings2027).copy(maxSurveyAge = 15)
+        val db = ChildSurveyDatabase(
+            activeYear = 2027,
+            households = listOf(hh),
+            children = listOf(overAgeChild, validChild),
+            snapshots = listOf(
+                SurveyYearSnapshot(
+                    snapshotId = "2027_srv_over",
+                    childId = "srv_over",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.DROPOUT
+                ),
+                SurveyYearSnapshot(
+                    snapshotId = "2027_srv_valid",
+                    childId = "srv_valid",
+                    surveyYear = 2027,
+                    educationStatus = SurveyEducationStatus.OWN_SCHOOL,
+                    institutionName = settings2027.school,
+                    classLabel = "৪র্থ"
+                )
+            ),
+            yearConfigs = mapOf(2027 to cfg2027)
+        )
+
+        val (updatedDb, movedCount) = ChildSurveyEngine.moveOverAgeSurveyChildrenToFormer(db, 2027, settings2027)
+        assertEquals(1, movedCount)
+        assertEquals(listOf("srv_valid"), updatedDb.snapshots.filter { it.surveyYear == 2027 }.map { it.childId })
+        assertEquals(1, updatedDb.formerStudents.size)
+        assertEquals("তারেক", updatedDb.formerStudents.first().name)
+        assertTrue(updatedDb.formerStudents.first().currentStatusNote.contains("বয়সসীমা অতিক্রান্ত"))
+        // Household stays because validChild still uses it
+        assertEquals(1, updatedDb.households.size)
+    }
 }

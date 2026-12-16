@@ -149,7 +149,9 @@ import com.kgps.result.DocPreviewTheme
 import com.kgps.result.MonthlyReturnLocalStore
 import com.kgps.result.Repo
 import com.kgps.result.Settings
+import com.kgps.result.SimpleCalendarDate
 import com.kgps.result.Student
+import com.kgps.result.StudentProfileHelper
 import com.kgps.result.SurveyAgeReportColumnKind
 import com.kgps.result.SurveyAgeReportExternalMode
 import com.kgps.result.SurveyAgeReportFooterMode
@@ -579,6 +581,7 @@ fun ChildSurveyImportDialog(
 fun ChildSurveyRolloverDialog(
     db: ChildSurveyDatabase,
     currentYear: Int,
+    settings: Settings = DEFAULT_SETTINGS,
     onDismiss: () -> Unit,
     onConfirmRollover: (sourceYear: Int, targetYear: Int) -> Unit
 ) {
@@ -587,6 +590,33 @@ fun ChildSurveyRolloverDialog(
     val sourceCount = remember(db, sourceYear) {
         db.snapshots.count { it.surveyYear == sourceYear }
     }
+    val targetCfg = remember(db, targetYear, settings) {
+        db.configForYear(targetYear, settings)
+    }
+    val maxSurveyAge = targetCfg.effectiveMaxSurveyAge()
+    val overAgeCount = remember(db, sourceYear, targetYear, targetCfg, maxSurveyAge) {
+        val cutoff = ChildSurveyEngine.parseSurveyDate(targetCfg.ageCutoffDate) ?: SimpleCalendarDate(targetYear, 1, 1)
+        val childById = db.children.associateBy { it.id }
+        val existingTargetChildIds = db.snapshots
+            .filter { it.surveyYear == targetYear }
+            .mapTo(HashSet()) { it.childId }
+        db.snapshots.count { src ->
+            if (src.surveyYear != sourceYear || src.childId in existingTargetChildIds) {
+                false
+            } else {
+                val child = childById[src.childId]
+                val newAge = if (child != null && child.dob.isNotBlank()) {
+                    ChildSurveyEngine.parseSurveyDate(child.dob)?.let {
+                        StudentProfileHelper.calculateStudentAge(it.toAsciiDdMmYyyy(), cutoff)?.years
+                    }
+                } else {
+                    src.ageYearsOverride?.let { it + (targetYear - sourceYear) }
+                }
+                newAge != null && newAge > maxSurveyAge
+            }
+        }
+    }
+    val carryCount = (sourceCount - overAgeCount).coerceAtLeast(0)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -620,7 +650,7 @@ fun ChildSurveyRolloverDialog(
                 }
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "পূর্ববর্তী বছরের সকল শিশু (নিজ বিদ্যালয়, অন্য বিদ্যালয় ও অভর্তি/ঝরে পড়া সবাই) নতুন বছরে স্বয়ংক্রিয়ভাবে কপি হবে এবং নির্ধারিত তারিখ অনুযায়ী নতুন বয়স+ গণনা হবে।",
+                        "পূর্ববর্তী বছরের শিশুরা নতুন বছরে স্বয়ংক্রিয়ভাবে কপি হবে এবং নির্ধারিত তারিখ অনুযায়ী নতুন বয়স+ গণনা হবে। জরিপের সর্বোচ্চ বয়সসীমা (${bn(maxSurveyAge.toString())} বছর) পার হওয়া শিশুরা প্রাক্তন তালিকায় সংরক্ষিত থাকবে (চাইলে ফিরানো যাবে)।",
                         fontSize = 12.sp,
                         color = SlateMuted
                     )
@@ -644,9 +674,13 @@ fun ChildSurveyRolloverDialog(
                         )
                     }
                     Text(
-                        "${bn(sourceYear.toString())} সালে মোট ${bn(sourceCount.toString())} জন শিশুর রেকর্ড পাওয়া গেছে।",
+                        if (overAgeCount > 0) {
+                            "${bn(carryCount.toString())} জন নতুন বছরে যাবে এবং বয়সসীমা (${bn(maxSurveyAge.toString())} বছর) পার হওয়া ${bn(overAgeCount.toString())} জন প্রাক্তন তালিকায় সংরক্ষিত থাকবে (চাইলে ফিরানো যাবে)।"
+                        } else {
+                            "${bn(sourceYear.toString())} সালে মোট ${bn(sourceCount.toString())} জন শিশুর রেকর্ড পাওয়া গেছে।"
+                        },
                         fontSize = 12.sp,
-                        color = TealDark,
+                        color = if (overAgeCount > 0) AmberNotice else TealDark,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -699,6 +733,9 @@ fun ChildSurveyYearConfigDialog(
     var emisCode by remember { mutableStateOf(bn(initialConfig.emisCode)) }
     var admissionAgesText by remember {
         mutableStateOf(initialConfig.effectiveAdmissionAges().joinToString(", ") { bn(it.toString()) })
+    }
+    var maxSurveyAgeText by remember {
+        mutableStateOf(bn(initialConfig.effectiveMaxSurveyAge().toString()))
     }
     var cluster by remember { mutableStateOf(initialConfig.clusterName) }
     var upazila by remember { mutableStateOf(initialConfig.upazilaName) }
@@ -757,6 +794,10 @@ fun ChildSurveyYearConfigDialog(
             .distinct()
             .sorted()
     }
+    val parsedMaxSurveyAge = remember(maxSurveyAgeText) {
+        fromBn(maxSurveyAgeText).filter { it.isDigit() }.toIntOrNull()?.coerceIn(8, 25)
+            ?: SurveyYearConfig.DEFAULT_MAX_SURVEY_AGE
+    }
     val selectedVillageSet = remember(villagesText) {
         villagesText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
@@ -774,6 +815,7 @@ fun ChildSurveyYearConfigDialog(
                 ownSchoolLevel = ownSchoolLevel,
                 emisCode = fromBn(emisCode.trim()),
                 targetAdmissionAges = agesToSave,
+                maxSurveyAge = parsedMaxSurveyAge,
                 clusterName = cluster.trim(),
                 upazilaName = upazila.trim().ifBlank { DEFAULT_UPAZILA },
                 districtName = district.trim().ifBlank { DEFAULT_DISTRICT },
@@ -961,9 +1003,9 @@ fun ChildSurveyYearConfigDialog(
                                             onClick = { activePage = SurveyConfigGroupPage.SCHOOL_AND_IDENTITY }
                                         )
                                         ChromeRowDivider()
-                                        val ageSub = "ভিত্তি: ${bn(cutoff.ifBlank { "০১/০১/${initialConfig.surveyYear}" })} · অভর্তি বয়স: ${
+                                        val ageSub = "ভিত্তি: ${bn(cutoff.ifBlank { "০১/০১/${initialConfig.surveyYear}" })} · অভর্তি: ${
                                             parsedAdmissionAges.joinToString(", ") { bn(it.toString()) }.ifBlank { "৪, ৫, ৬" }
-                                        }"
+                                        } · সর্বোচ্চ বয়স: ${bn(parsedMaxSurveyAge.toString())} বছর"
                                         ChromePreferenceRow(
                                             title = SurveyConfigGroupPage.AGE_AND_ADMISSION.titleBn,
                                             subtitle = ageSub,
@@ -1212,6 +1254,41 @@ fun ChildSurveyYearConfigDialog(
                                             }
                                             Text(
                                                 "কোনো প্রতিষ্ঠানে ভর্তি না থাকলে উপরের বয়সগুলোতে 'অভর্তি' এবং নির্ধারিত বয়সের বাইরে 'ঝরে পড়া' অটো সিলেক্ট হবে।",
+                                                fontSize = 11.5.sp,
+                                                color = SlateMuted
+                                            )
+                                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.35f))
+                                            OutlinedTextField(
+                                                value = maxSurveyAgeText,
+                                                onValueChange = { maxSurveyAgeText = bn(it) },
+                                                label = { Text("সর্বোচ্চ জরিপ বয়সসীমা (যেমন ১৫ বছর)") },
+                                                placeholder = { Text("১৫") },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("survey_config_max_age_input")
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                listOf(10, 11, 12, 14, 15).forEach { ageLimitOpt ->
+                                                    val isSelected = parsedMaxSurveyAge == ageLimitOpt
+                                                    FilterChip(
+                                                        selected = isSelected,
+                                                        onClick = { maxSurveyAgeText = bn(ageLimitOpt.toString()) },
+                                                        label = { Text("${bn(ageLimitOpt.toString())} বছর", fontSize = 11.5.sp) },
+                                                        leadingIcon = if (isSelected) {
+                                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                                        } else null,
+                                                        colors = surveyFilterChipColors(IndigoOffice),
+                                                        border = surveyFilterChipBorder(isSelected, IndigoOffice)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                "এই বয়সসীমা পার হলে রোলওভার বা প্রাক্তন করণে শিশুটি প্রাক্তন তালিকায় চলে যাবে (চাইলে প্রাক্তন তালিকা থেকে আবার জরিপে ফিরানো যাবে)।",
                                                 fontSize = 11.5.sp,
                                                 color = SlateMuted
                                             )

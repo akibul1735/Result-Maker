@@ -507,6 +507,13 @@ fun ChildSurveyScreen(
     val tables = remember(db, selectedYear, students, settings, academicSessions) {
         ChildSurveyEngine.computeSurveyTables(db, selectedYear, students, settings, academicSessions)
     }
+    val overAgeSurveyItems = remember(resolvedItems, tables.config) {
+        val maxAge = tables.config.effectiveMaxSurveyAge()
+        resolvedItems.filter {
+            it.snapshot.educationStatus != SurveyEducationStatus.HOLD_OR_COMPLETED &&
+                (it.resolvedAgeYears ?: -1) > maxAge
+        }
+    }
     val effectiveOwnSchoolName = remember(tables.config, settings.school) {
         tables.config.effectiveOwnSchoolName(settings)
     }
@@ -1114,6 +1121,31 @@ fun ChildSurveyScreen(
                                     },
                                     modifier = Modifier.testTag("survey_menu_former_students_btn")
                                 )
+                                if (overAgeSurveyItems.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text("বয়স পার হওয়াদের প্রাক্তন করুন (${bn(overAgeSurveyItems.size.toString())})")
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.HistoryEdu, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
+                                        },
+                                        onClick = {
+                                            showTopMenu = false
+                                            val (nextDb, movedCount) = ChildSurveyEngine.moveOverAgeSurveyChildrenToFormer(
+                                                db = db,
+                                                surveyYear = selectedYear,
+                                                settings = settings
+                                            )
+                                            if (movedCount > 0) {
+                                                persistDb(
+                                                    nextDb,
+                                                    "বয়সসীমা পার হওয়া ${bn(movedCount.toString())} জনকে প্রাক্তন তালিকায় নেওয়া হয়েছে"
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("survey_menu_move_overage_btn")
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("প্রাক্তন শিক্ষার্থী ইমপোর্ট (Excel/CSV)") },
                                     leadingIcon = {
@@ -1932,6 +1964,46 @@ fun ChildSurveyScreen(
                 presetHouseholdForNewChild = famPrefill.householdId.takeIf { it.isNotBlank() }
                 editDialogNonce++
                 editingChildPair = Pair(null, null)
+            },
+            overAgeSurveyCount = overAgeSurveyItems.size,
+            onMoveOverAgeToFormer = {
+                val (nextDb, movedCount) = ChildSurveyEngine.moveOverAgeSurveyChildrenToFormer(
+                    db = db,
+                    surveyYear = selectedYear,
+                    settings = settings
+                )
+                if (movedCount > 0) {
+                    persistDb(
+                        nextDb,
+                        "বয়সসীমা পার হওয়া ${bn(movedCount.toString())} জনকে প্রাক্তন তালিকায় নেওয়া হয়েছে"
+                    )
+                }
+            },
+            onRestoreFormerToSurvey = { former ->
+                val nextDb = ChildSurveyEngine.restoreFormerStudentToSurvey(
+                    db = db,
+                    former = former,
+                    targetSurveyYear = selectedYear,
+                    settings = settings
+                )
+                persistDb(
+                    nextDb,
+                    "${former.name} কে ${bn(selectedYear.toString())} সালের জরিপে ফিরিয়ে আনা হয়েছে"
+                )
+            },
+            onRestoreManyFormerToSurvey = { targets ->
+                val (nextDb, restoredCount) = ChildSurveyEngine.restoreBatchFormerStudentsToSurvey(
+                    db = db,
+                    formers = targets,
+                    targetSurveyYear = selectedYear,
+                    settings = settings
+                )
+                if (restoredCount > 0) {
+                    persistDb(
+                        nextDb,
+                        "${bn(restoredCount.toString())} জনকে ${bn(selectedYear.toString())} সালের জরিপে ফিরিয়ে আনা হয়েছে"
+                    )
+                }
             }
         )
     }
@@ -1940,14 +2012,17 @@ fun ChildSurveyScreen(
         ChildSurveyRolloverDialog(
             db = db,
             currentYear = selectedYear,
+            settings = settings,
             onDismiss = { showRolloverDialog = false },
             onConfirmRollover = { srcYr, dstYr ->
                 val res = ChildSurveyEngine.rolloverFromYear(db, srcYr, dstYr, settings)
                 selectedYear = dstYr
-                persistDb(
-                    res.updatedDb,
+                val msg = if (res.movedToFormerCount > 0) {
+                    "${bn(dstYr.toString())} সাল চালু: ${bn(res.carriedCount.toString())}টি এসেছে, বয়স পার ${bn(res.movedToFormerCount.toString())} জন প্রাক্তন তালিকায়"
+                } else {
                     "${bn(dstYr.toString())} সাল চালু: ${bn(res.carriedCount.toString())}টি রেকর্ড এসেছে"
-                )
+                }
+                persistDb(res.updatedDb, msg)
                 showRolloverDialog = false
             }
         )
