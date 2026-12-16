@@ -3,6 +3,7 @@ package com.kgps.result.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.SurveyBgCount
 import com.kgps.result.SurveyResolvedTables
+import com.kgps.result.SurveyTableDrilldownGender
+import com.kgps.result.SurveyTableDrilldownKind
 import com.kgps.result.bn
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
@@ -61,6 +64,13 @@ internal enum class SurveyTableSheetKind(val id: String, val labelBn: String) {
     COHORT("cohort", "কোহর্ট")
 }
 
+internal fun SurveyTableSheetKind.toDrilldownKindOrNull(): SurveyTableDrilldownKind? = when (this) {
+    SurveyTableSheetKind.TABLE_1 -> SurveyTableDrilldownKind.TABLE_1
+    SurveyTableSheetKind.TABLE_2 -> SurveyTableDrilldownKind.TABLE_2
+    SurveyTableSheetKind.MOVEMENT -> SurveyTableDrilldownKind.MOVEMENT
+    SurveyTableSheetKind.COHORT -> null
+}
+
 internal enum class SurveyTableGenderColumnMode(val id: String, val labelBn: String) {
     BOYS_GIRLS_TOTAL("bgt", "বালক · বালিকা · মোট"),
     BOYS_GIRLS_ONLY("bg", "বালক ও বালিকা"),
@@ -74,6 +84,7 @@ internal data class SurveyBgGridColumnSpec(
 
 internal data class SurveyBgGridRowSpec(
     val ageLabel: String,
+    val ageYears: Int = -1,
     val isTotalRow: Boolean = false,
     val cells: List<SurveyBgCount>
 )
@@ -93,6 +104,7 @@ internal fun buildTable1GridRows(tables: SurveyResolvedTables): List<SurveyBgGri
     (tables.table1Rows + tables.table1Total).map { r ->
         SurveyBgGridRowSpec(
             ageLabel = r.ageLabel,
+            ageYears = r.ageYears,
             isTotalRow = r.ageYears < 0,
             cells = listOf(
                 r.surveyedGeneral,
@@ -123,6 +135,7 @@ internal fun buildTable2GridRows(tables: SurveyResolvedTables): List<SurveyBgGri
     (tables.table2Rows + tables.table2Total).map { r ->
         SurveyBgGridRowSpec(
             ageLabel = r.ageLabel,
+            ageYears = r.ageYears,
             isTotalRow = r.ageYears < 0,
             cells = listOf(
                 r.surveyedCwsn,
@@ -151,6 +164,7 @@ internal fun buildMovementGridRows(tables: SurveyResolvedTables): List<SurveyBgG
     (tables.movementRows + tables.movementTotal).map { r ->
         SurveyBgGridRowSpec(
             ageLabel = r.ageLabel,
+            ageYears = r.ageYears,
             isTotalRow = r.ageYears < 0,
             cells = listOf(
                 r.surveyed,
@@ -163,10 +177,16 @@ internal fun buildMovementGridRows(tables: SurveyResolvedTables): List<SurveyBgG
         )
     }
 
-private enum class SurveySubColKind(val labelBn: String) {
-    BOYS("বালক"),
-    GIRLS("বালিকা"),
-    TOTAL("মোট")
+internal enum class SurveySubColKind(val id: String, val labelBn: String) {
+    BOYS("boys", "বালক"),
+    GIRLS("girls", "বালিকা"),
+    TOTAL("total", "মোট");
+
+    fun toDrilldownGender(): SurveyTableDrilldownGender = when (this) {
+        BOYS -> SurveyTableDrilldownGender.BOYS
+        GIRLS -> SurveyTableDrilldownGender.GIRLS
+        TOTAL -> SurveyTableDrilldownGender.TOTAL
+    }
 }
 
 private fun subColumnsForMode(mode: SurveyTableGenderColumnMode): List<SurveySubColKind> = when (mode) {
@@ -241,6 +261,7 @@ internal fun SurveyFrozenBgSpreadsheetCard(
     genderMode: SurveyTableGenderColumnMode,
     hScroll: ScrollState = rememberScrollState(),
     vScroll: ScrollState = rememberScrollState(),
+    onCellClick: ((rowSpec: SurveyBgGridRowSpec, colIndex: Int, subColKind: SurveySubColKind, count: Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val subCols = subColumnsForMode(genderMode)
@@ -307,7 +328,7 @@ internal fun SurveyFrozenBgSpreadsheetCard(
                     }
                 }
                 Text(
-                    text = "ডানে-বামে ও নিচে স্ক্রল করুন ↔↕",
+                    text = if (onCellClick != null) "সংখ্যায় ট্যাপ করুন • স্ক্রল ↔↕" else "ডানে-বামে ও নিচে স্ক্রল করুন ↔↕",
                     fontSize = 10.sp,
                     color = TealDark,
                     fontWeight = FontWeight.SemiBold
@@ -494,18 +515,33 @@ internal fun SurveyFrozenBgSpreadsheetCard(
                                                 isEmphasizedGroup || sub == SurveySubColKind.TOTAL -> SlateText
                                                 else -> SlateText
                                             }
+                                            val isClickable = v > 0 && onCellClick != null
+                                            val cellModifier = Modifier
+                                                .width(subColWidth)
+                                                .height(bodyRowHeight)
+                                                .background(cellBg)
+                                                .then(
+                                                    if (isClickable) {
+                                                        Modifier
+                                                            .clickable(
+                                                                onClickLabel = "${rowSpec.ageLabel} ${columns.getOrNull(colIdx)?.titleBn.orEmpty()} ${sub.labelBn} শিক্ষার্থী দেখুন"
+                                                            ) {
+                                                                onCellClick?.invoke(rowSpec, colIdx, sub, v)
+                                                            }
+                                                            .testTag("survey_grid_cell_${rowSpec.ageYears}_${colIdx}_${sub.id}")
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
+                                                .spreadsheetCellBorders(
+                                                    rightColor = if (isLastSub) groupDividerColor else gridLineColor,
+                                                    rightWidth = if (isLastSub) 1.2.dp else 0.7.dp,
+                                                    bottomColor = gridLineColor,
+                                                    bottomWidth = 0.7.dp
+                                                )
                                             Box(
                                                 contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .width(subColWidth)
-                                                    .height(bodyRowHeight)
-                                                    .background(cellBg)
-                                                    .spreadsheetCellBorders(
-                                                        rightColor = if (isLastSub) groupDividerColor else gridLineColor,
-                                                        rightWidth = if (isLastSub) 1.2.dp else 0.7.dp,
-                                                        bottomColor = gridLineColor,
-                                                        bottomWidth = 0.7.dp
-                                                    )
+                                                modifier = cellModifier
                                             ) {
                                                 Text(
                                                     text = bn(v.toString()),
@@ -570,7 +606,7 @@ internal fun SurveyFrozenBgSpreadsheetCard(
                                     .weight(1f)
                                     .horizontalScroll(hScroll)
                             ) {
-                                totalRow.cells.forEach { bgCount ->
+                                totalRow.cells.forEachIndexed { colIdx, bgCount ->
                                     subCols.forEachIndexed { subIdx, sub ->
                                         val isLastSub = subIdx == subCols.lastIndex
                                         val v = bgCount.valueFor(sub)
@@ -580,18 +616,33 @@ internal fun SurveyFrozenBgSpreadsheetCard(
                                             sub == SurveySubColKind.GIRLS -> RoseDanger
                                             else -> IndigoOffice
                                         }
+                                        val isTotalCellClickable = v > 0 && onCellClick != null
+                                        val totalCellModifier = Modifier
+                                            .width(subColWidth)
+                                            .height(totalRowHeight)
+                                            .background(totalRowBg)
+                                            .then(
+                                                if (isTotalCellClickable) {
+                                                    Modifier
+                                                        .clickable(
+                                                            onClickLabel = "মোট ${columns.getOrNull(colIdx)?.titleBn.orEmpty()} ${sub.labelBn} শিক্ষার্থী দেখুন"
+                                                        ) {
+                                                            onCellClick?.invoke(totalRow, colIdx, sub, v)
+                                                        }
+                                                        .testTag("survey_grid_total_cell_${colIdx}_${sub.id}")
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .spreadsheetCellBorders(
+                                                rightColor = if (isLastSub) groupDividerColor else gridLineColor,
+                                                rightWidth = if (isLastSub) 1.2.dp else 0.7.dp,
+                                                bottomColor = Color.Transparent,
+                                                bottomWidth = 0.dp
+                                            )
                                         Box(
                                             contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .width(subColWidth)
-                                                .height(totalRowHeight)
-                                                .background(totalRowBg)
-                                                .spreadsheetCellBorders(
-                                                    rightColor = if (isLastSub) groupDividerColor else gridLineColor,
-                                                    rightWidth = if (isLastSub) 1.2.dp else 0.7.dp,
-                                                    bottomColor = Color.Transparent,
-                                                    bottomWidth = 0.dp
-                                                )
+                                            modifier = totalCellModifier
                                         ) {
                                             Text(
                                                 text = bn(v.toString()),

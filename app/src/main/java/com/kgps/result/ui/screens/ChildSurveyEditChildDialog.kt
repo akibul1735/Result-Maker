@@ -190,6 +190,8 @@ fun ChildSurveyEditChildDialog(
     onUpdateCatchmentVillages: ((List<String>) -> Unit)? = null,
     onOpenSurveySettings: (() -> Unit)? = null,
     onOpenExistingChild: ((SurveyChildRecord) -> Unit)? = null,
+    initialPendingBirthCertScan: PendingSurveyBirthCertScan? = null,
+    onOpenAiSettings: (() -> Unit)? = null,
     onOpenBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (
@@ -411,6 +413,11 @@ fun ChildSurveyEditChildDialog(
     var undoAutoFillSnapshot by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showDobCalendar by remember { mutableStateOf(false) }
 
+    var userTouchedEducationDuringScan by remember { mutableStateOf(false) }
+    var userTouchedHouseholdDuringScan by remember { mutableStateOf(false) }
+    var userTouchedVillageDuringScan by remember { mutableStateOf(false) }
+    var userTouchedMobileDuringScan by remember { mutableStateOf(false) }
+
     // Accordion: only Group 1 is initially open; Groups 2, 3, 4 start collapsed
     var expandedGroup by remember { mutableIntStateOf(1) }
 
@@ -631,7 +638,10 @@ fun ChildSurveyEditChildDialog(
         autoFillBanner = plan.sourceSummaryBn to plan.excludedFieldsNoteBn
     }
 
-    fun applyBirthCertPrefill(prefill: SurveyBirthCertPrefill) {
+    fun applyBirthCertPrefill(
+        prefill: SurveyBirthCertPrefill,
+        fromBackgroundScan: Boolean = false
+    ) {
         if (prefill.name.isNotBlank()) name = prefill.name
         if (prefill.nameEn.isNotBlank()) nameEn = prefill.nameEn
         if (prefill.fatherName.isNotBlank()) fatherName = prefill.fatherName
@@ -640,34 +650,46 @@ fun ChildSurveyEditChildDialog(
         if (prefill.motherEn.isNotBlank()) motherEn = prefill.motherEn
         if (prefill.dob.isNotBlank()) dob = bn(prefill.dob)
         if (prefill.birthRegNo.isNotBlank()) birthRegNo = bn(prefill.birthRegNo)
-        val resolvedPrefillGender = if (prefill.gender != SurveyGender.UNKNOWN) {
-            prefill.gender
-        } else {
-            ChildSurveySmartAssist.inferGenderFromName(prefill.name, prefill.nameEn)
+
+        if (!fromBackgroundScan || !genderManuallyEdited) {
+            val resolvedPrefillGender = if (prefill.gender != SurveyGender.UNKNOWN) {
+                prefill.gender
+            } else {
+                ChildSurveySmartAssist.inferGenderFromName(prefill.name, prefill.nameEn)
+            }
+            if (resolvedPrefillGender != SurveyGender.UNKNOWN) {
+                gender = resolvedPrefillGender
+                genderManuallyEdited = prefill.gender != SurveyGender.UNKNOWN
+                genderAutoDetected = prefill.gender == SurveyGender.UNKNOWN
+            }
         }
-        if (resolvedPrefillGender != SurveyGender.UNKNOWN) {
-            gender = resolvedPrefillGender
-            genderManuallyEdited = prefill.gender != SurveyGender.UNKNOWN
-            genderAutoDetected = prefill.gender == SurveyGender.UNKNOWN
+
+        val canUpdateVillage = !fromBackgroundScan || (!userTouchedVillageDuringScan && village.isBlank())
+        if (prefill.village.isNotBlank() && canUpdateVillage) {
+            village = prefill.village
         }
-        if (prefill.village.isNotBlank()) village = prefill.village
-        if (prefill.post.isNotBlank()) post = prefill.post
-        if (prefill.union.isNotBlank()) union = prefill.union
-        if (prefill.upazila.isNotBlank()) upazila = prefill.upazila
-        if (prefill.district.isNotBlank()) district = prefill.district
-        if (prefill.village.isNotBlank()) {
-            val vp = ChildSurveySmartAssist.resolveAddressForVillage(prefill.village, fieldSuggestions)
+        if (prefill.post.isNotBlank() && (!fromBackgroundScan || !postManuallyEdited)) post = prefill.post
+        if (prefill.union.isNotBlank() && (!fromBackgroundScan || !unionManuallyEdited)) union = prefill.union
+        if (prefill.upazila.isNotBlank() && (!fromBackgroundScan || !upazilaManuallyEdited)) upazila = prefill.upazila
+        if (prefill.district.isNotBlank() && (!fromBackgroundScan || !districtManuallyEdited)) district = prefill.district
+        val targetVillageForProfile = prefill.village.ifBlank { if (canUpdateVillage) village else "" }
+        if (targetVillageForProfile.isNotBlank()) {
+            val vp = ChildSurveySmartAssist.resolveAddressForVillage(targetVillageForProfile, fieldSuggestions)
             if (vp != null) {
-                if (prefill.post.isBlank() && vp.post.isNotBlank()) post = vp.post
-                if (prefill.union.isBlank() && vp.union.isNotBlank()) union = vp.union
-                if (prefill.upazila.isBlank() && vp.upazila.isNotBlank()) upazila = vp.upazila
-                if (prefill.district.isBlank() && vp.district.isNotBlank()) district = vp.district
+                if (prefill.post.isBlank() && !postManuallyEdited && vp.post.isNotBlank()) post = vp.post
+                if (prefill.union.isBlank() && !unionManuallyEdited && vp.union.isNotBlank()) union = vp.union
+                if (prefill.upazila.isBlank() && !upazilaManuallyEdited && vp.upazila.isNotBlank()) upazila = vp.upazila
+                if (prefill.district.isBlank() && !districtManuallyEdited && vp.district.isNotBlank()) district = vp.district
             }
         }
         if (prefill.birthPlace.isNotBlank()) birthPlace = prefill.birthPlace
-        if (prefill.religion.isNotBlank()) religion = prefill.religion
-        if (prefill.mobile.isNotBlank()) mobile = bn(prefill.mobile)
-        if (prefill.matchedStudentId.isNotBlank()) linkedStudentId = prefill.matchedStudentId
+        if (!fromBackgroundScan && prefill.religion.isNotBlank()) religion = prefill.religion
+        if (prefill.mobile.isNotBlank() && (!fromBackgroundScan || (!userTouchedMobileDuringScan && mobile.isBlank()))) {
+            mobile = bn(prefill.mobile)
+        }
+        if (prefill.matchedStudentId.isNotBlank() && linkedStudentId.isBlank()) {
+            linkedStudentId = prefill.matchedStudentId
+        }
 
         syncFullAddressVisibility()
         showInlineSuggestions = false
@@ -692,15 +714,21 @@ fun ChildSurveyEditChildDialog(
                 currentInstitutionName = institutionName,
                 currentAttendsRegularly = attendsRegularly
             )
-            autoStatusMode = true
-            status = plan.educationStatus
-            if (plan.institutionName.isNotBlank()) institutionName = plan.institutionName
-            if (plan.classLabel.isNotBlank()) classLabel = plan.classLabel
-            if (plan.previousClassLabel.isNotBlank()) appliedPrevClassLabel = plan.previousClassLabel
-            if (plan.attendsRegularly.isNotBlank()) attendsRegularly = plan.attendsRegularly
-            if (mobile.isBlank() && plan.mobile.isNotBlank()) mobile = bn(plan.mobile)
-            if (village.isBlank() && plan.village.isNotBlank()) village = plan.village
-            if (plan.householdId.isNotBlank() && selectedHouseholdId.isBlank()) {
+            if (!fromBackgroundScan || (!userTouchedEducationDuringScan && classLabel.isBlank() && institutionName.isBlank())) {
+                autoStatusMode = true
+                status = plan.educationStatus
+                if (plan.institutionName.isNotBlank()) institutionName = plan.institutionName
+                if (plan.classLabel.isNotBlank()) classLabel = plan.classLabel
+                if (plan.previousClassLabel.isNotBlank()) appliedPrevClassLabel = plan.previousClassLabel
+                if (plan.attendsRegularly.isNotBlank()) attendsRegularly = plan.attendsRegularly
+            }
+            if (mobile.isBlank() && plan.mobile.isNotBlank() && (!fromBackgroundScan || !userTouchedMobileDuringScan)) {
+                mobile = bn(plan.mobile)
+            }
+            if (village.isBlank() && plan.village.isNotBlank() && (!fromBackgroundScan || !userTouchedVillageDuringScan)) {
+                village = plan.village
+            }
+            if (plan.householdId.isNotBlank() && selectedHouseholdId.isBlank() && !userTouchedHouseholdDuringScan) {
                 selectedHouseholdId = plan.householdId
                 if (plan.householdNo.isNotBlank()) householdNoText = bn(plan.householdNo)
                 if (plan.householdHeadName.isNotBlank() && !plan.householdHeadName.trim().equals(fatherName.trim(), ignoreCase = true)) {
@@ -712,7 +740,11 @@ fun ChildSurveyEditChildDialog(
             lastAppliedCandidateKey = matchedCand.key
             autoFillBanner = "জন্ম নিবন্ধন + ${plan.sourceSummaryBn}" to plan.excludedFieldsNoteBn
         } else {
-            autoFillBanner = "জন্ম নিবন্ধন সনদ থেকে তথ্য বসানো হয়েছে" to "প্রয়োজনে শ্রেণি, খানা ও শিক্ষা অবস্থা যাচাই করে সংরক্ষণ করুন।"
+            autoFillBanner = if (fromBackgroundScan) {
+                "জন্ম নিবন্ধন (ব্যাকগ্রাউন্ড স্ক্যান) থেকে তথ্য বসেছে" to "উপরের স্ক্যান কার্ডে কোনো সতর্কতা আছে কি না দেখে নিন এবং সংরক্ষণ করুন।"
+            } else {
+                "জন্ম নিবন্ধন সনদ থেকে তথ্য বসানো হয়েছে" to "প্রয়োজনে শ্রেণি, খানা ও শিক্ষা অবস্থা যাচাই করে সংরক্ষণ করুন।"
+            }
         }
     }
 
@@ -890,6 +922,28 @@ fun ChildSurveyEditChildDialog(
             "শুধু পিতা-মাতা, মোবাইল, খানা ও ঠিকানা বসেছে; নতুন শিশুর নাম, লিঙ্গ, জন্মতারিখ ও শিক্ষা অবস্থা দিন।"
     }
 
+    val birthCertController = rememberSurveyBirthCertController(
+        students = students,
+        settings = settings,
+        onExtractionReady = { cert, dup, fromBg ->
+            val prefill = ChildSurveySmartAssist.fromExtractedBirthCert(
+                cert = cert,
+                religion = religion,
+                mobile = mobile,
+                matchedStudentId = dup?.id
+            )
+            applyBirthCertPrefill(prefill, fromBackgroundScan = fromBg)
+        }
+    )
+
+    LaunchedEffect(initialPendingBirthCertScan?.scanToken) {
+        val pending = initialPendingBirthCertScan ?: return@LaunchedEffect
+        birthCertController.loadAndScanInBackground(
+            uri = pending.uri,
+            fromDocumentScanner = pending.fromDocumentScanner
+        )
+    }
+
     LaunchedEffect(initialBirthCertPrefill) {
         if (initialBirthCertPrefill != null) {
             applyBirthCertPrefill(initialBirthCertPrefill)
@@ -897,7 +951,7 @@ fun ChildSurveyEditChildDialog(
     }
 
     LaunchedEffect(initialSiblingPrefill) {
-        if (initialSiblingPrefill != null && initialBirthCertPrefill == null) {
+        if (initialSiblingPrefill != null && initialBirthCertPrefill == null && initialPendingBirthCertScan == null) {
             applySiblingFamilyPrefill(initialSiblingPrefill, keepExistingPersonal = false)
         }
     }
@@ -1193,6 +1247,7 @@ fun ChildSurveyEditChildDialog(
             confirmedAtMs = System.currentTimeMillis(),
             classProgressionOverride = classProgressionOverride
         )
+        birthCertController.markImageConfirmedIfPresent(cleanName)
         if (addAnotherSibling && onSaveAndAddSibling != null) {
             val nextSiblingPrefill = ChildSurveySmartAssist.familyPrefillFromChild(nextChild, hhObj)
             onSaveAndAddSibling(nextChild, nextSnap, hhObj, nextSiblingPrefill)
@@ -1267,66 +1322,14 @@ fun ChildSurveyEditChildDialog(
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (onOpenBirthCertScanner != null) {
-                            Surface(
-                                onClick = {
-                                    onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
-                                        val prefill = ChildSurveySmartAssist.fromExtractedBirthCert(
-                                            cert = cert,
-                                            religion = rel,
-                                            mobile = mob,
-                                            matchedStudentId = matchedStu?.id
-                                        )
-                                        applyBirthCertPrefill(prefill)
-                                    }
-                                },
-                                color = TealSoft.copy(alpha = 0.78f),
-                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("survey_dialog_scan_birth_cert_btn")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.QrCodeScanner,
-                                        contentDescription = "জন্ম নিবন্ধন স্ক্যান বা পেস্ট",
-                                        tint = TealDark,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            "জন্ম নিবন্ধন স্ক্যান / পেস্ট করে বসান",
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = TealDark
-                                        )
-                                        Text(
-                                            "BDRIS / QR / ছবি বা টেক্সট থেকে তথ্য অটো-বসবে",
-                                            fontSize = 10.5.sp,
-                                            color = SlateText
-                                        )
-                                    }
-                                    Surface(
-                                        color = surveySelectedFillColor(),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Text(
-                                            "স্ক্যান",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
+                        SurveyBirthCertScanCard(
+                            controller = birthCertController,
+                            settings = settings,
+                            onOpenAiSettings = {
+                                onDismiss()
+                                onOpenAiSettings?.invoke()
                             }
-                        }
+                        )
 
                         autoFillBanner?.let { (srcTitle, excludedNote) ->
                             Card(
@@ -1737,7 +1740,10 @@ fun ChildSurveyEditChildDialog(
                                 )
                                 OutlinedTextField(
                                     value = mobile,
-                                    onValueChange = { mobile = bn(it) },
+                                    onValueChange = {
+                                        mobile = bn(it)
+                                        userTouchedMobileDuringScan = true
+                                    },
                                     label = { Text("মোবাইল নম্বর") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -1806,6 +1812,7 @@ fun ChildSurveyEditChildDialog(
                                     FilterChip(
                                         selected = isSelected,
                                         onClick = {
+                                            userTouchedEducationDuringScan = true
                                             when (st) {
                                                 SurveyEducationStatus.OWN_SCHOOL -> {
                                                     autoStatusMode = true
@@ -1893,6 +1900,7 @@ fun ChildSurveyEditChildDialog(
                                 SurveySuggestionComboField(
                                     value = institutionName,
                                     onValueChange = { picked ->
+                                        userTouchedEducationDuringScan = true
                                         if (picked == "নেই (অভর্তি)") {
                                             institutionName = ""
                                             classLabel = ""
@@ -1938,6 +1946,7 @@ fun ChildSurveyEditChildDialog(
                                     SurveySuggestionComboField(
                                         value = classLabel,
                                         onValueChange = { nextCls ->
+                                            userTouchedEducationDuringScan = true
                                             classLabel = nextCls
                                             autoStatusMode = true
                                         },
@@ -2227,7 +2236,10 @@ fun ChildSurveyEditChildDialog(
                             ) {
                                 SurveySuggestionComboField(
                                     value = village,
-                                    onValueChange = { onVillageChanged(it) },
+                                    onValueChange = {
+                                        userTouchedVillageDuringScan = true
+                                        onVillageChanged(it)
+                                    },
                                     label = "গ্রাম / মহল্লা",
                                     placeholder = "বাছুন বা লিখুন",
                                     suggestions = fieldSuggestions.villages,
@@ -2447,6 +2459,7 @@ fun ChildSurveyEditChildDialog(
                                         FilterChip(
                                             selected = isNewSelected,
                                             onClick = {
+                                                userTouchedHouseholdDuringScan = true
                                                 selectedHouseholdId = ""
                                                 householdHeadManuallyEdited = false
                                                 householdMembersManuallyEdited = false
@@ -2472,6 +2485,7 @@ fun ChildSurveyEditChildDialog(
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = {
+                                                    userTouchedHouseholdDuringScan = true
                                                     val hhPrefill = ChildSurveySmartAssist.familyPrefillFromHousehold(workingDb, hh)
                                                     selectedHouseholdId = hh.id
                                                     householdNoText = bn(hh.houseNo)

@@ -1906,4 +1906,94 @@ class ChildSurveyEngineTest {
         // Household stays because validChild still uses it
         assertEquals(1, updatedDb.households.size)
     }
+
+    @Test
+    fun filterItemsForTableCell_matchesExactCellCountsAcrossAllTables() {
+        val hh = SurveyHousehold(id = "hh_cell", headName = "করিম", village = "কটুরাকান্দি")
+        val children = listOf(
+            // Age 5, pre-primary, boy, in-survey, own school
+            SurveyChildRecord(id = "c1", householdId = "hh_cell", name = "আলিফ", dob = "01/05/2020", gender = SurveyGender.BOY),
+            // Age 6, class 1, girl, in-survey, own school
+            SurveyChildRecord(id = "c2", householdId = "hh_cell", name = "মীম", dob = "01/05/2019", gender = SurveyGender.GIRL),
+            // Age 7, class 2, boy, outside survey, own school
+            SurveyChildRecord(id = "c3", householdId = "hh_cell", name = "রাফি", dob = "01/05/2018", gender = SurveyGender.BOY),
+            // Age 8, class 3, girl, in-survey, CWSN mild, own school
+            SurveyChildRecord(id = "c4", householdId = "hh_cell", name = "তাসনিম", dob = "01/05/2017", gender = SurveyGender.GIRL, specialNeeds = SurveySpecialNeedsType.MILD_ELIGIBLE),
+            // Age 16 (clamped to 15+), CWSN severe, in-survey, not enrolled
+            SurveyChildRecord(id = "c5", householdId = "hh_cell", name = "সাকিব", dob = "01/05/2009", gender = SurveyGender.BOY, specialNeeds = SurveySpecialNeedsType.SEVERE_INELIGIBLE),
+            // Age 9, other school, girl, in-survey
+            SurveyChildRecord(id = "c6", householdId = "hh_cell", name = "নুসরাত", dob = "01/05/2016", gender = SurveyGender.GIRL),
+            // Age 6, not enrolled, boy, in-survey
+            SurveyChildRecord(id = "c7", householdId = "hh_cell", name = "রিয়াদ", dob = "01/05/2019", gender = SurveyGender.BOY),
+            // Age 10, dropout, girl, in-survey
+            SurveyChildRecord(id = "c8", householdId = "hh_cell", name = "সাদিয়া", dob = "01/05/2015", gender = SurveyGender.GIRL),
+            // Age 2 (below 4, excluded from tables)
+            SurveyChildRecord(id = "c9", householdId = "hh_cell", name = "ছোট্ট", dob = "01/05/2023", gender = SurveyGender.BOY)
+        )
+        val snaps = listOf(
+            SurveyYearSnapshot("2026_c1", "c1", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "প্রাক-প্রাথমিক", enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c2", "c2", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "১ম", enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c3", "c3", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "২য়", enrollmentSource = SurveyEnrollmentSource.OUTSIDE_SURVEY),
+            SurveyYearSnapshot("2026_c4", "c4", 2026, educationStatus = SurveyEducationStatus.OWN_SCHOOL, classLabel = "৩য়", enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c5", "c5", 2026, educationStatus = SurveyEducationStatus.NOT_ENROLLED, enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c6", "c6", 2026, educationStatus = SurveyEducationStatus.OTHER_SCHOOL, institutionName = "মাদ্রাসা", classLabel = "৪র্থ", enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c7", "c7", 2026, educationStatus = SurveyEducationStatus.NOT_ENROLLED, enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c8", "c8", 2026, educationStatus = SurveyEducationStatus.DROPOUT, enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY),
+            SurveyYearSnapshot("2026_c9", "c9", 2026, educationStatus = SurveyEducationStatus.NOT_ENROLLED, enrollmentSource = SurveyEnrollmentSource.IN_CATCHMENT_SURVEY)
+        )
+        val cfg = SurveyYearConfig(surveyYear = 2026, ageCutoffDate = "31/12/2025")
+        val db = ChildSurveyDatabase(
+            activeYear = 2026,
+            households = listOf(hh),
+            children = children,
+            snapshots = snaps,
+            yearConfigs = mapOf(2026 to cfg)
+        )
+
+        val resolved = ChildSurveyEngine.resolveItemsForYear(db, 2026, emptyList(), DEFAULT_SETTINGS)
+        val tables = ChildSurveyEngine.computeSurveyTables(db, 2026, emptyList(), DEFAULT_SETTINGS)
+
+        fun assertBgMatches(
+            kind: SurveyTableDrilldownKind,
+            ageYears: Int,
+            colIndex: Int,
+            expected: SurveyBgCount
+        ) {
+            assertEquals(
+                "Boys mismatch kind=$kind age=$ageYears col=$colIndex",
+                expected.boys,
+                ChildSurveyEngine.filterItemsForTableCell(resolved, kind, ageYears, colIndex, SurveyTableDrilldownGender.BOYS).size
+            )
+            assertEquals(
+                "Girls mismatch kind=$kind age=$ageYears col=$colIndex",
+                expected.girls,
+                ChildSurveyEngine.filterItemsForTableCell(resolved, kind, ageYears, colIndex, SurveyTableDrilldownGender.GIRLS).size
+            )
+            assertEquals(
+                "Total mismatch kind=$kind age=$ageYears col=$colIndex",
+                expected.total,
+                ChildSurveyEngine.filterItemsForTableCell(resolved, kind, ageYears, colIndex, SurveyTableDrilldownGender.TOTAL).size
+            )
+        }
+
+        (tables.table1Rows + tables.table1Total).forEach { r ->
+            listOf(r.surveyedGeneral, r.prePrimary, r.cls1, r.cls2, r.cls3, r.cls4, r.cls5, r.total1To5)
+                .forEachIndexed { colIdx, expected ->
+                    assertBgMatches(SurveyTableDrilldownKind.TABLE_1, r.ageYears, colIdx, expected)
+                }
+        }
+        (tables.table2Rows + tables.table2Total).forEach { r ->
+            listOf(r.surveyedCwsn, r.mildEligible, r.severeIneligible, r.cls1, r.cls2, r.cls3, r.cls4, r.cls5, r.total1To5)
+                .forEachIndexed { colIdx, expected ->
+                    assertBgMatches(SurveyTableDrilldownKind.TABLE_2, r.ageYears, colIdx, expected)
+                }
+        }
+        (tables.movementRows + tables.movementTotal).forEach { r ->
+            listOf(r.surveyed, r.ownSchool, r.otherSchool, r.notEnrolled, r.dropoutThisYear, r.fromOutsideSurvey)
+                .forEachIndexed { colIdx, expected ->
+                    assertBgMatches(SurveyTableDrilldownKind.MOVEMENT, r.ageYears, colIdx, expected)
+                }
+        }
+    }
 }
+

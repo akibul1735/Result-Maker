@@ -1508,7 +1508,7 @@ fun BirthCertScanDialog(
 }
 
 @Composable
-private fun BirthCertFullScreenZoomDialog(
+internal fun BirthCertFullScreenZoomDialog(
     bitmap: Bitmap,
     onDismiss: () -> Unit
 ) {

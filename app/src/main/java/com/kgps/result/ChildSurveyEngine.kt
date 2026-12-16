@@ -79,6 +79,18 @@ data class SurveyResolvedTables(
     val dropoutSummary: SurveyDropoutCohortSummary
 )
 
+enum class SurveyTableDrilldownKind {
+    TABLE_1,
+    TABLE_2,
+    MOVEMENT
+}
+
+enum class SurveyTableDrilldownGender {
+    BOYS,
+    GIRLS,
+    TOTAL
+}
+
 data class SurveyResolvedItem(
     val child: SurveyChildRecord,
     val snapshot: SurveyYearSnapshot,
@@ -1719,6 +1731,101 @@ object ChildSurveyEngine {
             movementTotal = mvTotal,
             dropoutSummary = cohort
         )
+    }
+
+    fun filterItemsForTableCell(
+        items: List<SurveyResolvedItem>,
+        tableKind: SurveyTableDrilldownKind,
+        ageYears: Int,
+        columnIndex: Int,
+        genderFilter: SurveyTableDrilldownGender
+    ): List<SurveyResolvedItem> {
+        return items.asSequence()
+            .filter { item ->
+                val rawAge = item.resolvedAgeYears ?: return@filter false
+                if (rawAge < 4) return@filter false
+
+                val isBoy = item.child.gender == SurveyGender.BOY
+                val isGirl = item.child.gender == SurveyGender.GIRL
+                if (!isBoy && !isGirl) return@filter false
+
+                val genderMatches = when (genderFilter) {
+                    SurveyTableDrilldownGender.BOYS -> isBoy
+                    SurveyTableDrilldownGender.GIRLS -> isGirl
+                    SurveyTableDrilldownGender.TOTAL -> true
+                }
+                if (!genderMatches) return@filter false
+
+                val ageMatches = when (tableKind) {
+                    SurveyTableDrilldownKind.TABLE_1,
+                    SurveyTableDrilldownKind.TABLE_2 -> {
+                        val ageKey = rawAge.coerceIn(4, 15)
+                        ageYears < 0 || ageKey == ageYears
+                    }
+                    SurveyTableDrilldownKind.MOVEMENT -> {
+                        rawAge in 4..10 && (ageYears < 0 || rawAge == ageYears)
+                    }
+                }
+                if (!ageMatches) return@filter false
+
+                val isInSurvey = item.snapshot.enrollmentSource == SurveyEnrollmentSource.IN_CATCHMENT_SURVEY
+                val isOwnSchool = item.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL
+                val clsRank = normalizeClassRank(item.snapshot.classLabel)
+
+                when (tableKind) {
+                    SurveyTableDrilldownKind.TABLE_1 -> {
+                        if (item.child.specialNeeds.isSpecialNeeds) return@filter false
+                        when (columnIndex) {
+                            0 -> isInSurvey
+                            1 -> isOwnSchool && clsRank == 0
+                            2 -> isOwnSchool && clsRank == 1
+                            3 -> isOwnSchool && clsRank == 2
+                            4 -> isOwnSchool && clsRank == 3
+                            5 -> isOwnSchool && clsRank == 4
+                            6 -> isOwnSchool && clsRank == 5
+                            7 -> isOwnSchool && clsRank != null && clsRank in 1..5
+                            else -> false
+                        }
+                    }
+
+                    SurveyTableDrilldownKind.TABLE_2 -> {
+                        if (!item.child.specialNeeds.isSpecialNeeds) return@filter false
+                        when (columnIndex) {
+                            0 -> isInSurvey
+                            1 -> isInSurvey && item.child.specialNeeds == SurveySpecialNeedsType.MILD_ELIGIBLE
+                            2 -> isInSurvey && item.child.specialNeeds == SurveySpecialNeedsType.SEVERE_INELIGIBLE
+                            3 -> isOwnSchool && clsRank == 1
+                            4 -> isOwnSchool && clsRank == 2
+                            5 -> isOwnSchool && clsRank == 3
+                            6 -> isOwnSchool && clsRank == 4
+                            7 -> isOwnSchool && clsRank == 5
+                            8 -> isOwnSchool && clsRank != null && clsRank in 1..5
+                            else -> false
+                        }
+                    }
+
+                    SurveyTableDrilldownKind.MOVEMENT -> {
+                        when (columnIndex) {
+                            0 -> isInSurvey
+                            1 -> isInSurvey && item.snapshot.educationStatus == SurveyEducationStatus.OWN_SCHOOL
+                            2 -> isInSurvey && item.snapshot.educationStatus == SurveyEducationStatus.OTHER_SCHOOL
+                            3 -> isInSurvey && item.snapshot.educationStatus == SurveyEducationStatus.NOT_ENROLLED
+                            4 -> isInSurvey && item.snapshot.educationStatus == SurveyEducationStatus.DROPOUT
+                            5 -> !isInSurvey && isOwnSchool
+                            else -> false
+                        }
+                    }
+                }
+            }
+            .sortedWith(
+                compareBy<SurveyResolvedItem>(
+                    { normalizeClassRank(it.snapshot.classLabel) ?: 99 },
+                    { it.resolvedAgeYears ?: 99 },
+                    { fromBn(it.snapshot.rollNo).filter { ch -> ch.isDigit() }.toIntOrNull() ?: 9999 },
+                    { it.child.name }
+                )
+            )
+            .toList()
     }
 
     private fun resolveDropoutCohort(

@@ -2,6 +2,7 @@
 
 package com.kgps.result.ui.screens
 
+import android.app.Activity
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.rounded.Church
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
@@ -181,7 +183,10 @@ import com.kgps.result.SurveyResolvedItem
 import com.kgps.result.SurveySiblingFamilyPrefill
 import com.kgps.result.SurveyYearSnapshot
 import com.kgps.result.ai.ExtractedBirthCertificate
+import com.kgps.result.ai.MlKitDocumentScannerHelper
 import com.kgps.result.backup.XlsxImporter
+import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.bn
 import com.kgps.result.fromBn
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
@@ -284,6 +289,7 @@ fun ChildSurveyScreen(
     onEmailHouseholdPdf: (ChildSurveyHouseholdPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onEmailAgeReportPdf: (ChildSurveyAgeReportPdfPayload, suggestedFileName: String) -> Unit = { _, _ -> },
     onExportCsv: (fileName: String, csvContent: String) -> Unit,
+    onOpenAiSettings: (() -> Unit)? = null,
     onOpenBirthCertScanner: ((onExtracted: (ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onBack: (() -> Unit)? = null
 ) {
@@ -302,12 +308,15 @@ fun ChildSurveyScreen(
 
     var editingChildPair by remember { mutableStateOf<Pair<SurveyChildRecord?, SurveyYearSnapshot?>?>(null) }
     var pendingBirthCertPrefill by remember { mutableStateOf<SurveyBirthCertPrefill?>(null) }
+    var pendingBirthCertScan by remember { mutableStateOf<PendingSurveyBirthCertScan?>(null) }
     var pendingSiblingPrefill by remember { mutableStateOf<SurveySiblingFamilyPrefill?>(null) }
     var presetHouseholdForNewChild by remember { mutableStateOf<String?>(null) }
     var pendingNewHousehold by remember { mutableStateOf<SurveyHousehold?>(null) }
     var editDialogNonce by remember { mutableIntStateOf(0) }
     var editingHousehold by remember { mutableStateOf<Pair<Boolean, SurveyHousehold?>?>(null) }
     var showTopMenu by remember { mutableStateOf(false) }
+    var mlKitPrepStatus by remember { mutableStateOf<String?>(null) }
+    var showBirthCertFallbackCamera by remember { mutableStateOf(false) }
     var selectedChildIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deleteConfirmChildren by remember { mutableStateOf<List<SurveyChildRecord>>(emptyList()) }
     var biometricDeleteChildren by remember { mutableStateOf<List<SurveyChildRecord>>(emptyList()) }
@@ -331,6 +340,52 @@ fun ChildSurveyScreen(
 
     val guidePayload = remember(selectedYear, settings) {
         ChildSurveyGuidePdfPayload(surveyYear = selectedYear, settings = settings)
+    }
+
+    LaunchedEffect(Unit) {
+        MlKitDocumentScannerHelper.prewarmScanner(ctx)
+    }
+
+    val openEditDialogWithScannedUri: (Uri, Boolean) -> Unit = { uri, fromDocScanner ->
+        pendingBirthCertPrefill = null
+        pendingSiblingPrefill = null
+        presetHouseholdForNewChild = null
+        pendingNewHousehold = null
+        pendingBirthCertScan = PendingSurveyBirthCertScan(
+            uri = uri,
+            fromDocumentScanner = fromDocScanner,
+            scanToken = System.currentTimeMillis()
+        )
+        editDialogNonce++
+        editingChildPair = Pair(null, null)
+    }
+
+    val birthCertMlKitLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            MlKitDocumentScannerHelper.extractScannedPageUris(result.data).firstOrNull()?.let { uri ->
+                openEditDialogWithScannedUri(uri, true)
+            }
+        }
+    }
+
+    val launchFastSurveyBirthCertScanner: () -> Unit = {
+        MlKitDocumentScannerHelper.launchDocumentScanner(
+            context = ctx,
+            launcher = birthCertMlKitLauncher,
+            pageLimit = 1,
+            galleryImportAllowed = true,
+            onPreparingStatus = { mlKitPrepStatus = it },
+            onUnsupportedOrError = {
+                Toast.makeText(
+                    ctx,
+                    "ডকুমেন্ট স্ক্যানার পাওয়া যায়নি — ক্যামেরা চালু হচ্ছে",
+                    Toast.LENGTH_SHORT
+                ).show()
+                showBirthCertFallbackCamera = true
+            }
+        )
     }
 
     LaunchedEffect(selectedYear) {
@@ -966,6 +1021,19 @@ fun ChildSurveyScreen(
                                     }
                                 }
                             }
+                            IconButton(
+                                onClick = launchFastSurveyBirthCertScanner,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("survey_header_birth_cert_scan_btn")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DocumentScanner,
+                                    contentDescription = "জন্ম সনদ স্ক্যান",
+                                    tint = TealDark,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                             Box {
                                 IconButton(
                                     onClick = { showTopMenu = true },
@@ -1018,30 +1086,17 @@ fun ChildSurveyScreen(
                                     )
                                 }
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                if (onOpenBirthCertScanner != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("জন্ম সনদ স্ক্যান") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
-                                        },
-                                        onClick = {
-                                            showTopMenu = false
-                                            onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
-                                                pendingBirthCertPrefill = ChildSurveySmartAssist.fromExtractedBirthCert(
-                                                    cert = cert,
-                                                    religion = rel,
-                                                    mobile = mob,
-                                                    matchedStudentId = matchedStu?.id
-                                                )
-                                                pendingSiblingPrefill = null
-                                                presetHouseholdForNewChild = null
-                                                editDialogNonce++
-                                                editingChildPair = Pair(null, null)
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("survey_menu_birth_cert_btn")
-                                    )
-                                }
+                                DropdownMenuItem(
+                                    text = { Text("জন্ম সনদ স্ক্যান (ML Kit)") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.DocumentScanner, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
+                                    },
+                                    onClick = {
+                                        showTopMenu = false
+                                        launchFastSurveyBirthCertScanner()
+                                    },
+                                    modifier = Modifier.testTag("survey_menu_birth_cert_btn")
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Excel / CSV আমদানি") },
                                     leadingIcon = {
@@ -1329,22 +1384,7 @@ fun ChildSurveyScreen(
                         },
                         onOpenImport = { showImportDialog = true },
                         onOpenMatch = { showMatchDialog = true },
-                        onOpenBirthCert = if (onOpenBirthCertScanner != null) {
-                            {
-                                onOpenBirthCertScanner { cert, rel, mob, matchedStu ->
-                                    pendingBirthCertPrefill = ChildSurveySmartAssist.fromExtractedBirthCert(
-                                        cert = cert,
-                                        religion = rel,
-                                        mobile = mob,
-                                        matchedStudentId = matchedStu?.id
-                                    )
-                                    pendingSiblingPrefill = null
-                                    presetHouseholdForNewChild = null
-                                    editDialogNonce++
-                                    editingChildPair = Pair(null, null)
-                                }
-                            }
-                        } else null,
+                        onOpenBirthCert = launchFastSurveyBirthCertScanner,
                         onOpenRegisterPdf = { showRegisterPdfOptions = true },
                         formerStudentsCount = db.formerStudents.size,
                         onOpenFormerStudents = { showFormerStudentsDialog = true }
@@ -1397,6 +1437,14 @@ fun ChildSurveyScreen(
                     3 -> SurveyTablesTab(
                         tables = tables,
                         config = tables.config,
+                        resolvedItems = resolvedItems,
+                        onEditChild = { childItem ->
+                            presetHouseholdForNewChild = null
+                            pendingBirthCertPrefill = null
+                            pendingSiblingPrefill = null
+                            editDialogNonce++
+                            editingChildPair = Pair(childItem.child, childItem.snapshot)
+                        },
                         onOpenAgeReportPdf = { showAgeReportPdfOptions = true },
                         onUpdateCohortOverride = { ov ->
                             val nextCfg = tables.config.copy(dropoutCohort = ov)
@@ -1549,6 +1597,7 @@ fun ChildSurveyScreen(
                 students = students,
                 academicSessions = academicSessions,
                 initialBirthCertPrefill = pendingBirthCertPrefill,
+                initialPendingBirthCertScan = pendingBirthCertScan,
                 initialSiblingPrefill = pendingSiblingPrefill,
                 catchmentVillages = tables.config.catchmentVillages,
                 customFieldDefs = tables.config.customFields,
@@ -1558,6 +1607,7 @@ fun ChildSurveyScreen(
                     persistDb(db.copy(yearConfigs = nextMap), "জরিপ এলাকার গ্রাম তালিকা আপডেট হয়েছে")
                 },
                 onOpenSurveySettings = { showYearConfigDialog = true },
+                onOpenAiSettings = onOpenAiSettings,
                 onOpenExistingChild = { dup ->
                     val existingSnap = db.snapshots.firstOrNull {
                         it.childId == dup.id && it.surveyYear == selectedYear
@@ -1565,6 +1615,7 @@ fun ChildSurveyScreen(
                     presetHouseholdForNewChild = null
                     pendingNewHousehold = null
                     pendingBirthCertPrefill = null
+                    pendingBirthCertScan = null
                     pendingSiblingPrefill = null
                     editDialogNonce++
                     editingChildPair = Pair(dup, existingSnap)
@@ -1575,6 +1626,7 @@ fun ChildSurveyScreen(
                     presetHouseholdForNewChild = null
                     pendingNewHousehold = null
                     pendingBirthCertPrefill = null
+                    pendingBirthCertScan = null
                     pendingSiblingPrefill = null
                 },
                 onSave = { nextChild, nextSnap, hhObj ->
@@ -1583,6 +1635,7 @@ fun ChildSurveyScreen(
                         presetHouseholdForNewChild = null
                         pendingNewHousehold = null
                         pendingBirthCertPrefill = null
+                        pendingBirthCertScan = null
                         pendingSiblingPrefill = null
                     }
                 },
@@ -1596,6 +1649,7 @@ fun ChildSurveyScreen(
                         )
                     ) {
                         pendingBirthCertPrefill = null
+                        pendingBirthCertScan = null
                         pendingNewHousehold = null
                         pendingSiblingPrefill = nextSiblingPrefill
                         presetHouseholdForNewChild = nextChild.householdId
@@ -1603,6 +1657,40 @@ fun ChildSurveyScreen(
                         editingChildPair = Pair(null, null)
                     }
                 }
+            )
+        }
+    }
+
+    if (showBirthCertFallbackCamera) {
+        BatchDocumentCameraDialog(
+            maxPhotos = 1,
+            initialMode = CameraCaptureMode.SINGLE,
+            onPhotosCaptured = { capturedUris ->
+                showBirthCertFallbackCamera = false
+                capturedUris.firstOrNull()?.let { uri ->
+                    openEditDialogWithScannedUri(uri, false)
+                }
+            },
+            onDismiss = { showBirthCertFallbackCamera = false }
+        )
+    }
+
+    mlKitPrepStatus?.let { prepMsg ->
+        Surface(
+            color = TealDark.copy(alpha = 0.94f),
+            shape = RoundedCornerShape(12.dp),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 72.dp)
+                .testTag("survey_mlkit_prep_banner")
+        ) {
+            Text(
+                text = prepMsg,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
         }
     }
@@ -3858,12 +3946,17 @@ private fun SurveyHouseholdsTab(
 private fun SurveyTablesTab(
     tables: com.kgps.result.SurveyResolvedTables,
     config: com.kgps.result.SurveyYearConfig,
+    resolvedItems: List<SurveyResolvedItem>,
+    onEditChild: (SurveyResolvedItem) -> Unit = {},
     onOpenAgeReportPdf: () -> Unit = {},
     onUpdateCohortOverride: (SurveyDropoutCohortOverride) -> Unit
 ) {
     var selectedSheet by remember { mutableStateOf(SurveyTableSheetKind.TABLE_1) }
     var genderMode by remember { mutableStateOf(SurveyTableGenderColumnMode.BOYS_GIRLS_TOTAL) }
     var showGenderModeMenu by remember { mutableStateOf(false) }
+    var selectedCell by remember(tables.surveyYear, selectedSheet) {
+        mutableStateOf<SurveyTableCellSelection?>(null)
+    }
 
     var enrolledB by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoBoys?.let { bn(it.toString()) }.orEmpty()) }
     var enrolledG by remember(config) { mutableStateOf(config.dropoutCohort.enrolled5YearsAgoGirls?.let { bn(it.toString()) }.orEmpty()) }
@@ -4053,16 +4146,55 @@ private fun SurveyTablesTab(
             }
 
             @Suppress("UNCHECKED_CAST")
+            val typedCols = sheetCols as List<SurveyBgGridColumnSpec>
+            @Suppress("UNCHECKED_CAST")
+            val typedRows = sheetRows as List<SurveyBgGridRowSpec>
+            val drilldownKind = selectedSheet.toDrilldownKindOrNull()
+
             key(selectedSheet) {
                 SurveyFrozenBgSpreadsheetCard(
                     title = sheetTitle as String,
                     subtitle = sheetSubtitle as String,
-                    columns = sheetCols as List<SurveyBgGridColumnSpec>,
-                    rows = sheetRows as List<SurveyBgGridRowSpec>,
+                    columns = typedCols,
+                    rows = typedRows,
                     genderMode = genderMode,
+                    onCellClick = if (drilldownKind != null) {
+                        { rowSpec, colIndex, subColKind, count ->
+                            if (count > 0) {
+                                selectedCell = SurveyTableCellSelection(
+                                    sheetKind = selectedSheet,
+                                    drilldownKind = drilldownKind,
+                                    ageYears = rowSpec.ageYears,
+                                    ageLabel = rowSpec.ageLabel,
+                                    columnIndex = colIndex,
+                                    columnTitleBn = typedCols.getOrNull(colIndex)?.titleBn.orEmpty(),
+                                    subColKind = subColKind
+                                )
+                            }
+                        }
+                    } else null,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                )
+            }
+
+            selectedCell?.let { cellSelection ->
+                val drilldownItems = remember(resolvedItems, cellSelection) {
+                    ChildSurveyEngine.filterItemsForTableCell(
+                        items = resolvedItems,
+                        tableKind = cellSelection.drilldownKind,
+                        ageYears = cellSelection.ageYears,
+                        columnIndex = cellSelection.columnIndex,
+                        genderFilter = cellSelection.subColKind.toDrilldownGender()
+                    )
+                }
+                ChildSurveyTableDrilldownDialog(
+                    surveyYear = tables.surveyYear,
+                    selection = cellSelection,
+                    items = drilldownItems,
+                    onDismiss = { selectedCell = null },
+                    onEditChild = onEditChild
                 )
             }
         } else {

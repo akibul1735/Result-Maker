@@ -3949,6 +3949,7 @@ private fun WorkspaceSecondaryToolSection(
                         }
                     },
                     onExportCsv = onLaunchChildSurveyCsv,
+                    onOpenAiSettings = { vm.navigate(NavSection.SETTINGS) },
                     onOpenBirthCertScanner = onOpenChildSurveyBirthCertScanner,
                     onBack = vm::navigateBackFromTool
                 )
