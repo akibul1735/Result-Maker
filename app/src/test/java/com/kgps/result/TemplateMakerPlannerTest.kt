@@ -507,4 +507,148 @@ class TemplateMakerPlannerTest {
         assertEquals(9.5f, restored.footerFontPt, 0.001f)
         assertTrue(restored.footerBold)
     }
+
+    @Test
+    fun parseLogosBox2dMeasuresSizePositionAndLeavesNewLogosUnattached() {
+        val raw = """
+            {
+              "name": "প্রত্যয়ন পত্র",
+              "pageSize": "A4",
+              "orientation": "PORTRAIT",
+              "margins": { "top": 0.5, "bottom": 0.5, "left": 0.5, "right": 0.5 },
+              "isColored": false,
+              "logoIsColored": true,
+              "logos": [
+                {
+                  "kind": "GOVT_SEAL",
+                  "position": "TOP_LEFT",
+                  "verticalAlign": "TOP",
+                  "box_2d": [50, 100, 120, 200]
+                },
+                {
+                  "kind": "NEW_LOGO",
+                  "position": "TOP_RIGHT",
+                  "box_2d": [55, 800, 105, 930],
+                  "label": "বিদ্যালয়ের মনোগ্রাম"
+                },
+                {
+                  "kind": "DPE_LOGO",
+                  "position": "TOP_CENTER",
+                  "box_2d": [10, 450, 60, 520]
+                },
+                {
+                  "kind": "CUSTOM_SEAL",
+                  "position": "CUSTOM",
+                  "box_2d": [420, 380, 500, 620]
+                }
+              ],
+              "headerLines": [{ "text": "{{school_name}}", "fontPt": 14, "bold": true }],
+              "showTable": false
+            }
+        """.trimIndent()
+
+        val parsed = TemplateMakerAiAnalyzer.parseTemplateJson(raw, Settings())
+        assertEquals(ResultSummaryColorMode.BW, parsed.colorMode)
+        assertEquals(ResultSummaryLogoColorMode.COLOR, parsed.logoColorMode)
+        assertTrue(parsed.useCustomLogoSlots)
+        assertEquals(4, parsed.logoSlots.size)
+
+        // GOVT_SEAL: box_2d 100..200 of 595 = 59.5pt, 50..120 of 842 = 58.94pt -> snapped square ~59pt, inward offset 59.5 - 36 = 24pt
+        val govt = parsed.logoSlots[0]
+        assertEquals(TemplateLogoSource.GOVT_SEAL, govt.source)
+        assertEquals(TemplateLogoPosition.TOP_LEFT, govt.position)
+        assertEquals(TemplateLogoVAlign.TOP, govt.verticalAlign)
+        assertTrue(govt.hasRenderableSource)
+        assertEquals(59f, govt.widthPt, 1.5f)
+        assertEquals(59f, govt.heightPt, 1.5f)
+        assertEquals(24f, govt.offsetXPt, 1.5f)
+
+        // NEW_LOGO: rectangular ~77 x 42pt, unattached & NOT rendered
+        val newLogo = parsed.logoSlots[1]
+        assertEquals(TemplateLogoSource.UNATTACHED_NEW, newLogo.source)
+        assertEquals(TemplateLogoPosition.TOP_RIGHT, newLogo.position)
+        assertTrue(newLogo.isPendingNew)
+        assertFalse(newLogo.hasRenderableSource)
+        assertEquals("বিদ্যালয়ের মনোগ্রাম", newLogo.detectedLabel)
+        assertEquals(77f, newLogo.widthPt, 1.5f)
+        assertEquals(42f, newLogo.heightPt, 1.5f)
+
+        // Legacy flags reflect only renderable left/right slots
+        assertTrue(parsed.showLeftLogo)
+        assertFalse(parsed.showRightLogo)
+        assertEquals(2, parsed.pendingNewLogos().size)
+
+        // DPE_LOGO centered
+        val center = parsed.logoSlots[2]
+        assertEquals(TemplateLogoPosition.TOP_CENTER, center.position)
+        assertEquals(TemplateLogoSource.DPE_LOGO, center.source)
+
+        // CUSTOM_SEAL from scan is safely left unattached so wrong seals are never stamped automatically
+        val custom = parsed.logoSlots[3]
+        assertEquals(TemplateLogoSource.UNATTACHED_NEW, custom.source)
+        assertEquals(TemplateLogoPosition.CUSTOM, custom.position)
+        assertFalse(custom.hasRenderableSource)
+        assertEquals(0.38f, custom.freeXFrac, 0.01f)
+        assertEquals(0.42f, custom.freeYFrac, 0.01f)
+    }
+
+    @Test
+    fun emptyLogosArrayAndLogoSlotsRoundTripAndPagination() {
+        val noLogoRaw = """{ "name": "সাদা ফরম", "logos": [], "showTable": false }"""
+        val noLogo = TemplateMakerAiAnalyzer.parseTemplateJson(noLogoRaw, Settings())
+        assertTrue(noLogo.useCustomLogoSlots)
+        assertTrue(noLogo.resolvedLogoSlots().isEmpty())
+        assertFalse(noLogo.showLeftLogo)
+        assertFalse(noLogo.showRightLogo)
+
+        val slots = listOf(
+            TemplateLogoSlot(
+                id = "lg_a",
+                enabled = true,
+                source = TemplateLogoSource.ATTACHED_IMAGE,
+                position = TemplateLogoPosition.TOP_CENTER,
+                widthPt = 90f,
+                heightPt = 54f,
+                lockAspect = false,
+                offsetXPt = -12f,
+                offsetYPt = 6f,
+                localFileName = "logo_abc123.png"
+            ),
+            TemplateLogoSlot(
+                id = "lg_b",
+                enabled = false,
+                source = TemplateLogoSource.UNATTACHED_NEW,
+                position = TemplateLogoPosition.TOP_RIGHT,
+                widthPt = 120f,
+                heightPt = 120f,
+                detectedLabel = "ইউনিসেফ লোগো"
+            )
+        )
+        val tpl = TemplateStarterCatalog.studentRosterStarter().withLogoSlots(slots)
+        val restored = TemplateMakerLocalStore.templateFromJson(TemplateMakerLocalStore.templateToJson(tpl))
+        assertTrue(restored.useCustomLogoSlots)
+        assertEquals(2, restored.logoSlots.size)
+        assertEquals("logo_abc123.png", restored.logoSlots[0].localFileName)
+        assertEquals(TemplateLogoPosition.TOP_CENTER, restored.logoSlots[0].position)
+        assertEquals(90f, restored.logoSlots[0].widthPt, 0.01f)
+        assertEquals(54f, restored.logoSlots[0].heightPt, 0.01f)
+        assertEquals(-12f, restored.logoSlots[0].offsetXPt, 0.01f)
+        assertTrue(restored.logoSlots[1].isPendingNew)
+        assertEquals("ইউনিসেফ লোগো", restored.logoSlots[1].detectedLabel)
+
+        // Pagination should account for large renderable TOP_CENTER logo and ignore UNATTACHED_NEW
+        val base = TemplateStarterCatalog.studentRosterStarter().copy(orientation = TemplateOrientation.PORTRAIT)
+        val withPendingOnly = base.withLogoSlots(
+            listOf(TemplateLogoSlot(id = "p", source = TemplateLogoSource.UNATTACHED_NEW, position = TemplateLogoPosition.TOP_CENTER, heightPt = 150f))
+        )
+        val withNone = base.withLogoSlots(emptyList())
+        val withBigCenter = base.withLogoSlots(
+            listOf(TemplateLogoSlot(id = "c", source = TemplateLogoSource.GOVT_SEAL, position = TemplateLogoPosition.TOP_CENTER, heightPt = 150f))
+        )
+        val pagesNone = TemplateMakerPlanner.paginate(withNone, withNone.headerLines, withNone.titleLines, withNone.metaRows, emptyList(), false, 40, emptyList(), withNone.signatureSlots)
+        val pagesPending = TemplateMakerPlanner.paginate(withPendingOnly, withPendingOnly.headerLines, withPendingOnly.titleLines, withPendingOnly.metaRows, emptyList(), false, 40, emptyList(), withPendingOnly.signatureSlots)
+        val pagesBig = TemplateMakerPlanner.paginate(withBigCenter, withBigCenter.headerLines, withBigCenter.titleLines, withBigCenter.metaRows, emptyList(), false, 40, emptyList(), withBigCenter.signatureSlots)
+        assertEquals(pagesNone.first().rowEndExclusive, pagesPending.first().rowEndExclusive)
+        assertTrue(pagesBig.first().rowEndExclusive < pagesNone.first().rowEndExclusive)
+    }
 }

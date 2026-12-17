@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,8 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.ResultSummaryColorMode
-import com.kgps.result.ResultSummaryHeaderAsset
-import com.kgps.result.ResultSummaryLogoColorMode
 import com.kgps.result.ResultSummaryPadLineStyle
 import com.kgps.result.SavedTemplate
 import com.kgps.result.Settings
@@ -71,6 +70,8 @@ import com.kgps.result.TemplateStarterCatalog
 import com.kgps.result.TemplateTextBlock
 import com.kgps.result.bn
 import com.kgps.result.ui.components.CompactOptionDropdown
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -95,6 +96,8 @@ internal fun TemplateMakerHeaderTab(
     template: SavedTemplate,
     settings: Settings,
     docSpec: TemplateDocumentSpec,
+    focusLogosRequest: Int = 0,
+    onPickLogoForSlot: (slotId: String?) -> Unit,
     onUpdateTemplate: (SavedTemplate) -> Unit,
     onRequestConfirm: (TmConfirmAction) -> Unit
 ) {
@@ -105,17 +108,24 @@ internal fun TemplateMakerHeaderTab(
     var expandMeta by rememberSaveable { mutableStateOf(false) }
     var tokenPickerTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
+    LaunchedEffect(focusLogosRequest) {
+        if (focusLogosRequest > 0) expandPad = true
+    }
+
+    val allLogoSlots = template.resolvedLogoSlots()
+    val activeLogoCount = allLogoSlots.count { it.hasRenderableSource && (template.showHeader || !it.position.isHeaderPosition) }
+    val pendingLogoCount = allLogoSlots.count { it.isPendingNew }
     val allExpanded = expandPad && expandHeader && expandTitle && expandMeta
-    val padSummary = if (!template.showHeader) {
-        "প্যাড বন্ধ আছে"
-    } else {
-        val logoCount = (if (template.showLeftLogo) 1 else 0) + (if (template.showRightLogo) 1 else 0)
-        "${bn(logoCount.toString())}টি সিল · ${if (template.showPadDivider) "দাগ চালু" else "দাগ বন্ধ"}"
+    val padSummary = buildString {
+        if (!template.showHeader) append("প্যাড বন্ধ")
+        else append(if (template.showPadDivider) "দাগ চালু" else "দাগ বন্ধ")
+        append(" · ${bn(activeLogoCount.toString())}টি লোগো")
+        if (pendingLogoCount > 0) append(" · ${bn(pendingLogoCount.toString())}টি নতুন")
     }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TmTabExpandBar(
-            hint = "উপরের প্যাড, সিল, শিরোনাম ও তারিখ সাজান",
+            hint = "উপরের প্যাড, লোগো, শিরোনাম ও তারিখ সাজান",
             allExpanded = allExpanded,
             onToggleAll = {
                 val next = !allExpanded
@@ -124,11 +134,23 @@ internal fun TemplateMakerHeaderTab(
         )
 
         TmCollapsibleGroupCard(
-            title = "প্যাড, সিল ও দাগ",
+            title = "প্যাড, লোগো ও দাগ",
             summary = padSummary,
-            badgeText = if (template.showHeader) "চালু" else "বন্ধ",
-            badgeBg = if (template.showHeader) TealSoft else SlateBg,
-            badgeFg = if (template.showHeader) TealDark else SlateMuted,
+            badgeText = when {
+                pendingLogoCount > 0 -> "${bn(pendingLogoCount.toString())} নতুন"
+                template.showHeader -> "চালু"
+                else -> "বন্ধ"
+            },
+            badgeBg = when {
+                pendingLogoCount > 0 -> AmberBg
+                template.showHeader -> TealSoft
+                else -> SlateBg
+            },
+            badgeFg = when {
+                pendingLogoCount > 0 -> AmberNotice
+                template.showHeader -> TealDark
+                else -> SlateMuted
+            },
             icon = Icons.Rounded.Verified,
             expanded = expandPad,
             onToggle = { expandPad = !expandPad },
@@ -139,54 +161,13 @@ internal fun TemplateMakerHeaderTab(
                 checked = template.showHeader,
                 onCheckedChange = { onUpdateTemplate(template.copy(showHeader = it)) }
             )
+            TemplateMakerLogosSection(
+                template = template,
+                onUpdateTemplate = onUpdateTemplate,
+                onPickLogoForSlot = onPickLogoForSlot,
+                onRequestConfirm = onRequestConfirm
+            )
             if (template.showHeader) {
-                SummarySegmentedRow(
-                    label = "সিল ও লোগোর রঙ",
-                    options = ResultSummaryLogoColorMode.entries,
-                    selected = template.logoColorMode,
-                    optionLabel = { it.labelBn },
-                    onSelect = { onUpdateTemplate(template.copy(logoColorMode = it)) }
-                )
-                SummarySwitchRow(
-                    title = "বামে সিল / লোগো",
-                    checked = template.showLeftLogo,
-                    onCheckedChange = { onUpdateTemplate(template.copy(showLeftLogo = it)) }
-                )
-                if (template.showLeftLogo) {
-                    CompactOptionDropdown(
-                        label = "বাম পাশের সিল",
-                        valueText = template.leftLogoAsset.labelBn,
-                        options = ResultSummaryHeaderAsset.entries,
-                        isSelected = { it == template.leftLogoAsset },
-                        optionLabel = { it.labelBn },
-                        onSelect = { onUpdateTemplate(template.copy(leftLogoAsset = it)) }
-                    )
-                }
-                SummarySwitchRow(
-                    title = "ডানে সিল / লোগো",
-                    checked = template.showRightLogo,
-                    onCheckedChange = { onUpdateTemplate(template.copy(showRightLogo = it)) }
-                )
-                if (template.showRightLogo) {
-                    CompactOptionDropdown(
-                        label = "ডান পাশের লোগো",
-                        valueText = template.rightLogoAsset.labelBn,
-                        options = ResultSummaryHeaderAsset.entries,
-                        isSelected = { it == template.rightLogoAsset },
-                        optionLabel = { it.labelBn },
-                        onSelect = { onUpdateTemplate(template.copy(rightLogoAsset = it)) }
-                    )
-                }
-                if (template.showLeftLogo || template.showRightLogo) {
-                    SummaryStepperRow(
-                        label = "সিল / লোগোর আকার",
-                        valueText = tmNum(template.safeLogoSizePt),
-                        onDecrement = { onUpdateTemplate(template.copy(logoSizePt = (template.safeLogoSizePt - 4f).coerceAtLeast(28f))) },
-                        onIncrement = { onUpdateTemplate(template.copy(logoSizePt = (template.safeLogoSizePt + 4f).coerceAtMost(88f))) },
-                        canDecrement = template.safeLogoSizePt > 28.5f,
-                        canIncrement = template.safeLogoSizePt < 87.5f
-                    )
-                }
                 SummarySwitchRow(
                     title = "নিচে কালো দাগ (প্যাডের মতো)",
                     checked = template.showPadDivider,

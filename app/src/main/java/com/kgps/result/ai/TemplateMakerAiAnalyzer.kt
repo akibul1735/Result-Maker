@@ -16,6 +16,10 @@ import com.kgps.result.TemplateColumnGroup
 import com.kgps.result.TemplateDataSource
 import com.kgps.result.TemplateFieldCatalog
 import com.kgps.result.TemplateHeaderLine
+import com.kgps.result.TemplateLogoPosition
+import com.kgps.result.TemplateLogoSlot
+import com.kgps.result.TemplateLogoSource
+import com.kgps.result.TemplateLogoVAlign
 import com.kgps.result.TemplateMakerDataBindings
 import com.kgps.result.TemplateMakerPlanner
 import com.kgps.result.TemplateMetaItem
@@ -28,6 +32,9 @@ import com.kgps.result.TemplateTotalMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 data class AnalyzedTemplateResult(
     val template: SavedTemplate,
@@ -111,11 +118,19 @@ IMPORTANT RULES:
 6. If the table has a 2-level merged parent header (e.g. "শিক্ষার্থী" spanning "ছাত্র", "ছাত্রী", "মোট"), list ALL leaf columns in `columns` and add `headerGroups` with 0-based `startCol` and `span` (>=2), non-overlapping.
 7. Estimate `orientation` ("PORTRAIT" or "LANDSCAPE") from page aspect ratio (many wide columns -> LANDSCAPE).
 8. Estimate margins in inches (0.25 to 1.0), font sizes in pt (7 to 16), rowHeightPt (18 to 48), spacing in pt, border thickness, header shading, and zebra striping to visually match the image.
-9. Detect logos/seals at top-left and top-right: "GOVT_SEAL" (Bangladesh round government monogram), "DPE_LOGO" (Directorate of Primary Education logo), "CUSTOM_SEAL" (any other crest/logo), or "NONE".
+9. Carefully detect EVERY logo, seal, monogram, crest, or emblem visible on the page and report them in the `logos` array (empty `[]` if none).
+   - `kind`:
+     * "GOVT_SEAL" ONLY if it is clearly the official round Bangladesh Government monogram (গণপ্রজাতন্ত্রী বাংলাদেশ সরকার — water lily/shapla, rice sheaves, 4 stars).
+     * "DPE_LOGO" ONLY if it is clearly the official Directorate of Primary Education (প্রাথমিক শিক্ষা অধিদপ্তর / মানসম্মত প্রাথমিক শিক্ষা) logo.
+     * "NEW_LOGO" for ANY other logo, school monogram, upazila/district emblem, NGO logo (UNICEF, etc.), event badge (e.g. Mujib 100), or whenever unsure. NEVER substitute "GOVT_SEAL" or "DPE_LOGO" for an unfamiliar logo! For "NEW_LOGO", write a short Bengali `label` (e.g. "বিদ্যালয়ের মনোগ্রাম", "অন্যান্য লোগো").
+   - `position`: "TOP_LEFT" (left of header text), "TOP_CENTER" (centered above header text), "TOP_RIGHT" (right of header text), "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT", or "CUSTOM" (anywhere else on the page).
+   - `verticalAlign`: for "TOP_LEFT" or "TOP_RIGHT", whether the logo aligns to the "TOP", "CENTER", or "BOTTOM" of the header text lines.
+   - `box_2d`: EXACT tight bounding box `[ymin, xmin, ymax, xmax]` normalized to integers `0..1000` relative to the full page image (ymin/ymax = top/bottom, xmin/xmax = left/right). Measure carefully so we can compute exact size and inward offset!
+   - Also estimate `widthPt` and `heightPt` (in PDF points, 1 inch = 72 pt), and set `logoIsColored: true` if the logo(s) appear colored even when the rest of the document is black-and-white.
 10. Detect if there is a horizontal rule/divider under the school header (`showPadDivider`, `padDividerStyle`: "DOUBLE"|"SINGLE"|"THICK", and `padDividerGapBelowPt`).
 11. Detect signature blocks left-to-right at the bottom (`signatureSlots`, 0 to 4). Set `useHeadSignatureImage: true` on the head teacher's signature slot if present. Include `subtitleLines` using placeholders like ["{{head_name}}", "{{head_title}}", "{{school_name}}", "{{school_address}}"] when printed under that signature.
 12. Only populate `fixedRows` when `dataSource` is "CUSTOM_BLANK" and the form has printed static row labels (leave blank cells as "").
-13. Write `summaryNote` in concise Bengali (1-2 sentences) summarizing the detected format and mentioning any columns left blank for manual entry.
+13. Write `summaryNote` in concise, plain Bengali (1-2 sentences) summarizing the detected format and mentioning any columns left blank for manual entry (or if a new logo was found that the user can optionally attach).
 $extraSection
 Return JSON matching this exact schema:
 {
@@ -124,9 +139,18 @@ Return JSON matching this exact schema:
   "orientation": "PORTRAIT" | "LANDSCAPE",
   "margins": { "top": 0.45, "bottom": 0.45, "left": 0.45, "right": 0.45 },
   "showPageBorder": false,
-  "leftLogo": "NONE" | "GOVT_SEAL" | "DPE_LOGO" | "CUSTOM_SEAL",
-  "rightLogo": "NONE" | "GOVT_SEAL" | "DPE_LOGO" | "CUSTOM_SEAL",
-  "logoSizePt": 48,
+  "logos": [
+    {
+      "kind": "GOVT_SEAL" | "DPE_LOGO" | "NEW_LOGO",
+      "position": "TOP_LEFT" | "TOP_CENTER" | "TOP_RIGHT" | "BOTTOM_LEFT" | "BOTTOM_CENTER" | "BOTTOM_RIGHT" | "CUSTOM",
+      "verticalAlign": "TOP" | "CENTER" | "BOTTOM",
+      "box_2d": [45, 70, 120, 175],
+      "widthPt": 48,
+      "heightPt": 48,
+      "label": ""
+    }
+  ],
+  "logoIsColored": false,
   "showHeader": true,
   "headerLines": [
     { "text": "{{school_name}}", "fontPt": 14, "bold": true, "italic": false, "align": "CENTER", "underline": false, "spaceBeforePt": 0, "spaceAfterPt": 2 }
@@ -219,14 +243,27 @@ Return JSON matching this exact schema:
         val dataSource = TemplateDataSource.fromName(o.optString("dataSource"))
         val validKeys = TemplateFieldCatalog.validKeysFor(dataSource, settings)
 
+        val pageSize = TemplatePageSize.fromName(o.optString("pageSize"))
+        val orientation = TemplateOrientation.fromName(o.optString("orientation"))
+        val pageWidthPt = if (orientation == TemplateOrientation.PORTRAIT) pageSize.widthPt.toFloat() else pageSize.heightPt.toFloat()
+        val pageHeightPt = if (orientation == TemplateOrientation.PORTRAIT) pageSize.heightPt.toFloat() else pageSize.widthPt.toFloat()
+
         val margins = o.optJSONObject("margins")
         val mTop = (margins?.optDouble("top", 0.45) ?: o.optDouble("marginTopIn", 0.45)).toFloat().coerceIn(0.20f, 1.60f)
         val mBot = (margins?.optDouble("bottom", 0.45) ?: o.optDouble("marginBottomIn", 0.45)).toFloat().coerceIn(0.20f, 1.60f)
         val mLeft = (margins?.optDouble("left", 0.45) ?: o.optDouble("marginLeftIn", 0.45)).toFloat().coerceIn(0.20f, 1.60f)
         val mRight = (margins?.optDouble("right", 0.45) ?: o.optDouble("marginRightIn", 0.45)).toFloat().coerceIn(0.20f, 1.60f)
 
-        val (showLeftLogo, leftAsset) = parseLogo(o.optString("leftLogo", "NONE"), ResultSummaryHeaderAsset.GOVT_SEAL)
-        val (showRightLogo, rightAsset) = parseLogo(o.optString("rightLogo", "NONE"), ResultSummaryHeaderAsset.DPE_LOGO)
+        val fallbackLogoSizePt = o.optDouble("logoSizePt", 48.0).toFloat().coerceIn(28f, 88f)
+        val parsedLogos = parseDetectedLogos(
+            o = o,
+            pageWidthPt = pageWidthPt,
+            pageHeightPt = pageHeightPt,
+            marginLeftPt = mLeft * 72f,
+            marginRightPt = mRight * 72f,
+            fallbackSizePt = fallbackLogoSizePt
+        )
+        val hasRenderableTopLogo = parsedLogos.any { it.position.isHeaderPosition && it.hasRenderableSource }
 
         val headerLines = parseHeaderLines(o.optJSONArray("headerLines"), maxCount = 8)
             .filter { it.text.isNotBlank() }
@@ -356,33 +393,48 @@ Return JSON matching this exact schema:
             }
         }
 
+        val logoIsColored = o.optBoolean("logoIsColored", isColored)
+        val pendingLogoCount = parsedLogos.count { it.isPendingNew }
+        val pendingLogoNote = if (pendingLogoCount > 0) {
+            " নতুন ${pendingLogoCount}টি লোগো ফাঁকা রাখা হয়েছে — চাইলে সংযুক্ত করুন।"
+        } else ""
         val nonSerial = finalColumns.filterNot { it.fieldKey == "serial" }
         val mappedCnt = nonSerial.count { TemplateFieldCatalog.isKnownAutoMappedKey(it.fieldKey) }
         val defaultSummary = if (showTable) {
-            "${dataSource.shortBn} ফরমেট চেনা হয়েছে (${finalColumns.size}টি কলাম, ${mappedCnt}টি অটো-ম্যাপড)।"
+            "${dataSource.shortBn} ফরমেট চেনা হয়েছে (${finalColumns.size}টি কলাম, ${mappedCnt}টি স্বয়ংক্রিয়)।$pendingLogoNote"
         } else {
-            "নথি/প্রত্যয়ন পত্র ফরমেট চেনা হয়েছে। উৎস ট্যাব থেকে শিক্ষার্থী বা ডেটা বাছাই করুন।"
+            "নথি/প্রত্যয়ন পত্র ফরমেট চেনা হয়েছে। তথ্য ট্যাব থেকে শিক্ষার্থী বা তথ্য বাছাই করুন।$pendingLogoNote"
         }
+
+        val firstLeftLogo = parsedLogos.firstOrNull { it.position == TemplateLogoPosition.TOP_LEFT && it.hasRenderableSource }
+        val firstRightLogo = parsedLogos.firstOrNull { it.position == TemplateLogoPosition.TOP_RIGHT && it.hasRenderableSource }
+        val effectiveLegacySize = listOfNotNull(firstLeftLogo, firstRightLogo)
+            .map { max(it.safeWidthPt, it.safeHeightPt) }
+            .takeIf { it.isNotEmpty() }
+            ?.average()
+            ?.toFloat()
+            ?.coerceIn(28f, 88f)
+            ?: fallbackLogoSizePt
 
         return SavedTemplate(
             id = UUID.randomUUID().toString(),
             name = o.optString("name").trim().take(60).ifBlank { "AI স্ক্যান টেমপ্লেট" },
             updatedAtMs = System.currentTimeMillis(),
-            pageSize = TemplatePageSize.fromName(o.optString("pageSize")),
-            orientation = TemplateOrientation.fromName(o.optString("orientation")),
+            pageSize = pageSize,
+            orientation = orientation,
             linkMargins = isEqualMargin,
             marginTopIn = mTop,
             marginBottomIn = mBot,
             marginLeftIn = mLeft,
             marginRightIn = mRight,
             showPageBorder = o.optBoolean("showPageBorder", false),
-            showLeftLogo = showLeftLogo,
-            leftLogoAsset = leftAsset,
-            showRightLogo = showRightLogo,
-            rightLogoAsset = rightAsset,
-            logoColorMode = if (isColored) ResultSummaryLogoColorMode.COLOR else ResultSummaryLogoColorMode.BW,
-            logoSizePt = o.optDouble("logoSizePt", 48.0).toFloat().coerceIn(28f, 88f),
-            showHeader = o.optBoolean("showHeader", headerLines.isNotEmpty() || showLeftLogo || showRightLogo),
+            showLeftLogo = firstLeftLogo != null,
+            leftLogoAsset = firstLeftLogo?.source?.toHeaderAssetOrNull() ?: ResultSummaryHeaderAsset.GOVT_SEAL,
+            showRightLogo = firstRightLogo != null,
+            rightLogoAsset = firstRightLogo?.source?.toHeaderAssetOrNull() ?: ResultSummaryHeaderAsset.DPE_LOGO,
+            logoColorMode = if (logoIsColored) ResultSummaryLogoColorMode.COLOR else ResultSummaryLogoColorMode.BW,
+            logoSizePt = effectiveLegacySize,
+            showHeader = o.optBoolean("showHeader", headerLines.isNotEmpty() || hasRenderableTopLogo),
             headerLines = headerLines,
             showPadDivider = o.optBoolean("showPadDivider", false),
             padDividerStyle = padStyle,
@@ -422,18 +474,184 @@ Return JSON matching this exact schema:
             bnFontId = defaultBnFont,
             enFontId = defaultEnFont,
             aiSummaryNote = o.optString("summaryNote").trim().take(260).ifBlank { defaultSummary },
-            detectedSamples = detectedSamples
+            detectedSamples = detectedSamples,
+            useCustomLogoSlots = true,
+            logoSlots = parsedLogos
         )
     }
 
-    private fun parseLogo(raw: String, fallbackAsset: ResultSummaryHeaderAsset): Pair<Boolean, ResultSummaryHeaderAsset> {
-        return when (raw.trim().uppercase()) {
-            "GOVT_SEAL" -> true to ResultSummaryHeaderAsset.GOVT_SEAL
-            "DPE_LOGO" -> true to ResultSummaryHeaderAsset.DPE_LOGO
-            "CUSTOM_SEAL" -> true to ResultSummaryHeaderAsset.CUSTOM_SEAL
-            "HUB_WATERMARK" -> true to ResultSummaryHeaderAsset.HUB_WATERMARK
-            else -> false to fallbackAsset
+    private fun parseLogoKindOrNull(raw: String): TemplateLogoSource? = when (raw.trim().uppercase()) {
+        "", "NONE", "NULL", "EMPTY" -> null
+        "GOVT_SEAL", "GOVT", "BD_GOVT", "GOVERNMENT_SEAL", "GOVT_MONOGRAM" -> TemplateLogoSource.GOVT_SEAL
+        "DPE_LOGO", "DPE", "PRIMARY_EDUCATION" -> TemplateLogoSource.DPE_LOGO
+        "HUB_WATERMARK" -> TemplateLogoSource.HUB_WATERMARK
+        else -> TemplateLogoSource.UNATTACHED_NEW
+    }
+
+    private fun parseDetectedLogos(
+        o: JSONObject,
+        pageWidthPt: Float,
+        pageHeightPt: Float,
+        marginLeftPt: Float,
+        marginRightPt: Float,
+        fallbackSizePt: Float
+    ): List<TemplateLogoSlot> {
+        val logosArr = o.optJSONArray("logos")
+        if (logosArr != null) {
+            return buildList {
+                for (i in 0 until logosArr.length().coerceAtMost(6)) {
+                    val lo = logosArr.optJSONObject(i) ?: continue
+                    val source = parseLogoKindOrNull(lo.optString("kind", lo.optString("type", ""))) ?: continue
+                    val declaredPos = TemplateLogoPosition.fromNameOrNull(lo.optString("position"))
+                    val vAlign = TemplateLogoVAlign.fromName(lo.optString("verticalAlign"))
+                    val label = lo.optString("label").trim().take(60)
+                    val estW = lo.optDouble("widthPt", lo.optDouble("sizePt", fallbackSizePt.toDouble()))
+                        .toFloat().coerceIn(18f, 220f)
+                    val estH = lo.optDouble("heightPt", lo.optDouble("sizePt", fallbackSizePt.toDouble()))
+                        .toFloat().coerceIn(18f, 160f)
+
+                    val box = parseNormalizedBox2d(lo.optJSONArray("box_2d") ?: lo.optJSONArray("box"))
+                    var widthPt = estW
+                    var heightPt = estH
+                    var lockAspect = abs(estW - estH) / max(estW, estH) <= 0.15f
+                    var position = declaredPos ?: TemplateLogoPosition.TOP_LEFT
+                    var offsetXPt = 0f
+                    var freeXFrac = 0.08f
+                    var freeYFrac = 0.06f
+
+                    if (box != null) {
+                        val (yMin, xMin, yMax, xMax) = box
+                        val boxW = (xMax - xMin) * pageWidthPt
+                        val boxH = (yMax - yMin) * pageHeightPt
+                        val centerX = (xMin + xMax) / 2f
+                        val centerY = (yMin + yMax) / 2f
+
+                        if (boxW in 14f..240f && boxH in 14f..180f) {
+                            val ratioDiff = abs(boxW - boxH) / max(boxW, boxH)
+                            val isSquareKnown = (source == TemplateLogoSource.GOVT_SEAL || source == TemplateLogoSource.DPE_LOGO) &&
+                                ratioDiff <= 0.25f
+                            if (isSquareKnown) {
+                                val side = ((boxW + boxH) / 2f).roundToInt().toFloat().coerceIn(20f, 140f)
+                                widthPt = side
+                                heightPt = side
+                                lockAspect = true
+                            } else {
+                                widthPt = boxW.roundToInt().toFloat().coerceIn(18f, 220f)
+                                heightPt = boxH.roundToInt().toFloat().coerceIn(18f, 160f)
+                                lockAspect = ratioDiff <= 0.15f
+                            }
+                        }
+
+                        position = when {
+                            declaredPos == null -> inferLogoPosition(centerX, centerY)
+                            declaredPos == TemplateLogoPosition.TOP_LEFT && centerX > 0.62f -> TemplateLogoPosition.TOP_RIGHT
+                            declaredPos == TemplateLogoPosition.TOP_RIGHT && centerX < 0.38f -> TemplateLogoPosition.TOP_LEFT
+                            declaredPos == TemplateLogoPosition.TOP_CENTER && centerY >= 0.32f -> TemplateLogoPosition.CUSTOM
+                            else -> declaredPos
+                        }
+
+                        freeXFrac = xMin.coerceIn(0f, 0.94f)
+                        freeYFrac = yMin.coerceIn(0f, 0.94f)
+
+                        offsetXPt = when (position) {
+                            TemplateLogoPosition.TOP_LEFT, TemplateLogoPosition.BOTTOM_LEFT -> {
+                                val inward = xMin * pageWidthPt - marginLeftPt
+                                if (inward in 6f..140f) inward.roundToInt().toFloat() else 0f
+                            }
+                            TemplateLogoPosition.TOP_RIGHT, TemplateLogoPosition.BOTTOM_RIGHT -> {
+                                val inward = (pageWidthPt - marginRightPt) - xMax * pageWidthPt
+                                if (inward in 6f..140f) inward.roundToInt().toFloat() else 0f
+                            }
+                            else -> 0f
+                        }
+                    }
+
+                    add(
+                        TemplateLogoSlot(
+                            id = "lg_${i + 1}",
+                            enabled = source != TemplateLogoSource.UNATTACHED_NEW,
+                            source = source,
+                            position = position,
+                            widthPt = widthPt,
+                            heightPt = heightPt,
+                            lockAspect = lockAspect,
+                            verticalAlign = vAlign,
+                            offsetXPt = offsetXPt,
+                            offsetYPt = 0f,
+                            freeXFrac = freeXFrac,
+                            freeYFrac = freeYFrac,
+                            localFileName = "",
+                            detectedLabel = if (source == TemplateLogoSource.UNATTACHED_NEW) label else ""
+                        )
+                    )
+                }
+            }
         }
+
+        // Legacy fallback when older model/JSON returns leftLogo / rightLogo / logoSizePt
+        return buildList {
+            parseLogoKindOrNull(o.optString("leftLogo", "NONE"))?.let { src ->
+                add(
+                    TemplateLogoSlot(
+                        id = "lg_left",
+                        enabled = src != TemplateLogoSource.UNATTACHED_NEW,
+                        source = src,
+                        position = TemplateLogoPosition.TOP_LEFT,
+                        widthPt = fallbackSizePt,
+                        heightPt = fallbackSizePt,
+                        freeXFrac = (marginLeftPt / pageWidthPt).coerceIn(0f, 0.9f),
+                        freeYFrac = 0.05f
+                    )
+                )
+            }
+            parseLogoKindOrNull(o.optString("rightLogo", "NONE"))?.let { src ->
+                add(
+                    TemplateLogoSlot(
+                        id = "lg_right",
+                        enabled = src != TemplateLogoSource.UNATTACHED_NEW,
+                        source = src,
+                        position = TemplateLogoPosition.TOP_RIGHT,
+                        widthPt = fallbackSizePt,
+                        heightPt = fallbackSizePt,
+                        freeXFrac = ((pageWidthPt - marginRightPt - fallbackSizePt) / pageWidthPt).coerceIn(0f, 0.9f),
+                        freeYFrac = 0.05f
+                    )
+                )
+            }
+        }
+    }
+
+    private data class NormBox2d(val yMin: Float, val xMin: Float, val yMax: Float, val xMax: Float)
+
+    private fun parseNormalizedBox2d(arr: JSONArray?): NormBox2d? {
+        if (arr == null || arr.length() != 4) return null
+        var y0 = arr.optDouble(0, Double.NaN)
+        var x0 = arr.optDouble(1, Double.NaN)
+        var y1 = arr.optDouble(2, Double.NaN)
+        var x1 = arr.optDouble(3, Double.NaN)
+        if (y0.isNaN() || x0.isNaN() || y1.isNaN() || x1.isNaN()) return null
+        val maxVal = maxOf(y0, x0, y1, x1)
+        if (maxVal in 0.01..1.0) {
+            y0 *= 1000.0; x0 *= 1000.0; y1 *= 1000.0; x1 *= 1000.0
+        }
+        val ny0 = (minOf(y0, y1) / 1000.0).toFloat().coerceIn(0f, 1f)
+        val ny1 = (maxOf(y0, y1) / 1000.0).toFloat().coerceIn(0f, 1f)
+        val nx0 = (minOf(x0, x1) / 1000.0).toFloat().coerceIn(0f, 1f)
+        val nx1 = (maxOf(x0, x1) / 1000.0).toFloat().coerceIn(0f, 1f)
+        val w = nx1 - nx0
+        val h = ny1 - ny0
+        if (w < 0.01f || h < 0.01f || w > 0.65f || h > 0.55f) return null
+        return NormBox2d(ny0, nx0, ny1, nx1)
+    }
+
+    private fun inferLogoPosition(centerX: Float, centerY: Float): TemplateLogoPosition = when {
+        centerY < 0.28f && centerX < 0.36f -> TemplateLogoPosition.TOP_LEFT
+        centerY < 0.28f && centerX > 0.64f -> TemplateLogoPosition.TOP_RIGHT
+        centerY < 0.28f -> TemplateLogoPosition.TOP_CENTER
+        centerY > 0.74f && centerX < 0.36f -> TemplateLogoPosition.BOTTOM_LEFT
+        centerY > 0.74f && centerX > 0.64f -> TemplateLogoPosition.BOTTOM_RIGHT
+        centerY > 0.74f -> TemplateLogoPosition.BOTTOM_CENTER
+        else -> TemplateLogoPosition.CUSTOM
     }
 
     private fun parseHeaderLines(arr: JSONArray?, maxCount: Int): List<TemplateHeaderLine> {

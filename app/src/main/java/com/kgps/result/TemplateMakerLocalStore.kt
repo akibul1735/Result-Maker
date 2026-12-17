@@ -1,16 +1,32 @@
 package com.kgps.result
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import com.kgps.result.ai.VisionImageOptimizer
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
+
+data class SavedTemplateLogoFile(
+    val fileName: String,
+    val widthPx: Int,
+    val heightPx: Int
+)
 
 object TemplateMakerLocalStore {
     private const val PREFS_NAME = "template_maker_store_v1"
     private const val KEY_TEMPLATES_JSON = "templates_json"
     private const val KEY_ACTIVE_ID = "active_template_id"
     private const val KEY_PREFERRED_AI_MODEL = "preferred_ai_model_id"
+    private const val LOGO_DIR_NAME = "template_logos"
+    private const val MAX_LOGO_SIDE_PX = 720
+    private const val MAX_LOGO_BYTES = 5L * 1024L * 1024L
     private const val MAX_TEMPLATES = 40
+    private val SAFE_LOGO_FILE_RE = Regex("^[a-zA-Z0-9._-]+\\.png$")
 
     fun loadTemplates(ctx: Context, defaultBnFont: String = "", defaultEnFont: String = ""): List<SavedTemplate> {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -54,6 +70,9 @@ object TemplateMakerLocalStore {
         val trimmed = list.take(MAX_TEMPLATES)
         saveTemplates(ctx, trimmed)
         saveActiveTemplateId(ctx, updated.id)
+        if (list.size > MAX_TEMPLATES) {
+            pruneUnusedLogoFiles(ctx, trimmed)
+        }
         return trimmed
     }
 
@@ -61,7 +80,99 @@ object TemplateMakerLocalStore {
         val next = existing.filterNot { it.id == id }
         val finalList = next.ifEmpty { listOf(TemplateStarterCatalog.blankFormStarter()) }
         saveTemplates(ctx, finalList)
+        pruneUnusedLogoFiles(ctx, finalList)
         return finalList
+    }
+
+    private fun logoDir(ctx: Context): File =
+        File(ctx.applicationContext.filesDir, LOGO_DIR_NAME).apply { if (!exists()) mkdirs() }
+
+    private fun logoFileOrNull(ctx: Context, fileName: String): File? {
+        val clean = fileName.trim()
+        if (clean.isEmpty() || clean.contains("..") || !SAFE_LOGO_FILE_RE.matches(clean)) return null
+        return File(logoDir(ctx), clean)
+    }
+
+    fun saveLogoFromUri(ctx: Context, uri: Uri): SavedTemplateLogoFile? {
+        val bmp = VisionImageOptimizer.decodeUriBitmap(
+            context = ctx.applicationContext,
+            uri = uri,
+            maxLongestSide = MAX_LOGO_SIDE_PX
+        ) ?: return null
+        return try {
+            val w = bmp.width
+            val h = bmp.height
+            if (w <= 0 || h <= 0) return null
+            val name = "logo_${UUID.randomUUID().toString().replace("-", "").take(14)}.png"
+            val dest = File(logoDir(ctx), name)
+            FileOutputStream(dest).use { out ->
+                if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) return null
+            }
+            SavedTemplateLogoFile(fileName = name, widthPx = w, heightPx = h)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+    }
+
+    fun loadLogoBitmap(ctx: Context, fileName: String, maxSidePx: Int = 0): Bitmap? {
+        val f = logoFileOrNull(ctx, fileName) ?: return null
+        if (!f.exists() || f.length() !in 1L..MAX_LOGO_BYTES) return null
+        return runCatching {
+            if (maxSidePx > 0) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.absolutePath, bounds)
+                var sample = 1
+                while ((maxOf(bounds.outWidth, bounds.outHeight) / sample) > maxSidePx * 2) {
+                    sample *= 2
+                }
+                BitmapFactory.decodeFile(
+                    f.absolutePath,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                )
+            } else {
+                BitmapFactory.decodeFile(
+                    f.absolutePath,
+                    BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                )
+            }
+        }.getOrNull()
+    }
+
+    fun duplicateTemplateLogos(ctx: Context, slots: List<TemplateLogoSlot>): List<TemplateLogoSlot> {
+        if (slots.none { it.localFileName.isNotBlank() }) return slots
+        return slots.map { slot ->
+            val srcFile = logoFileOrNull(ctx, slot.localFileName)
+            if (srcFile == null || !srcFile.exists() || srcFile.length() !in 1L..MAX_LOGO_BYTES) {
+                slot
+            } else {
+                val copyName = "logo_${UUID.randomUUID().toString().replace("-", "").take(14)}.png"
+                val dest = File(logoDir(ctx), copyName)
+                val ok = runCatching { srcFile.copyTo(dest, overwrite = true); true }.getOrDefault(false)
+                if (ok) slot.copy(localFileName = copyName) else slot
+            }
+        }
+    }
+
+    fun pruneUnusedLogoFiles(ctx: Context, templates: List<SavedTemplate>) {
+        runCatching {
+            val dir = File(ctx.applicationContext.filesDir, LOGO_DIR_NAME)
+            if (!dir.exists() || !dir.isDirectory) return
+            val referenced = templates
+                .flatMap { it.logoSlots }
+                .map { it.localFileName.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name !in referenced) {
+                    f.delete()
+                }
+            }
+        }
     }
 
     fun loadActiveTemplateId(ctx: Context): String? =
@@ -238,6 +349,8 @@ object TemplateMakerLocalStore {
         put("disabledFetchGroups", JSONArray().apply { t.disabledFetchGroups.forEach { put(it) } })
         put("fetchedFieldOverrides", JSONObject().apply { t.fetchedFieldOverrides.forEach { (k, v) -> put(k, v) } })
         put("detectedSamples", JSONObject().apply { t.detectedSamples.forEach { (k, v) -> put(k, v) } })
+        put("useCustomLogoSlots", t.useCustomLogoSlots)
+        put("logoSlots", encodeLogoSlots(t.logoSlots))
     }
 
     fun templateFromJson(o: JSONObject): SavedTemplate {
@@ -466,8 +579,62 @@ object TemplateMakerLocalStore {
             selectedSurveyChildId = o.optString("selectedSurveyChildId"),
             disabledFetchGroups = disabledGroups,
             fetchedFieldOverrides = fieldOverrides,
-            detectedSamples = detectedSamples
+            detectedSamples = detectedSamples,
+            useCustomLogoSlots = o.optBoolean("useCustomLogoSlots", false),
+            logoSlots = decodeLogoSlots(o.optJSONArray("logoSlots"))
         )
+    }
+
+    private fun encodeLogoSlots(slots: List<TemplateLogoSlot>) = JSONArray().apply {
+        slots.take(6).forEach { s ->
+            put(JSONObject().apply {
+                put("id", s.id)
+                put("enabled", s.enabled)
+                put("source", s.source.name)
+                put("position", s.position.name)
+                put("widthPt", s.safeWidthPt.toDouble())
+                put("heightPt", s.safeHeightPt.toDouble())
+                put("lockAspect", s.lockAspect)
+                put("verticalAlign", s.verticalAlign.name)
+                put("offsetXPt", s.offsetXPt.toDouble())
+                put("offsetYPt", s.offsetYPt.toDouble())
+                put("freeXFrac", s.freeXFrac.toDouble())
+                put("freeYFrac", s.freeYFrac.toDouble())
+                put("localFileName", s.localFileName)
+                put("detectedLabel", s.detectedLabel)
+            })
+        }
+    }
+
+    private fun decodeLogoSlots(arr: JSONArray?): List<TemplateLogoSlot> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length().coerceAtMost(6)) {
+                val so = arr.optJSONObject(i) ?: continue
+                val id = so.optString("id").trim().ifBlank { "lg_${i + 1}" }
+                val rawFile = so.optString("localFileName").trim()
+                val safeFile = if (SAFE_LOGO_FILE_RE.matches(rawFile) && !rawFile.contains("..")) rawFile else ""
+                add(
+                    TemplateLogoSlot(
+                        id = id,
+                        enabled = so.optBoolean("enabled", true),
+                        source = TemplateLogoSource.fromName(so.optString("source")),
+                        position = TemplateLogoPosition.fromNameOrNull(so.optString("position"))
+                            ?: TemplateLogoPosition.TOP_LEFT,
+                        widthPt = so.optDouble("widthPt", 48.0).toFloat().coerceIn(18f, 220f),
+                        heightPt = so.optDouble("heightPt", 48.0).toFloat().coerceIn(18f, 160f),
+                        lockAspect = so.optBoolean("lockAspect", true),
+                        verticalAlign = TemplateLogoVAlign.fromName(so.optString("verticalAlign")),
+                        offsetXPt = so.optDouble("offsetXPt", 0.0).toFloat().coerceIn(-120f, 140f),
+                        offsetYPt = so.optDouble("offsetYPt", 0.0).toFloat().coerceIn(-80f, 40f),
+                        freeXFrac = so.optDouble("freeXFrac", 0.08).toFloat().coerceIn(0f, 0.96f),
+                        freeYFrac = so.optDouble("freeYFrac", 0.06).toFloat().coerceIn(0f, 0.96f),
+                        localFileName = safeFile,
+                        detectedLabel = so.optString("detectedLabel").trim().take(60)
+                    )
+                )
+            }
+        }
     }
 
     private fun encodeHeaderLines(lines: List<TemplateHeaderLine>) = JSONArray().apply {

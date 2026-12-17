@@ -901,13 +901,19 @@ object TemplateMakerPlanner {
             return b.spaceBeforePt.coerceIn(0f, 48f) + estLines * lh + b.spaceAfterPt.coerceIn(0f, 48f)
         }
 
+        val activeLogos = template.resolvedLogoSlots().filter { it.hasRenderableSource }
         val headerLinesH = if (template.showHeader) {
             headerLines.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6f, 34f) * it.lineHeightMult.coerceIn(1.0f, 2.2f) + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
         } else 0f
-        val logoH = if (template.showHeader && (template.showLeftLogo || template.showRightLogo)) {
-            template.safeLogoSizePt + 4f
+        val topCenterLogoH = if (template.showHeader) {
+            activeLogos.filter { it.position == TemplateLogoPosition.TOP_CENTER }
+                .maxOfOrNull { it.safeHeightPt + it.offsetYPt.coerceAtLeast(0f) + 6f } ?: 0f
         } else 0f
-        val headerBandH = max(headerLinesH, logoH)
+        val sideLogoH = if (template.showHeader) {
+            activeLogos.filter { it.position == TemplateLogoPosition.TOP_LEFT || it.position == TemplateLogoPosition.TOP_RIGHT }
+                .maxOfOrNull { it.safeHeightPt + 4f } ?: 0f
+        } else 0f
+        val headerBandH = topCenterLogoH + max(headerLinesH, sideLogoH)
         val dividerH = if (template.showHeader) template.safePadDividerGapBelowPt + (if (template.showPadDivider) 5f else 0f) else 0f
         val titleH = titleLines.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6f, 34f) * it.lineHeightMult.coerceIn(1.0f, 2.2f) + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
         val metaH = metaRows.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6.5f, 18f) * 1.48f + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
@@ -922,7 +928,12 @@ object TemplateMakerPlanner {
         val sigH = if (template.showSignatures && signatureSlots.isNotEmpty()) {
             template.safeSignatureTopGapPt + (if (hasSigImg) 26f else 8f) + maxSigFont * 1.7f + maxSubLines * (maxSigFont * 1.25f)
         } else 0f
-        val tailH = closingH + sigH
+        val bottomLogoH = activeLogos.filter {
+            it.position == TemplateLogoPosition.BOTTOM_LEFT ||
+                it.position == TemplateLogoPosition.BOTTOM_CENTER ||
+                it.position == TemplateLogoPosition.BOTTOM_RIGHT
+        }.maxOfOrNull { it.safeHeightPt + 8f } ?: 0f
+        val tailH = closingH + max(sigH, bottomLogoH)
 
         if (!template.showTable) {
             return listOf(TemplatePageSlice(0, 1, 0, 0, includeHeader = true, includeTotals = false, includeClosingAndSignatures = true))

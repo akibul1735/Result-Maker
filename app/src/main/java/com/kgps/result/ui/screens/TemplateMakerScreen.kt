@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -120,6 +121,8 @@ import com.kgps.result.Student
 import com.kgps.result.TemplateDocumentSpec
 import com.kgps.result.TemplateFetchGroup
 import com.kgps.result.TemplateFieldCatalog
+import com.kgps.result.TemplateLogoSlot
+import com.kgps.result.TemplateLogoSource
 import com.kgps.result.TemplateMakerDataBindings
 import com.kgps.result.TemplateMakerLocalStore
 import com.kgps.result.TemplateMakerPdfGen
@@ -155,6 +158,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class TemplateMakerPanelTab(
     val labelBn: String,
@@ -190,7 +194,6 @@ fun TemplateMakerScreen(
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val defaultBnFont = settings.pdfFont.ifBlank { "noto_serif" }
     val defaultEnFont = settings.pdfEnglishFont.ifBlank { "times_new_roman" }
@@ -205,10 +208,23 @@ fun TemplateMakerScreen(
         templates.firstOrNull { it.id == activeTemplateId } ?: templates.first()
     }
 
+    val scope = rememberCoroutineScope()
     fun updateActiveTemplate(next: SavedTemplate) {
+        val prevFiles = templates.firstOrNull { it.id == next.id }?.logoSlots
+            ?.mapNotNull { it.localFileName.takeIf { f -> f.isNotBlank() } }
+            ?.toSet()
+            .orEmpty()
         val updated = TemplateMakerLocalStore.upsertTemplate(ctx, next, templates)
         templates = updated
         activeTemplateId = next.id
+        if (prevFiles.isNotEmpty()) {
+            val nextFiles = next.logoSlots.mapNotNull { it.localFileName.takeIf { f -> f.isNotBlank() } }.toSet()
+            if ((prevFiles - nextFiles).isNotEmpty()) {
+                scope.launch(Dispatchers.IO) {
+                    TemplateMakerLocalStore.pruneUnusedLogoFiles(ctx, updated)
+                }
+            }
+        }
     }
 
     val directAiRepository = remember(ctx) { DirectGeminiAiRepository(ctx.applicationContext) }
@@ -239,6 +255,9 @@ fun TemplateMakerScreen(
     var showSurveyPicker by remember { mutableStateOf(false) }
     var dataRefreshVersion by remember { mutableIntStateOf(0) }
     var focusScanRequest by remember { mutableIntStateOf(0) }
+    var focusLogosRequest by remember { mutableIntStateOf(0) }
+    var pendingLogoTemplateId by rememberSaveable { mutableStateOf("") }
+    var pendingLogoSlotId by rememberSaveable { mutableStateOf("") }
 
     var panelExpanded by rememberSaveable { mutableStateOf(false) }
     var activeTab by rememberSaveable { mutableStateOf(TemplateMakerPanelTab.TEMPLATES) }
@@ -322,6 +341,68 @@ fun TemplateMakerScreen(
     val filePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) analyzeUri(uri) }
+
+    val logoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val targetTemplateId = pendingLogoTemplateId
+        val targetSlotId = pendingLogoSlotId.ifBlank { null }
+        pendingLogoTemplateId = ""
+        pendingLogoSlotId = ""
+        if (uri == null || targetTemplateId.isBlank()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                TemplateMakerLocalStore.saveLogoFromUri(ctx, uri)
+            }
+            if (saved == null) {
+                onShowMessage("ছবিটি নেওয়া যায়নি। অন্য একটি পরিষ্কার ছবি দিন।")
+                return@launch
+            }
+            val current = templates.firstOrNull { it.id == targetTemplateId } ?: activeTemplate
+            val existingSlots = current.resolvedLogoSlots()
+            val (nextSlots, attachedPos) = if (targetSlotId != null && existingSlots.any { it.id == targetSlotId }) {
+                val mapped = existingSlots.map { slot ->
+                    if (slot.id != targetSlotId) slot else slot.copy(
+                        enabled = true,
+                        source = TemplateLogoSource.ATTACHED_IMAGE,
+                        localFileName = saved.fileName
+                    )
+                }
+                val pos = existingSlots.first { it.id == targetSlotId }.position
+                mapped to pos
+            } else {
+                val pos = nextAvailableLogoPosition(existingSlots)
+                val aspect = if (saved.heightPx > 0) saved.widthPx.toFloat() / saved.heightPx.toFloat() else 1f
+                val baseH = if (aspect > 1.8f) 38f else 50f
+                val initW = (baseH * aspect).roundToInt().toFloat().coerceIn(22f, 140f)
+                val initH = (initW / aspect.coerceAtLeast(0.25f)).roundToInt().toFloat().coerceIn(22f, 96f)
+                val added = TemplateLogoSlot(
+                    id = "lg_${UUID.randomUUID().toString().take(6)}",
+                    enabled = true,
+                    source = TemplateLogoSource.ATTACHED_IMAGE,
+                    position = pos,
+                    widthPt = initW,
+                    heightPt = initH,
+                    lockAspect = true,
+                    localFileName = saved.fileName
+                )
+                (existingSlots + added) to pos
+            }
+            val updatedTpl = current.withLogoSlots(nextSlots).let { tpl ->
+                if (attachedPos.isHeaderPosition && !tpl.showHeader) tpl.copy(showHeader = true) else tpl
+            }
+            updateActiveTemplate(updatedTpl)
+            onShowMessage("লোগো সংযুক্ত হয়েছে")
+        }
+    }
+
+    fun launchLogoPicker(slotId: String?) {
+        pendingLogoTemplateId = activeTemplate.id
+        pendingLogoSlotId = slotId.orEmpty()
+        logoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
 
     val liveYearKey = remember(selectedAcademicYear, settings.year) {
         AcademicYearEngine.canonicalYearKey(selectedAcademicYear.ifBlank { settings.year })
@@ -645,20 +726,58 @@ fun TemplateMakerScreen(
                         }
                     }
                 }
-            } else if (activeTemplate.aiSummaryNote.isNotBlank() && dismissedAiBannerForId != activeTemplate.id) {
-                Surface(
-                    color = IndigoSoft,
-                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            } else {
+                val pendingNewLogos = activeTemplate.pendingNewLogos()
+                val showBanner = (activeTemplate.aiSummaryNote.isNotBlank() || pendingNewLogos.isNotEmpty()) &&
+                    dismissedAiBannerForId != activeTemplate.id
+                if (showBanner) {
+                    val bannerText = when {
+                        activeTemplate.aiSummaryNote.isNotBlank() -> activeTemplate.aiSummaryNote
+                        pendingNewLogos.size == 1 -> {
+                            val lbl = pendingNewLogos.first().detectedLabel.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                            "ছবিতে একটি নতুন লোগো$lbl পাওয়া গেছে। না দিলে ফাঁকা থাকবে; চাইলে সংযুক্ত করতে পারবেন।"
+                        }
+                        else -> "ছবিতে ${bn(pendingNewLogos.size.toString())}টি নতুন লোগো পাওয়া গেছে। না দিলে ফাঁকা থাকবে; চাইলে সংযুক্ত করতে পারবেন।"
+                    }
+                    Surface(
+                        color = IndigoSoft,
+                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                     ) {
-                        Text(activeTemplate.aiSummaryNote, fontSize = 11.sp, color = IndigoOffice, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
-                        IconButton(onClick = { dismissedAiBannerForId = activeTemplate.id }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "সারাংশ বন্ধ করুন", tint = IndigoOffice, modifier = Modifier.size(18.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(bannerText, fontSize = 11.sp, color = IndigoOffice, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+                            if (pendingNewLogos.isNotEmpty()) {
+                                Surface(
+                                    onClick = {
+                                        activeTab = TemplateMakerPanelTab.HEADER
+                                        panelExpanded = true
+                                        focusLogosRequest++
+                                    },
+                                    color = TealPrimary,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .padding(vertical = 2.dp)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("template_maker_banner_attach_logo_btn")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                        Text("লোগো দিন", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { dismissedAiBannerForId = activeTemplate.id }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "সারাংশ বন্ধ করুন", tint = IndigoOffice, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -905,12 +1024,27 @@ fun TemplateMakerScreen(
                                         onRenameActive = { updateActiveTemplate(activeTemplate.copy(name = it)) },
                                         onSelectTemplate = ::selectTemplate,
                                         onDuplicateTemplate = { src ->
-                                            val copy = src.copy(
-                                                id = UUID.randomUUID().toString(),
-                                                name = "${src.name.take(45)} (কপি)"
-                                            )
-                                            updateActiveTemplate(copy)
-                                            onShowMessage("টেমপ্লেটের কপি তৈরি হয়েছে")
+                                            val hasAttached = src.logoSlots.any { it.localFileName.isNotBlank() }
+                                            if (hasAttached) {
+                                                scope.launch {
+                                                    val copiedSlots = withContext(Dispatchers.IO) {
+                                                        TemplateMakerLocalStore.duplicateTemplateLogos(ctx, src.resolvedLogoSlots())
+                                                    }
+                                                    val copy = src.copy(
+                                                        id = UUID.randomUUID().toString(),
+                                                        name = "${src.name.take(45)} (কপি)"
+                                                    ).withLogoSlots(copiedSlots)
+                                                    updateActiveTemplate(copy)
+                                                    onShowMessage("টেমপ্লেটের কপি তৈরি হয়েছে")
+                                                }
+                                            } else {
+                                                val copy = src.copy(
+                                                    id = UUID.randomUUID().toString(),
+                                                    name = "${src.name.take(45)} (কপি)"
+                                                )
+                                                updateActiveTemplate(copy)
+                                                onShowMessage("টেমপ্লেটের কপি তৈরি হয়েছে")
+                                            }
                                         },
                                         onRequestDeleteTemplate = { target ->
                                             pendingConfirm = TmConfirmAction(
@@ -1009,6 +1143,8 @@ fun TemplateMakerScreen(
                                         template = activeTemplate,
                                         settings = resolvedSession.settings,
                                         docSpec = docSpec,
+                                        focusLogosRequest = focusLogosRequest,
+                                        onPickLogoForSlot = ::launchLogoPicker,
                                         onUpdateTemplate = ::updateActiveTemplate,
                                         onRequestConfirm = { pendingConfirm = it }
                                     )
@@ -1102,7 +1238,17 @@ fun TemplateMakerScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(tab.icon, contentDescription = null, tint = if (selected) Color.White else TealDark, modifier = Modifier.size(17.dp))
+                                    Box {
+                                        Icon(tab.icon, contentDescription = null, tint = if (selected) Color.White else TealDark, modifier = Modifier.size(17.dp))
+                                        if (tab == TemplateMakerPanelTab.HEADER && activeTemplate.pendingNewLogos().isNotEmpty()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(6.dp)
+                                                    .background(AmberNotice, CircleShape)
+                                            )
+                                        }
+                                    }
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = tab.labelBn,

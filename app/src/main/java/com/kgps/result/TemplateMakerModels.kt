@@ -36,6 +36,96 @@ enum class TemplateAlign(val labelBn: String) {
     }
 }
 
+enum class TemplateLogoSource(val labelBn: String, val shortBn: String) {
+    GOVT_SEAL("সরকারি সিল (বাংলাদেশ সরকার)", "সরকারি সিল"),
+    DPE_LOGO("DPE লোগো (প্রাথমিক শিক্ষা)", "DPE লোগো"),
+    CUSTOM_SEAL("নিজস্ব বিদ্যালয় সিল (অফলাইন)", "বিদ্যালয় সিল"),
+    HUB_WATERMARK("স্বাক্ষর হাবের লোগো", "স্বাক্ষর হাবের লোগো"),
+    ATTACHED_IMAGE("গ্যালারি থেকে সংযুক্ত ছবি", "সংযুক্ত ছবি"),
+    UNATTACHED_NEW("নতুন লোগো (ছবি দেওয়া হয়নি)", "নতুন লোগো");
+
+    fun toHeaderAssetOrNull(): ResultSummaryHeaderAsset? = when (this) {
+        GOVT_SEAL -> ResultSummaryHeaderAsset.GOVT_SEAL
+        DPE_LOGO -> ResultSummaryHeaderAsset.DPE_LOGO
+        CUSTOM_SEAL -> ResultSummaryHeaderAsset.CUSTOM_SEAL
+        HUB_WATERMARK -> ResultSummaryHeaderAsset.HUB_WATERMARK
+        ATTACHED_IMAGE, UNATTACHED_NEW -> null
+    }
+
+    companion object {
+        val PICKABLE: List<TemplateLogoSource> = listOf(
+            GOVT_SEAL, DPE_LOGO, CUSTOM_SEAL, HUB_WATERMARK, ATTACHED_IMAGE
+        )
+
+        fun fromName(raw: String?): TemplateLogoSource =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: UNATTACHED_NEW
+    }
+}
+
+fun ResultSummaryHeaderAsset.toTemplateLogoSource(): TemplateLogoSource = when (this) {
+    ResultSummaryHeaderAsset.GOVT_SEAL -> TemplateLogoSource.GOVT_SEAL
+    ResultSummaryHeaderAsset.DPE_LOGO -> TemplateLogoSource.DPE_LOGO
+    ResultSummaryHeaderAsset.CUSTOM_SEAL -> TemplateLogoSource.CUSTOM_SEAL
+    ResultSummaryHeaderAsset.HUB_WATERMARK -> TemplateLogoSource.HUB_WATERMARK
+}
+
+enum class TemplateLogoPosition(val labelBn: String, val shortBn: String) {
+    TOP_LEFT("উপরে বামে (প্যাডের পাশে)", "উপরে বামে"),
+    TOP_CENTER("উপরে মাঝে (লেখার উপরে)", "উপরে মাঝে"),
+    TOP_RIGHT("উপরে ডানে (প্যাডের পাশে)", "উপরে ডানে"),
+    BOTTOM_LEFT("নিচে বামে", "নিচে বামে"),
+    BOTTOM_CENTER("নিচে মাঝে", "নিচে মাঝে"),
+    BOTTOM_RIGHT("নিচে ডানে", "নিচে ডানে"),
+    CUSTOM("পৃষ্ঠার যেকোনো জায়গায়", "নিজের জায়গায়");
+
+    val isHeaderPosition: Boolean
+        get() = this == TOP_LEFT || this == TOP_CENTER || this == TOP_RIGHT
+
+    companion object {
+        fun fromNameOrNull(raw: String?): TemplateLogoPosition? =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+enum class TemplateLogoVAlign(val labelBn: String) {
+    TOP("উপরে"),
+    CENTER("মাঝে"),
+    BOTTOM("নিচে");
+
+    companion object {
+        fun fromName(raw: String?): TemplateLogoVAlign =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: CENTER
+    }
+}
+
+data class TemplateLogoSlot(
+    val id: String = "lg_${UUID.randomUUID().toString().take(6)}",
+    val enabled: Boolean = true,
+    val source: TemplateLogoSource = TemplateLogoSource.GOVT_SEAL,
+    val position: TemplateLogoPosition = TemplateLogoPosition.TOP_LEFT,
+    val widthPt: Float = 48f,
+    val heightPt: Float = 48f,
+    val lockAspect: Boolean = true,
+    val verticalAlign: TemplateLogoVAlign = TemplateLogoVAlign.CENTER,
+    val offsetXPt: Float = 0f,
+    val offsetYPt: Float = 0f,
+    val freeXFrac: Float = 0.08f,
+    val freeYFrac: Float = 0.06f,
+    val localFileName: String = "",
+    val detectedLabel: String = ""
+) {
+    val safeWidthPt: Float get() = widthPt.coerceIn(18f, 220f)
+    val safeHeightPt: Float get() = heightPt.coerceIn(18f, 160f)
+    val isPendingNew: Boolean
+        get() = source == TemplateLogoSource.UNATTACHED_NEW && localFileName.isBlank()
+    val hasRenderableSource: Boolean
+        get() = enabled && when (source) {
+            TemplateLogoSource.UNATTACHED_NEW -> false
+            TemplateLogoSource.ATTACHED_IMAGE -> localFileName.isNotBlank()
+            else -> true
+        }
+}
+
 enum class TemplateDataSource(val labelBn: String, val shortBn: String) {
     STUDENTS("শিক্ষার্থী তালিকা (তথ্য ও ফলাফল)", "শিক্ষার্থী"),
     CLASS_SUMMARY("শ্রেণিভিত্তিক ফলাফল সারাংশ", "শ্রেণি সারাংশ"),
@@ -247,7 +337,9 @@ data class SavedTemplate(
     val selectedSurveyChildId: String = "",
     val disabledFetchGroups: Set<String> = emptySet(),
     val fetchedFieldOverrides: Map<String, String> = emptyMap(),
-    val detectedSamples: Map<String, String> = emptyMap()
+    val detectedSamples: Map<String, String> = emptyMap(),
+    val useCustomLogoSlots: Boolean = false,
+    val logoSlots: List<TemplateLogoSlot> = emptyList()
 ) {
     val pageWidthPt: Int
         get() = if (orientation == TemplateOrientation.PORTRAIT) pageSize.widthPt else pageSize.heightPt
@@ -276,6 +368,59 @@ data class SavedTemplate(
 
     fun enabledFetchGroups(): Set<TemplateFetchGroup> =
         TemplateFetchGroup.entries.filter { it.name !in disabledFetchGroups }.toSet()
+
+    fun resolvedLogoSlots(): List<TemplateLogoSlot> {
+        if (useCustomLogoSlots) return logoSlots
+        return buildList {
+            if (showLeftLogo) {
+                add(
+                    TemplateLogoSlot(
+                        id = "legacy_left",
+                        enabled = true,
+                        source = leftLogoAsset.toTemplateLogoSource(),
+                        position = TemplateLogoPosition.TOP_LEFT,
+                        widthPt = safeLogoSizePt,
+                        heightPt = safeLogoSizePt
+                    )
+                )
+            }
+            if (showRightLogo) {
+                add(
+                    TemplateLogoSlot(
+                        id = "legacy_right",
+                        enabled = true,
+                        source = rightLogoAsset.toTemplateLogoSource(),
+                        position = TemplateLogoPosition.TOP_RIGHT,
+                        widthPt = safeLogoSizePt,
+                        heightPt = safeLogoSizePt
+                    )
+                )
+            }
+        }
+    }
+
+    fun pendingNewLogos(): List<TemplateLogoSlot> =
+        resolvedLogoSlots().filter { it.isPendingNew }
+
+    fun withLogoSlots(nextSlots: List<TemplateLogoSlot>): SavedTemplate {
+        val clamped = nextSlots.take(6)
+        val firstLeft = clamped.firstOrNull { it.position == TemplateLogoPosition.TOP_LEFT && it.hasRenderableSource }
+        val firstRight = clamped.firstOrNull { it.position == TemplateLogoPosition.TOP_RIGHT && it.hasRenderableSource }
+        val avgSize = listOfNotNull(firstLeft, firstRight)
+            .map { maxOf(it.safeWidthPt, it.safeHeightPt) }
+            .takeIf { it.isNotEmpty() }
+            ?.average()
+            ?.toFloat()
+        return copy(
+            useCustomLogoSlots = true,
+            logoSlots = clamped,
+            showLeftLogo = firstLeft != null,
+            leftLogoAsset = firstLeft?.source?.toHeaderAssetOrNull() ?: leftLogoAsset,
+            showRightLogo = firstRight != null,
+            rightLogoAsset = firstRight?.source?.toHeaderAssetOrNull() ?: rightLogoAsset,
+            logoSizePt = avgSize?.coerceIn(28f, 88f) ?: logoSizePt
+        )
+    }
 }
 
 object TemplateFieldCatalog {

@@ -222,18 +222,34 @@ object TemplateMakerPdfGen {
         }.getOrNull()?.also { bundledAssetCache[path] = it }
     }
 
-    private fun loadHeaderAsset(ctx: Context?, asset: ResultSummaryHeaderAsset, isLogoBw: Boolean): LoadedAsset? {
-        if (ctx == null) return null
-        return when (asset) {
-            ResultSummaryHeaderAsset.GOVT_SEAL ->
+    private fun loadSlotAsset(ctx: Context?, slot: TemplateLogoSlot, isLogoBw: Boolean): LoadedAsset? {
+        if (ctx == null || !slot.hasRenderableSource) return null
+        return when (slot.source) {
+            TemplateLogoSource.GOVT_SEAL ->
                 loadBundledAsset(ctx, "testimonial/govt_seal.png")?.let { LoadedAsset(it, false, false) }
-            ResultSummaryHeaderAsset.DPE_LOGO ->
+            TemplateLogoSource.DPE_LOGO ->
                 PdfGen.resolveLogoBitmap(ctx, if (isLogoBw) "simple" else "color")?.let { LoadedAsset(it, false, isLogoBw) }
-            ResultSummaryHeaderAsset.CUSTOM_SEAL ->
+            TemplateLogoSource.CUSTOM_SEAL ->
                 ResultSummaryLocalStore.loadCustomSealBitmap(ctx)?.let { LoadedAsset(it, true, false) }
-            ResultSummaryHeaderAsset.HUB_WATERMARK ->
+            TemplateLogoSource.HUB_WATERMARK ->
                 SignatureHubStore.loadSingleTermWatermarkBitmap(ctx)?.let { LoadedAsset(it, true, false) }
+            TemplateLogoSource.ATTACHED_IMAGE ->
+                TemplateMakerLocalStore.loadLogoBitmap(ctx, slot.localFileName)?.let { LoadedAsset(it, true, false) }
+            TemplateLogoSource.UNATTACHED_NEW -> null
         }
+    }
+
+    /**
+     * Loads a safe thumbnail bitmap for Compose UI previews. Callers must NOT manually recycle
+     * the returned bitmap because bundled assets may be cached and Compose may still render a frame.
+     */
+    fun loadSlotThumbnailBitmap(ctx: Context, slot: TemplateLogoSlot): Bitmap? = when (slot.source) {
+        TemplateLogoSource.GOVT_SEAL -> loadBundledAsset(ctx, "testimonial/govt_seal.png")
+        TemplateLogoSource.DPE_LOGO -> PdfGen.resolveLogoBitmap(ctx, "color")
+        TemplateLogoSource.CUSTOM_SEAL -> ResultSummaryLocalStore.loadCustomSealBitmap(ctx)
+        TemplateLogoSource.HUB_WATERMARK -> SignatureHubStore.loadSingleTermWatermarkBitmap(ctx)
+        TemplateLogoSource.ATTACHED_IMAGE -> TemplateMakerLocalStore.loadLogoBitmap(ctx, slot.localFileName, maxSidePx = 128)
+        TemplateLogoSource.UNATTACHED_NEW -> null
     }
 
     private fun drawPage(
@@ -290,21 +306,96 @@ object TemplateMakerPdfGen {
             )
         }
 
-        val leftLogo = if (slice.includeHeader && t.showHeader && t.showLeftLogo) loadHeaderAsset(ctx, t.leftLogoAsset, isLogoBw) else null
-        val rightLogo = if (slice.includeHeader && t.showHeader && t.showRightLogo) loadHeaderAsset(ctx, t.rightLogoAsset, isLogoBw) else null
+        val loadedLogos = t.resolvedLogoSlots()
+            .filter { slot ->
+                if (!slot.hasRenderableSource) return@filter false
+                when (slot.position) {
+                    TemplateLogoPosition.TOP_LEFT,
+                    TemplateLogoPosition.TOP_CENTER,
+                    TemplateLogoPosition.TOP_RIGHT -> slice.includeHeader && t.showHeader
+                    TemplateLogoPosition.BOTTOM_LEFT,
+                    TemplateLogoPosition.BOTTOM_CENTER,
+                    TemplateLogoPosition.BOTTOM_RIGHT -> slice.includeClosingAndSignatures
+                    TemplateLogoPosition.CUSTOM -> slice.includeHeader
+                }
+            }
+            .mapNotNull { slot -> loadSlotAsset(ctx, slot, isLogoBw)?.let { slot to it } }
+
         val sigBmp = if (slice.includeClosingAndSignatures && t.showSignatures && doc.signatureSlots.any { it.useHeadSignatureImage } && ctx != null) {
             if (SignatureHubStore.hasHeadmasterSignature(ctx)) SignatureHubStore.loadHeadmasterSignatureBitmap(ctx) else null
         } else null
+
+        fun drawLoadedLogo(slot: TemplateLogoSlot, asset: LoadedAsset, x: Float, yPos: Float) {
+            val w = slot.safeWidthPt
+            val h = slot.safeHeightPt
+            val safeX = x.coerceIn(6f, (doc.pageWidthPt - w - 6f).coerceAtLeast(6f))
+            val safeY = yPos.coerceIn(6f, (doc.pageHeightPt - h - 6f).coerceAtLeast(6f))
+            val cf = if (asset.isLineArt) DocPreviewTheme.resolveLineArtFilter(darkPreview, isLogoBw)
+            else DocPreviewTheme.resolveColorAssetFilter(darkPreview, isLogoBw)
+            drawFittedBitmap(c, asset.bitmap, safeX, safeY, w, h, cf)
+        }
 
         try {
             var y = top
 
             // 1. Header Band + Logos + Pad Divider
             if (slice.includeHeader && t.showHeader) {
-                val logoSize = t.safeLogoSizePt
-                val sidePad = if (leftLogo != null || rightLogo != null) logoSize + 10f else 0f
-                val textLeft = left + sidePad
-                val textRight = right - sidePad
+                val topCenter = loadedLogos.filter { it.first.position == TemplateLogoPosition.TOP_CENTER }
+                val topLeft = loadedLogos.filter { it.first.position == TemplateLogoPosition.TOP_LEFT }
+                val topRight = loadedLogos.filter { it.first.position == TemplateLogoPosition.TOP_RIGHT }
+
+                if (topCenter.isNotEmpty()) {
+                    val gap = 10f
+                    val totalRowW = topCenter.sumOf { it.first.safeWidthPt.toDouble() }.toFloat() + gap * (topCenter.size - 1)
+                    val maxRowH = topCenter.maxOf { it.first.safeHeightPt + it.first.offsetYPt.coerceAtLeast(0f) }
+                    var cx = (left + right - totalRowW) / 2f
+                    topCenter.forEach { (slot, asset) ->
+                        drawLoadedLogo(slot, asset, cx + slot.offsetXPt, y + slot.offsetYPt)
+                        cx += slot.safeWidthPt + gap
+                    }
+                    y += maxRowH + 6f
+                }
+
+                // Compute horizontal coordinates and text reserves for TOP_LEFT & TOP_RIGHT
+                val sideGap = 6f
+                val leftPlacements = mutableListOf<Triple<TemplateLogoSlot, LoadedAsset, Float>>()
+                var leftCursor = left
+                var leftReserve = 0f
+                topLeft.forEach { (slot, asset) ->
+                    val drawX = (leftCursor + slot.offsetXPt.coerceAtLeast(0f))
+                        .coerceIn(left, (right - slot.safeWidthPt).coerceAtLeast(left))
+                    leftPlacements.add(Triple(slot, asset, drawX))
+                    leftCursor = drawX + slot.safeWidthPt + sideGap
+                    leftReserve = max(leftReserve, (drawX - left) + slot.safeWidthPt + 10f)
+                }
+
+                val rightPlacements = mutableListOf<Triple<TemplateLogoSlot, LoadedAsset, Float>>()
+                var rightCursor = right
+                var rightReserve = 0f
+                topRight.forEach { (slot, asset) ->
+                    val drawX = (rightCursor - slot.safeWidthPt - slot.offsetXPt.coerceAtLeast(0f))
+                        .coerceIn(left, (right - slot.safeWidthPt).coerceAtLeast(left))
+                    rightPlacements.add(Triple(slot, asset, drawX))
+                    rightCursor = drawX - sideGap
+                    rightReserve = max(rightReserve, (right - drawX) + 10f)
+                }
+
+                val allHeaderCentered = doc.headerLines.isEmpty() || doc.headerLines.all { it.align == TemplateAlign.CENTER }
+                val maxReserve = max(leftReserve, rightReserve)
+                val (textLeftPad, textRightPad) = if (allHeaderCentered && maxReserve > 0f && contentW - 2f * maxReserve >= 160f) {
+                    maxReserve to maxReserve
+                } else {
+                    val sumRes = leftReserve + rightReserve
+                    val maxAllowed = (contentW - 140f).coerceAtLeast(0f)
+                    if (sumRes > maxAllowed && sumRes > 0f) {
+                        val s = maxAllowed / sumRes
+                        (leftReserve * s) to (rightReserve * s)
+                    } else {
+                        leftReserve to rightReserve
+                    }
+                }
+                val textLeft = left + textLeftPad
+                val textRight = right - textRightPad
                 val textW = (textRight - textLeft).coerceAtLeast(80f)
 
                 val measuredLines = doc.headerLines.mapIndexed { idx, line ->
@@ -330,17 +421,19 @@ object TemplateMakerPdfGen {
                     val lh = lineHeightFor(dp, line.lineHeightMult.coerceIn(1.0f, 2.2f))
                     (line.spaceBeforePt.coerceIn(0f, 48f) + wrapped.size * lh + line.spaceAfterPt.coerceIn(0f, 48f)).toDouble()
                 }.toFloat()
-                val bandH = max(textBlockH, if (leftLogo != null || rightLogo != null) logoSize else 0f)
+                val maxSideLogoH = max(
+                    topLeft.maxOfOrNull { it.first.safeHeightPt } ?: 0f,
+                    topRight.maxOfOrNull { it.first.safeHeightPt } ?: 0f
+                )
+                val bandH = max(textBlockH, maxSideLogoH)
 
-                if (leftLogo != null) {
-                    val cf = if (leftLogo.isLineArt) DocPreviewTheme.resolveLineArtFilter(darkPreview, isLogoBw)
-                    else DocPreviewTheme.resolveColorAssetFilter(darkPreview, isLogoBw)
-                    drawFittedBitmap(c, leftLogo.bitmap, left, y + (bandH - logoSize) / 2f, logoSize, logoSize, cf)
-                }
-                if (rightLogo != null) {
-                    val cf = if (rightLogo.isLineArt) DocPreviewTheme.resolveLineArtFilter(darkPreview, isLogoBw)
-                    else DocPreviewTheme.resolveColorAssetFilter(darkPreview, isLogoBw)
-                    drawFittedBitmap(c, rightLogo.bitmap, right - logoSize, y + (bandH - logoSize) / 2f, logoSize, logoSize, cf)
+                (leftPlacements + rightPlacements).forEach { (slot, asset, drawX) ->
+                    val baseY = when (slot.verticalAlign) {
+                        TemplateLogoVAlign.TOP -> y
+                        TemplateLogoVAlign.CENTER -> y + (bandH - slot.safeHeightPt) / 2f
+                        TemplateLogoVAlign.BOTTOM -> y + (bandH - slot.safeHeightPt)
+                    } + slot.offsetYPt
+                    drawLoadedLogo(slot, asset, drawX, baseY)
                 }
 
                 var ly = y + (bandH - textBlockH) / 2f
@@ -617,6 +710,41 @@ object TemplateMakerPdfGen {
                 }
             }
 
+            // 6b. Bottom & Custom-positioned Logos
+            val bottomAnchorY = bottomLimit - 6f
+            var bLeftCursor = left
+            var bRightCursor = right
+            val bCenter = loadedLogos.filter { it.first.position == TemplateLogoPosition.BOTTOM_CENTER }
+            if (bCenter.isNotEmpty()) {
+                val gap = 10f
+                val totalW = bCenter.sumOf { it.first.safeWidthPt.toDouble() }.toFloat() + gap * (bCenter.size - 1)
+                var cx = (left + right - totalW) / 2f
+                bCenter.forEach { (slot, asset) ->
+                    drawLoadedLogo(slot, asset, cx + slot.offsetXPt, bottomAnchorY - slot.safeHeightPt + slot.offsetYPt)
+                    cx += slot.safeWidthPt + gap
+                }
+            }
+            loadedLogos.forEach { (slot, asset) ->
+                when (slot.position) {
+                    TemplateLogoPosition.BOTTOM_LEFT -> {
+                        val drawX = bLeftCursor + slot.offsetXPt.coerceAtLeast(0f)
+                        drawLoadedLogo(slot, asset, drawX, bottomAnchorY - slot.safeHeightPt + slot.offsetYPt)
+                        bLeftCursor = drawX + slot.safeWidthPt + 6f
+                    }
+                    TemplateLogoPosition.BOTTOM_RIGHT -> {
+                        val drawX = bRightCursor - slot.safeWidthPt - slot.offsetXPt.coerceAtLeast(0f)
+                        drawLoadedLogo(slot, asset, drawX, bottomAnchorY - slot.safeHeightPt + slot.offsetYPt)
+                        bRightCursor = drawX - 6f
+                    }
+                    TemplateLogoPosition.CUSTOM -> {
+                        val drawX = slot.freeXFrac.coerceIn(0f, 1f) * doc.pageWidthPt
+                        val drawY = slot.freeYFrac.coerceIn(0f, 1f) * doc.pageHeightPt
+                        drawLoadedLogo(slot, asset, drawX, drawY)
+                    }
+                    else -> Unit
+                }
+            }
+
             // 7. Footer
             if (t.showFooter || t.showPageNumbers) {
                 val fy = doc.pageHeightPt - t.safeMarginBottomPt - 4f
@@ -641,8 +769,9 @@ object TemplateMakerPdfGen {
                 }
             }
         } finally {
-            if (leftLogo != null && leftLogo.shouldRecycle && !leftLogo.bitmap.isRecycled) leftLogo.bitmap.recycle()
-            if (rightLogo != null && rightLogo.shouldRecycle && !rightLogo.bitmap.isRecycled) rightLogo.bitmap.recycle()
+            loadedLogos.forEach { (_, asset) ->
+                if (asset.shouldRecycle && !asset.bitmap.isRecycled) asset.bitmap.recycle()
+            }
             if (sigBmp != null && !sigBmp.isRecycled) sigBmp.recycle()
         }
     }
