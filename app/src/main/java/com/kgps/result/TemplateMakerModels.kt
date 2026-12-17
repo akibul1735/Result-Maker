@@ -25,9 +25,12 @@ enum class TemplateOrientation(val labelBn: String, val shortBn: String) {
 enum class TemplateAlign(val labelBn: String) {
     LEFT("বামে"),
     CENTER("মাঝখানে"),
-    RIGHT("ডানে");
+    RIGHT("ডানে"),
+    JUSTIFY("দুই পাশে");
 
     companion object {
+        val BASIC_3: List<TemplateAlign> = listOf(LEFT, CENTER, RIGHT)
+
         fun fromName(raw: String?): TemplateAlign =
             entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: CENTER
     }
@@ -45,6 +48,27 @@ enum class TemplateDataSource(val labelBn: String, val shortBn: String) {
             entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: STUDENTS
     }
 }
+
+enum class TemplateFetchGroup(val labelBn: String, val descBn: String) {
+    SCHOOL("বিদ্যালয়ের তথ্য", "বিদ্যালয়ের নাম ও ঠিকানা"),
+    HEAD("প্রধান শিক্ষক", "নাম ও পদবি"),
+    STUDENT("নির্বাচিত শিক্ষার্থী", "প্রত্যয়ন পত্র বা একক শিক্ষার্থীর সব তথ্য"),
+    CLASS_RESULT("শ্রেণি ও ফলাফল", "শ্রেণি, শ্রেণি শিক্ষক, শিক্ষাবর্ষ, পরীক্ষা ও সারাংশ"),
+    ATTENDANCE("মাসিক হাজিরা", "মাস ও মোট কার্যদিবস"),
+    SURVEY("শিশু জরিপ", "নির্বাচিত শিশু ও খানার তথ্য"),
+    DATE("তারিখ", "আজকের তারিখ");
+
+    companion object {
+        fun fromName(raw: String?): TemplateFetchGroup? =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+data class TemplateTokenInfo(
+    val key: String,
+    val labelBn: String,
+    val group: TemplateFetchGroup?
+)
 
 enum class TemplateTotalMode(val labelBn: String) {
     NONE("নেই (ফাঁকা)"),
@@ -72,19 +96,29 @@ data class TemplateHeaderLine(
     val bold: Boolean = false,
     val align: TemplateAlign = TemplateAlign.CENTER,
     val underline: Boolean = false,
-    val spaceAfterPt: Float = 2f
+    val spaceAfterPt: Float = 2f,
+    val italic: Boolean = false,
+    val lineHeightMult: Float = 1.20f,
+    val spaceBeforePt: Float = 0f,
+    val colorHex: String = ""
 )
 
 data class TemplateMetaItem(
     val label: String,
     val valueTemplate: String,
     val align: TemplateAlign = TemplateAlign.LEFT,
-    val weight: Float = 1f
+    val weight: Float = 1f,
+    val boldLabel: Boolean = true,
+    val boldValue: Boolean = false,
+    val underlineValue: Boolean = false,
+    val fontPt: Float = 0f
 )
 
 data class TemplateMetaRow(
     val items: List<TemplateMetaItem>,
-    val spaceAfterPt: Float = 4f
+    val spaceAfterPt: Float = 4f,
+    val spaceBeforePt: Float = 0f,
+    val fontPt: Float = 9.5f
 )
 
 data class TemplateTextBlock(
@@ -92,7 +126,15 @@ data class TemplateTextBlock(
     val fontPt: Float = 9.5f,
     val bold: Boolean = false,
     val align: TemplateAlign = TemplateAlign.LEFT,
-    val spaceAfterPt: Float = 5f
+    val spaceAfterPt: Float = 5f,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    val lineHeightMult: Float = 1.38f,
+    val spaceBeforePt: Float = 0f,
+    val firstLineIndentPt: Float = 0f,
+    val leftIndentPt: Float = 0f,
+    val rightIndentPt: Float = 0f,
+    val colorHex: String = ""
 )
 
 data class TemplateColumnGroup(
@@ -127,7 +169,10 @@ data class TemplateSignatureSlot(
     val useHeadSignatureImage: Boolean = false,
     val showDate: Boolean = false,
     val dateText: String = "",
-    val align: TemplateAlign = TemplateAlign.CENTER
+    val align: TemplateAlign = TemplateAlign.CENTER,
+    val fontPt: Float = 9.6f,
+    val boldTitle: Boolean = true,
+    val italicSubtitle: Boolean = false
 )
 
 data class SavedTemplate(
@@ -195,7 +240,14 @@ data class SavedTemplate(
     val attendanceMonth: Int = 0,
     val cellOverrides: Map<String, String> = emptyMap(),
     val excludedRowKeys: Set<String> = emptySet(),
-    val customRows: List<TemplateCustomRow> = emptyList()
+    val customRows: List<TemplateCustomRow> = emptyList(),
+    val footerFontPt: Float = 8.2f,
+    val footerBold: Boolean = false,
+    val selectedStudentId: String = "",
+    val selectedSurveyChildId: String = "",
+    val disabledFetchGroups: Set<String> = emptySet(),
+    val fetchedFieldOverrides: Map<String, String> = emptyMap(),
+    val detectedSamples: Map<String, String> = emptyMap()
 ) {
     val pageWidthPt: Int
         get() = if (orientation == TemplateOrientation.PORTRAIT) pageSize.widthPt else pageSize.heightPt
@@ -217,33 +269,120 @@ data class SavedTemplate(
     val safeTableTopGapPt: Float get() = tableTopGapPt.coerceIn(2f, 48f)
     val safeSignatureTopGapPt: Float get() = signatureTopGapPt.coerceIn(18f, 160f)
     val safeMinBlankRows: Int get() = minBlankRows.coerceIn(1, 60)
+    val safeFooterFontPt: Float get() = footerFontPt.coerceIn(6.5f, 13f)
+
+    fun isFetchGroupEnabled(group: TemplateFetchGroup): Boolean =
+        group.name !in disabledFetchGroups
+
+    fun enabledFetchGroups(): Set<TemplateFetchGroup> =
+        TemplateFetchGroup.entries.filter { it.name !in disabledFetchGroups }.toSet()
 }
 
 object TemplateFieldCatalog {
 
-    val PLACEHOLDER_CHIPS: List<Pair<String, String>> = listOf(
-        "বিদ্যালয়" to "{{school_name}}",
-        "ঠিকানা" to "{{school_address}}",
-        "শিক্ষাবর্ষ" to "{{year}}",
-        "শ্রেণি" to "{{class_name}}",
-        "শ্রেণি (সংক্ষিপ্ত)" to "{{class_short}}",
-        "পরীক্ষা" to "{{exam_name}}",
-        "তারিখ" to "{{today}}",
-        "মাস" to "{{month_name}}",
-        "কার্যদিবস" to "{{working_days}}",
-        "শ্রেণি শিক্ষক" to "{{class_teacher}}",
-        "শিক্ষক মোবাইল" to "{{class_teacher_mobile}}",
-        "প্রধান শিক্ষক" to "{{head_name}}",
-        "প্রধান শিক্ষক পদবি" to "{{head_title}}",
-        "মোট শিক্ষার্থী" to "{{total_students}}",
-        "মোট ছাত্র" to "{{total_boys}}",
-        "মোট ছাত্রী" to "{{total_girls}}",
-        "অংশগ্রহণকারী" to "{{total_appeared}}",
-        "কৃতকার্য" to "{{total_passed}}",
-        "অকৃতকার্য" to "{{total_failed}}",
-        "পাশের হার" to "{{overall_pass_rate}}",
-        "পৃষ্ঠা নং" to "{{page_num}}/{{page_count}}"
+    val ALL_TOKENS: List<TemplateTokenInfo> = listOf(
+        // School
+        TemplateTokenInfo("school_name", "বিদ্যালয়ের নাম", TemplateFetchGroup.SCHOOL),
+        TemplateTokenInfo("school_address", "বিদ্যালয়ের ঠিকানা", TemplateFetchGroup.SCHOOL),
+        // Head teacher
+        TemplateTokenInfo("head_name", "প্রধান শিক্ষকের নাম", TemplateFetchGroup.HEAD),
+        TemplateTokenInfo("head_title", "প্রধান শিক্ষকের পদবি", TemplateFetchGroup.HEAD),
+        // Date
+        TemplateTokenInfo("today", "আজকের তারিখ", TemplateFetchGroup.DATE),
+        // Class & Result
+        TemplateTokenInfo("year", "শিক্ষাবর্ষ", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("class_name", "শ্রেণি (পূর্ণ নাম)", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("class_short", "শ্রেণি (সংক্ষিপ্ত)", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("exam_name", "পরীক্ষার নাম", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("class_teacher", "শ্রেণি শিক্ষক", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("class_teacher_mobile", "শিক্ষক মোবাইল", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("total_students", "মোট শিক্ষার্থী", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("total_boys", "মোট ছাত্র", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("total_girls", "মোট ছাত্রী", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("total_appeared", "অংশগ্রহণকারী", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("total_passed", "কৃতকার্য", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("total_failed", "অকৃতকার্য", TemplateFetchGroup.CLASS_RESULT),
+        TemplateTokenInfo("overall_pass_rate", "পাশের হার", TemplateFetchGroup.CLASS_RESULT),
+        // Attendance
+        TemplateTokenInfo("month_name", "মাসের নাম", TemplateFetchGroup.ATTENDANCE),
+        TemplateTokenInfo("working_days", "মোট কার্যদিবস", TemplateFetchGroup.ATTENDANCE),
+        // Selected Student (Certificate / Single-record)
+        TemplateTokenInfo("student_name", "শিক্ষার্থীর নাম", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_father", "পিতার নাম", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_mother", "মাতার নাম", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_guardian", "অভিভাবকের নাম", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_roll", "রোল নং", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_class", "শিক্ষার্থীর শ্রেণি", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_class_short", "শ্রেণি (সংক্ষিপ্ত)", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_dob", "জন্মতারিখ", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_gender", "ছাত্র / ছাত্রী", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_religion", "ধর্ম", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_mobile", "মোবাইল নং", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_village", "গ্রাম", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_post", "ডাকঘর", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_union", "ইউনিয়ন", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_upazila", "উপজেলা", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_district", "জেলা", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_address", "পূর্ণ ঠিকানা", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_email", "ইমেইল", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_admission_date", "ভর্তির তারিখ", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_result", "ফলাফল", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_grade", "গ্রেড", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_total_marks", "মোট প্রাপ্ত নম্বর", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_max_marks", "পূর্ণমান", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_pct", "শতকরা নম্বর (%)", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_merit_rank", "মেধাক্রম", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_attendance_pct", "উপস্থিতির হার (%)", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_present_days", "উপস্থিত দিন", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_working_days", "কার্যদিবস", TemplateFetchGroup.STUDENT),
+        TemplateTokenInfo("student_remark", "মন্তব্য", TemplateFetchGroup.STUDENT),
+        // Selected Survey Child
+        TemplateTokenInfo("survey_name", "শিশুর নাম (জরিপ)", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_father", "শিশুর পিতার নাম", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_mother", "শিশুর মাতার নাম", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_dob", "শিশুর জন্মতারিখ", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_birth_reg", "জন্ম নিবন্ধন নং", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_house_no", "খানা নং", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_gender", "বালক / বালিকা", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_religion", "শিশুর ধর্ম", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_village", "শিশুর গ্রাম", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_mobile", "অভিভাবকের মোবাইল", TemplateFetchGroup.SURVEY),
+        TemplateTokenInfo("survey_address", "শিশুর ঠিকানা", TemplateFetchGroup.SURVEY),
+        // Page tokens
+        TemplateTokenInfo("page_num", "পৃষ্ঠা নং", null),
+        TemplateTokenInfo("page_count", "মোট পৃষ্ঠা", null)
     )
+
+    val TOKEN_BY_KEY: Map<String, TemplateTokenInfo> = ALL_TOKENS.associateBy { it.key }
+
+    val PLACEHOLDER_CHIPS: List<Pair<String, String>> = ALL_TOKENS.map { it.labelBn to "{{${it.key}}}" }
+
+    fun tokenLabel(key: String, settings: Settings? = null): String {
+        TOKEN_BY_KEY[key]?.let { return it.labelBn }
+        if (key.startsWith("custom:") && settings != null) {
+            val ck = key.removePrefix("custom:")
+            settings.customFields.firstOrNull { it.key.equals(ck, ignoreCase = true) }?.let { return "কাস্টম: ${it.label}" }
+        }
+        return key.replace('_', ' ')
+    }
+
+    fun tokenGroup(key: String): TemplateFetchGroup? {
+        TOKEN_BY_KEY[key]?.let { return it.group }
+        return when {
+            key.startsWith("student_") || key.startsWith("custom:") || key.startsWith("sub:") -> TemplateFetchGroup.STUDENT
+            key.startsWith("survey_") -> TemplateFetchGroup.SURVEY
+            key.startsWith("school_") -> TemplateFetchGroup.SCHOOL
+            key.startsWith("head_") -> TemplateFetchGroup.HEAD
+            else -> null
+        }
+    }
+
+    fun tokensForPicker(settings: Settings): List<TemplateTokenInfo> {
+        val custom = settings.customFields
+            .filter { it.key.isNotBlank() && it.label.isNotBlank() }
+            .map { TemplateTokenInfo("custom:${it.key}", "কাস্টম: ${it.label}", TemplateFetchGroup.STUDENT) }
+        return ALL_TOKENS + custom
+    }
 
     private val COMMON_OPTIONS = listOf(
         TemplateFieldOption("", "ফাঁকা (হাতে পূরণ)"),
@@ -467,10 +606,77 @@ object TemplateStarterCatalog {
                 title = "প্রধান শিক্ষকের স্বাক্ষর",
                 subtitleLines = listOf("{{head_name}}", "{{head_title}}", "{{school_name}}"),
                 useHeadSignatureImage = true,
-                align = TemplateAlign.CENTER
+                align = TemplateAlign.RIGHT
             )
         ),
         signatureTopGapPt = 64f,
+        bnFontId = bnFontId,
+        enFontId = enFontId
+    )
+
+    fun certificateStarter(bnFontId: String = "", enFontId: String = ""): SavedTemplate = SavedTemplate(
+        id = UUID.randomUUID().toString(),
+        name = "প্রত্যয়ন পত্র (শিক্ষার্থী)",
+        orientation = TemplateOrientation.PORTRAIT,
+        marginTopIn = 0.65f,
+        marginBottomIn = 0.65f,
+        marginLeftIn = 0.75f,
+        marginRightIn = 0.75f,
+        linkMargins = false,
+        showPageBorder = true,
+        logoSizePt = 52f,
+        headerLines = listOf(
+            TemplateHeaderLine("গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", fontPt = 10.5f, bold = false, spaceAfterPt = 1f),
+            TemplateHeaderLine("{{school_name}}", fontPt = 15.5f, bold = true, spaceAfterPt = 2f),
+            TemplateHeaderLine("{{school_address}}", fontPt = 10.5f, bold = false, spaceAfterPt = 1f)
+        ),
+        showPadDivider = true,
+        padDividerStyle = ResultSummaryPadLineStyle.DOUBLE,
+        padDividerGapBelowPt = 16f,
+        titleLines = listOf(
+            TemplateHeaderLine("প্রত্যয়ন পত্র", fontPt = 16f, bold = true, underline = true, spaceBeforePt = 6f, spaceAfterPt = 12f)
+        ),
+        metaRows = listOf(
+            TemplateMetaRow(
+                items = listOf(
+                    TemplateMetaItem("স্মারক নং:", "", TemplateAlign.LEFT, 1f),
+                    TemplateMetaItem("তারিখ:", "{{today}}", TemplateAlign.RIGHT, 1f)
+                ),
+                spaceAfterPt = 14f,
+                fontPt = 10.5f
+            )
+        ),
+        introBlocks = listOf(
+            TemplateTextBlock(
+                text = "এই মর্মে প্রত্যয়ন করা যাইতেছে যে, {{student_name}}, পিতা: {{student_father}}, মাতা: {{student_mother}}, গ্রাম: {{student_village}}, ডাকঘর: {{student_post}}, উপজেলা: {{student_upazila}}, জেলা: {{student_district}} — সে অত্র {{school_name}}-এর {{year}} শিক্ষাবর্ষের {{student_class}} শ্রেণির একজন নিয়মিত শিক্ষার্থী। তাহার শ্রেণি রোল নং {{student_roll}} এবং বিদ্যালয়ের ভর্তি রেজিস্টার অনুযায়ী জন্মতারিখ {{student_dob}}।",
+                fontPt = 12f,
+                align = TemplateAlign.JUSTIFY,
+                lineHeightMult = 1.72f,
+                firstLineIndentPt = 28f,
+                spaceAfterPt = 14f
+            ),
+            TemplateTextBlock(
+                text = "আমার জানামতে সে শান্ত, ভদ্র ও উন্নত নৈতিক চরিত্রের অধিকারী এবং রাষ্ট্র বা সমাজবিরোধী কোনো কার্যকলাপের সহিত জড়িত নহে। আমি তাহার জীবনের সর্বাঙ্গীণ উন্নতি ও উজ্জ্বল ভবিষ্যৎ কামনা করি।",
+                fontPt = 12f,
+                align = TemplateAlign.JUSTIFY,
+                lineHeightMult = 1.72f,
+                firstLineIndentPt = 28f,
+                spaceAfterPt = 10f
+            )
+        ),
+        showTable = false,
+        dataSource = TemplateDataSource.STUDENTS,
+        signatureSlots = listOf(
+            TemplateSignatureSlot(
+                title = "প্রধান শিক্ষক",
+                subtitleLines = listOf("{{head_name}}", "{{school_name}}", "{{school_address}}"),
+                useHeadSignatureImage = true,
+                align = TemplateAlign.RIGHT,
+                fontPt = 10.5f
+            )
+        ),
+        signatureTopGapPt = 84f,
+        showPageNumbers = false,
         bnFontId = bnFontId,
         enFontId = enFontId
     )
@@ -499,7 +705,8 @@ object TemplateStarterCatalog {
             TemplateSignatureSlot(
                 title = "প্রধান শিক্ষকের স্বাক্ষর",
                 subtitleLines = listOf("{{head_name}}", "{{school_name}}"),
-                useHeadSignatureImage = true
+                useHeadSignatureImage = true,
+                align = TemplateAlign.RIGHT
             )
         ),
         bnFontId = bnFontId,
@@ -508,6 +715,7 @@ object TemplateStarterCatalog {
 
     fun defaultStarters(bnFontId: String = "", enFontId: String = ""): List<SavedTemplate> = listOf(
         studentRosterStarter(bnFontId, enFontId),
-        classSummaryStarter(bnFontId, enFontId)
+        classSummaryStarter(bnFontId, enFontId),
+        certificateStarter(bnFontId, enFontId)
     )
 }

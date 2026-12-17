@@ -44,10 +44,36 @@ object TemplateMakerPdfGen {
         style = Paint.Style.FILL
     }
 
+    private val HEX_COLOR_RE = Regex("^#[0-9A-Fa-f]{6}$")
+
+    private fun makeStyledDualPaint(
+        ctx: Context?,
+        size: Float,
+        bold: Boolean,
+        italic: Boolean,
+        bnFontId: String,
+        enFontId: String,
+        color: Int
+    ): PdfGen.DualPaint = PdfGen.dualPaint(ctx, size, bold, bnFontId, enFontId, color).apply {
+        if (italic) {
+            bn.textSkewX = -0.22f
+            en.textSkewX = -0.22f
+        }
+    }
+
+    private fun resolveInkHex(hex: String, fallback: Int, isBw: Boolean, darkPreview: Boolean): Int {
+        if (isBw || hex.isBlank()) return fallback
+        val clean = hex.trim()
+        if (!HEX_COLOR_RE.matches(clean)) return fallback
+        val parsed = runCatching { Color.parseColor(clean) }.getOrNull() ?: return fallback
+        return DocPreviewTheme.adaptInkColor(parsed, darkPreview)
+    }
+
     private fun TemplateAlign.toPaintAlign(): Paint.Align = when (this) {
         TemplateAlign.LEFT -> Paint.Align.LEFT
         TemplateAlign.CENTER -> Paint.Align.CENTER
         TemplateAlign.RIGHT -> Paint.Align.RIGHT
+        TemplateAlign.JUSTIFY -> Paint.Align.LEFT
     }
 
     fun renderPageBitmap(
@@ -250,7 +276,7 @@ object TemplateMakerPdfGen {
         val right = doc.pageWidthPt - t.safeMarginRightPt
         val contentW = (right - left).coerceAtLeast(120f)
         val top = t.safeMarginTopPt
-        val footerReserve = if (t.showFooter || t.showPageNumbers) 18f else 0f
+        val footerReserve = if (t.showFooter || t.showPageNumbers) (t.safeFooterFontPt + 10f) else 0f
         val bottomLimit = doc.pageHeightPt - t.safeMarginBottomPt - footerReserve
 
         if (t.showPageBorder) {
@@ -282,22 +308,27 @@ object TemplateMakerPdfGen {
                 val textW = (textRight - textLeft).coerceAtLeast(80f)
 
                 val measuredLines = doc.headerLines.mapIndexed { idx, line ->
-                    val dp = PdfGen.dualPaint(
+                    val defaultCol = if (idx == 0 && !isBw) accentColor else inkPrimary
+                    val lineCol = resolveInkHex(line.colorHex, defaultCol, isBw, darkPreview)
+                    val dp = makeStyledDualPaint(
                         ctx,
-                        line.fontPt.coerceIn(7f, 22f),
+                        line.fontPt.coerceIn(6f, 34f),
                         line.bold,
+                        line.italic,
                         doc.bnFontId,
                         doc.enFontId,
-                        if (idx == 0 && !isBw) accentColor else inkPrimary
+                        lineCol
                     )
-                    val wrapped = wrapToLines(line.text, dp, textW, maxLines = 2)
-                    if (wrapped.size == 1) {
+                    val cleanText = TemplateMakerDataBindings.stripUnresolvedTokens(line.text)
+                    val wrapped = wrapToLines(cleanText, dp, textW, maxLines = 3)
+                    if (wrapped.size == 1 && PdfGen.measureMixedText(wrapped[0], dp) > textW) {
                         PdfGen.shrinkMixedToFit(dp, wrapped[0], textW, step = 0.25f, minSize = 7f)
                     }
                     Triple(line, dp, wrapped)
                 }
                 val textBlockH = measuredLines.sumOf { (line, dp, wrapped) ->
-                    (wrapped.size * lineHeightFor(dp, 1.18f) + line.spaceAfterPt.coerceIn(0f, 24f)).toDouble()
+                    val lh = lineHeightFor(dp, line.lineHeightMult.coerceIn(1.0f, 2.2f))
+                    (line.spaceBeforePt.coerceIn(0f, 48f) + wrapped.size * lh + line.spaceAfterPt.coerceIn(0f, 48f)).toDouble()
                 }.toFloat()
                 val bandH = max(textBlockH, if (leftLogo != null || rightLogo != null) logoSize else 0f)
 
@@ -314,22 +345,22 @@ object TemplateMakerPdfGen {
 
                 var ly = y + (bandH - textBlockH) / 2f
                 measuredLines.forEach { (line, dp, wrapped) ->
-                    val lh = lineHeightFor(dp, 1.18f)
+                    ly += line.spaceBeforePt.coerceIn(0f, 48f)
+                    val lh = lineHeightFor(dp, line.lineHeightMult.coerceIn(1.0f, 2.2f))
                     val align = line.align.toPaintAlign()
-                    val x = when (align) {
-                        Paint.Align.LEFT -> textLeft
-                        Paint.Align.CENTER -> (textLeft + textRight) / 2f
-                        Paint.Align.RIGHT -> textRight
-                    }
-                    wrapped.forEach { wLine ->
+                    val x = alignX(textLeft, textRight, align)
+                    wrapped.forEachIndexed { wIdx, wLine ->
                         val baseline = ly + baselineOffsetInBand(dp, lh)
-                        PdfGen.drawMixedText(c, wLine, x, baseline, dp, align)
-                        if (line.underline) {
-                            drawUnderline(c, wLine, x, baseline + 2f, dp, align, dp.bn.color)
+                        val isLast = wIdx == wrapped.lastIndex
+                        if (line.align == TemplateAlign.JUSTIFY && !isLast) {
+                            drawJustifiedMixedLine(c, wLine, textLeft, textW, baseline, dp, line.underline, dp.bn.color)
+                        } else {
+                            PdfGen.drawMixedText(c, wLine, x, baseline, dp, align)
+                            if (line.underline) drawUnderline(c, wLine, x, baseline + 2f, dp, align, dp.bn.color)
                         }
                         ly += lh
                     }
-                    ly += line.spaceAfterPt.coerceIn(0f, 24f)
+                    ly += line.spaceAfterPt.coerceIn(0f, 48f)
                 }
 
                 y += bandH
@@ -358,50 +389,85 @@ object TemplateMakerPdfGen {
             // 2. Title Lines
             if (slice.includeHeader && doc.titleLines.isNotEmpty()) {
                 doc.titleLines.forEach { line ->
-                    val dp = PdfGen.dualPaint(ctx, line.fontPt.coerceIn(7f, 20f), line.bold, doc.bnFontId, doc.enFontId, inkPrimary)
-                    val wrapped = wrapToLines(line.text, dp, contentW, maxLines = 2)
-                    val lh = lineHeightFor(dp, 1.2f)
+                    val lineCol = resolveInkHex(line.colorHex, inkPrimary, isBw, darkPreview)
+                    val dp = makeStyledDualPaint(ctx, line.fontPt.coerceIn(6f, 34f), line.bold, line.italic, doc.bnFontId, doc.enFontId, lineCol)
+                    val cleanText = TemplateMakerDataBindings.stripUnresolvedTokens(line.text)
+                    val wrapped = wrapToLines(cleanText, dp, contentW, maxLines = 3)
+                    y += line.spaceBeforePt.coerceIn(0f, 48f)
+                    val lh = lineHeightFor(dp, line.lineHeightMult.coerceIn(1.0f, 2.2f))
                     val align = line.align.toPaintAlign()
                     val x = alignX(left, right, align)
-                    wrapped.forEach { wLine ->
+                    wrapped.forEachIndexed { wIdx, wLine ->
                         val baseline = y + baselineOffsetInBand(dp, lh)
-                        PdfGen.drawMixedText(c, wLine, x, baseline, dp, align)
-                        if (line.underline) drawUnderline(c, wLine, x, baseline + 2f, dp, align, inkPrimary)
+                        if (line.align == TemplateAlign.JUSTIFY && wIdx < wrapped.lastIndex) {
+                            drawJustifiedMixedLine(c, wLine, left, contentW, baseline, dp, line.underline, lineCol)
+                        } else {
+                            PdfGen.drawMixedText(c, wLine, x, baseline, dp, align)
+                            if (line.underline) drawUnderline(c, wLine, x, baseline + 2f, dp, align, lineCol)
+                        }
                         y += lh
                     }
-                    y += line.spaceAfterPt.coerceIn(0f, 24f)
+                    y += line.spaceAfterPt.coerceIn(0f, 48f)
                 }
             }
 
             // 3. Meta Rows
             if (slice.includeHeader && doc.metaRows.isNotEmpty()) {
                 doc.metaRows.forEach { row ->
+                    y += row.spaceBeforePt.coerceIn(0f, 48f)
+                    val rowFontPt = row.fontPt.coerceIn(6.5f, 18f)
                     val totalW = row.items.sumOf { it.weight.coerceAtLeast(0.4f).toDouble() }.toFloat().coerceAtLeast(1f)
                     var mx = left
-                    val rowH = 14.5f
+                    val rowH = max(14f, rowFontPt * 1.48f)
                     row.items.forEach { item ->
                         val cellW = contentW * (item.weight.coerceAtLeast(0.4f) / totalW)
-                        val text = listOf(item.label.trim(), item.valueTemplate.trim()).filter { it.isNotEmpty() }.joinToString(" ")
-                        if (text.isNotEmpty()) {
-                            val dp = PdfGen.dualPaint(ctx, 9.5f, false, doc.bnFontId, doc.enFontId, inkPrimary)
-                            PdfGen.shrinkMixedToFit(dp, text, (cellW - 6f).coerceAtLeast(24f), step = 0.2f, minSize = 6.8f)
-                            val align = item.align.toPaintAlign()
-                            val x = when (align) {
-                                Paint.Align.LEFT -> mx + 1f
-                                Paint.Align.CENTER -> mx + cellW / 2f
-                                Paint.Align.RIGHT -> mx + cellW - 1f
+                        val lbl = TemplateMakerDataBindings.stripUnresolvedTokens(item.label).trim()
+                        val valTxt = TemplateMakerDataBindings.stripUnresolvedTokens(item.valueTemplate).trim()
+                        if (lbl.isNotEmpty() || valTxt.isNotEmpty()) {
+                            val itemPt = if (item.fontPt > 0f) item.fontPt.coerceIn(6.5f, 18f) else rowFontPt
+                            val lblDp = PdfGen.dualPaint(ctx, itemPt, item.boldLabel, doc.bnFontId, doc.enFontId, inkPrimary)
+                            val valDp = PdfGen.dualPaint(ctx, itemPt, item.boldValue, doc.bnFontId, doc.enFontId, inkPrimary)
+                            val availW = (cellW - 6f).coerceAtLeast(24f)
+                            val spaceW = if (lbl.isNotEmpty() && valTxt.isNotEmpty()) 3.0f else 0f
+                            fun pairWidth(): Float =
+                                (if (lbl.isNotEmpty()) PdfGen.measureMixedText(lbl, lblDp) else 0f) +
+                                    spaceW +
+                                    (if (valTxt.isNotEmpty()) PdfGen.measureMixedText(valTxt, valDp) else 0f)
+                            while (lblDp.textSize > 6.5f && pairWidth() > availW) {
+                                val nextSz = max(6.5f, lblDp.textSize - 0.25f)
+                                lblDp.textSize = nextSz
+                                valDp.textSize = nextSz
                             }
-                            PdfGen.drawMixedText(c, text, x, y + baselineOffsetInBand(dp, rowH), dp, align)
+                            val lblW = if (lbl.isNotEmpty()) PdfGen.measureMixedText(lbl, lblDp) else 0f
+                            val valW = if (valTxt.isNotEmpty()) PdfGen.measureMixedText(valTxt, valDp) else 0f
+                            val totalPairW = lblW + spaceW + valW
+                            val startX = when (item.align.toPaintAlign()) {
+                                Paint.Align.LEFT -> mx + 1f
+                                Paint.Align.CENTER -> mx + (cellW - totalPairW) / 2f
+                                Paint.Align.RIGHT -> mx + cellW - 1f - totalPairW
+                            }
+                            val baseline = y + baselineOffsetInBand(if (lbl.isNotEmpty()) lblDp else valDp, rowH)
+                            var curX = startX
+                            if (lbl.isNotEmpty()) {
+                                PdfGen.drawMixedText(c, lbl, curX, baseline, lblDp, Paint.Align.LEFT)
+                                curX += lblW + spaceW
+                            }
+                            if (valTxt.isNotEmpty()) {
+                                PdfGen.drawMixedText(c, valTxt, curX, baseline, valDp, Paint.Align.LEFT)
+                                if (item.underlineValue) {
+                                    c.drawLine(curX, baseline + 2f, curX + valW, baseline + 2f, makeStrokePaint(inkPrimary, 0.7f))
+                                }
+                            }
                         }
                         mx += cellW
                     }
-                    y += rowH + row.spaceAfterPt.coerceIn(0f, 24f)
+                    y += rowH + row.spaceAfterPt.coerceIn(0f, 48f)
                 }
             }
 
             // 4. Intro Blocks
             if (slice.includeHeader && doc.introBlocks.isNotEmpty()) {
-                y = drawTextBlocks(ctx, c, doc.introBlocks, left, right, y, doc.bnFontId, doc.enFontId, inkSecondary)
+                y = drawTextBlocks(ctx, c, doc.introBlocks, left, right, y, doc.bnFontId, doc.enFontId, inkSecondary, isBw, darkPreview)
             }
 
             // 5. Data Table
@@ -544,7 +610,7 @@ object TemplateMakerPdfGen {
             if (slice.includeClosingAndSignatures) {
                 if (doc.closingBlocks.isNotEmpty()) {
                     y += 8f
-                    y = drawTextBlocks(ctx, c, doc.closingBlocks, left, right, y, doc.bnFontId, doc.enFontId, inkSecondary)
+                    y = drawTextBlocks(ctx, c, doc.closingBlocks, left, right, y, doc.bnFontId, doc.enFontId, inkSecondary, isBw, darkPreview)
                 }
                 if (t.showSignatures && doc.signatureSlots.isNotEmpty()) {
                     drawSignatures(ctx, c, doc, sigBmp, left, right, y, bottomLimit, inkPrimary, inkSecondary, darkPreview, isBw)
@@ -558,9 +624,9 @@ object TemplateMakerPdfGen {
                     "page_num" to ResultSummaryPlanner.formatDigits((pageIndex + 1).toString(), t.numeralMode),
                     "page_count" to ResultSummaryPlanner.formatDigits(slice.totalPages.toString(), t.numeralMode)
                 )
-                val fLeft = TemplateMakerPlanner.resolvePlaceholders(doc.footerLeft, pageMap)
-                val fCenter = TemplateMakerPlanner.resolvePlaceholders(doc.footerCenter, pageMap)
-                val fRightRaw = TemplateMakerPlanner.resolvePlaceholders(doc.footerRight, pageMap)
+                val fLeft = TemplateMakerPlanner.resolvePlaceholders(doc.footerLeft, pageMap, preservePageTokens = false)
+                val fCenter = TemplateMakerPlanner.resolvePlaceholders(doc.footerCenter, pageMap, preservePageTokens = false)
+                val fRightRaw = TemplateMakerPlanner.resolvePlaceholders(doc.footerRight, pageMap, preservePageTokens = false)
                 val fRight = when {
                     fRightRaw.isNotBlank() -> fRightRaw
                     t.showPageNumbers && (slice.totalPages > 1 || fLeft.isNotBlank() || fCenter.isNotBlank()) ->
@@ -568,7 +634,7 @@ object TemplateMakerPdfGen {
                     else -> ""
                 }
                 if (fLeft.isNotEmpty() || fCenter.isNotEmpty() || fRight.isNotEmpty()) {
-                    val fDp = PdfGen.dualPaint(ctx, 8.2f, false, doc.bnFontId, doc.enFontId, pal.inkMuted)
+                    val fDp = PdfGen.dualPaint(ctx, t.safeFooterFontPt, t.footerBold, doc.bnFontId, doc.enFontId, pal.inkMuted)
                     if (fLeft.isNotEmpty()) PdfGen.drawMixedText(c, fLeft, left, fy, fDp, Paint.Align.LEFT)
                     if (fCenter.isNotEmpty()) PdfGen.drawMixedText(c, fCenter, (left + right) / 2f, fy, fDp, Paint.Align.CENTER)
                     if (fRight.isNotEmpty()) PdfGen.drawMixedText(c, fRight, right, fy, fDp, Paint.Align.RIGHT)
@@ -581,6 +647,84 @@ object TemplateMakerPdfGen {
         }
     }
 
+    private data class WrappedParaLine(val text: String, val isParaStart: Boolean, val isParaEnd: Boolean, val isBlank: Boolean = false)
+
+    private fun wrapParagraphLines(
+        text: String,
+        dp: PdfGen.DualPaint,
+        firstLineW: Float,
+        normalW: Float,
+        maxLines: Int
+    ): List<WrappedParaLine> {
+        val clean = TemplateMakerDataBindings.stripUnresolvedTokens(text)
+        if (clean.isBlank()) return emptyList()
+        val out = mutableListOf<WrappedParaLine>()
+        val paras = clean.split("\n")
+        for (pIdx in paras.indices) {
+            if (out.size >= maxLines) break
+            val para = paras[pIdx].trim()
+            if (para.isEmpty()) {
+                if (out.isNotEmpty() && !out.last().isBlank) {
+                    out.add(WrappedParaLine("", isParaStart = true, isParaEnd = true, isBlank = true))
+                }
+                continue
+            }
+            val words = para.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            var cur = ""
+            var isFirst = true
+            for (word in words) {
+                val limit = if (isFirst) firstLineW else normalW
+                val cand = if (cur.isEmpty()) word else "$cur $word"
+                if (PdfGen.measureMixedText(cand, dp) <= limit || cur.isEmpty()) {
+                    cur = cand
+                } else {
+                    out.add(WrappedParaLine(cur, isParaStart = isFirst, isParaEnd = false))
+                    cur = word
+                    isFirst = false
+                    if (out.size >= maxLines - 1) break
+                }
+            }
+            if (cur.isNotEmpty() && out.size < maxLines) {
+                out.add(WrappedParaLine(cur, isParaStart = isFirst, isParaEnd = true))
+            }
+        }
+        return out
+    }
+
+    private fun drawJustifiedMixedLine(
+        c: Canvas,
+        line: String,
+        left: Float,
+        maxW: Float,
+        baseline: Float,
+        dp: PdfGen.DualPaint,
+        underline: Boolean,
+        color: Int
+    ) {
+        val words = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size <= 1) {
+            PdfGen.drawMixedText(c, line, left, baseline, dp, Paint.Align.LEFT)
+            if (underline) drawUnderline(c, line, left, baseline + 2f, dp, Paint.Align.LEFT, color)
+            return
+        }
+        val widths = words.map { PdfGen.measureMixedText(it, dp) }
+        val totalWordW = widths.sum()
+        if (totalWordW < maxW * 0.56f || totalWordW >= maxW) {
+            PdfGen.drawMixedText(c, line, left, baseline, dp, Paint.Align.LEFT)
+            if (underline) drawUnderline(c, line, left, baseline + 2f, dp, Paint.Align.LEFT, color)
+            return
+        }
+        val gap = (maxW - totalWordW) / (words.size - 1).toFloat()
+        var curX = left
+        words.forEachIndexed { idx, w ->
+            PdfGen.drawMixedText(c, w, curX, baseline, dp, Paint.Align.LEFT)
+            curX += widths[idx] + gap
+        }
+        if (underline) {
+            c.drawLine(left, baseline + 2f, left + maxW, baseline + 2f, makeStrokePaint(color, 0.7f))
+        }
+    }
+
     private fun drawTextBlocks(
         ctx: Context?,
         c: Canvas,
@@ -590,21 +734,44 @@ object TemplateMakerPdfGen {
         startY: Float,
         bnFontId: String,
         enFontId: String,
-        color: Int
+        defaultColor: Int,
+        isBw: Boolean,
+        darkPreview: Boolean
     ): Float {
         var y = startY
-        val w = (right - left).coerceAtLeast(80f)
+        val contentW = (right - left).coerceAtLeast(80f)
         blocks.forEach { b ->
-            val dp = PdfGen.dualPaint(ctx, b.fontPt.coerceIn(7f, 16f), b.bold, bnFontId, enFontId, color)
-            val lines = wrapToLines(b.text, dp, w, maxLines = 16)
-            val lh = lineHeightFor(dp, 1.24f)
+            val col = resolveInkHex(b.colorHex, defaultColor, isBw, darkPreview)
+            val dp = makeStyledDualPaint(ctx, b.fontPt.coerceIn(6f, 30f), b.bold, b.italic, bnFontId, enFontId, col)
+            val blkLeft = left + b.leftIndentPt.coerceIn(0f, contentW * 0.35f)
+            val blkRight = right - b.rightIndentPt.coerceIn(0f, contentW * 0.35f)
+            val blkW = (blkRight - blkLeft).coerceAtLeast(60f)
+            val usesFirstIndent = b.align == TemplateAlign.LEFT || b.align == TemplateAlign.JUSTIFY
+            val firstIndent = if (usesFirstIndent) b.firstLineIndentPt.coerceIn(0f, blkW * 0.4f) else 0f
+            val lines = wrapParagraphLines(b.text, dp, (blkW - firstIndent).coerceAtLeast(48f), blkW, maxLines = 48)
+            if (lines.isEmpty()) return@forEach
+            y += b.spaceBeforePt.coerceIn(0f, 48f)
+            val lh = lineHeightFor(dp, b.lineHeightMult.coerceIn(1.0f, 2.4f))
             val align = b.align.toPaintAlign()
-            val x = alignX(left, right, align)
-            lines.forEach { line ->
-                PdfGen.drawMixedText(c, line, x, y + baselineOffsetInBand(dp, lh), dp, align)
+            lines.forEach { wl ->
+                if (wl.isBlank) {
+                    y += lh * 0.55f
+                    return@forEach
+                }
+                val baseline = y + baselineOffsetInBand(dp, lh)
+                val indent = if (wl.isParaStart) firstIndent else 0f
+                val lineLeft = blkLeft + indent
+                val lineW = (blkRight - lineLeft).coerceAtLeast(40f)
+                if (b.align == TemplateAlign.JUSTIFY && !wl.isParaEnd) {
+                    drawJustifiedMixedLine(c, wl.text, lineLeft, lineW, baseline, dp, b.underline, col)
+                } else {
+                    val x = alignX(lineLeft, blkRight, align)
+                    PdfGen.drawMixedText(c, wl.text, x, baseline, dp, align)
+                    if (b.underline) drawUnderline(c, wl.text, x, baseline + 2f, dp, align, col)
+                }
                 y += lh
             }
-            y += b.spaceAfterPt.coerceIn(0f, 24f)
+            y += b.spaceAfterPt.coerceIn(0f, 48f)
         }
         return y
     }
@@ -637,11 +804,13 @@ object TemplateMakerPdfGen {
         slots.forEachIndexed { idx, slot ->
             val centerX = when {
                 count == 1 && slot.align == TemplateAlign.LEFT -> left + slotW / 2f
-                count == 1 && slot.align == TemplateAlign.RIGHT -> right - slotW / 2f
-                count == 1 -> right - slotW / 2f // standard single right-aligned head signature
+                count == 1 && slot.align == TemplateAlign.CENTER -> (left + right) / 2f
+                count == 1 -> right - slotW / 2f
                 else -> left + slotW * idx + slotW / 2f
             }
             val maxTextW = (slotW - 10f).coerceAtLeast(44f)
+            val titlePt = slot.fontPt.coerceIn(6.5f, 16f)
+            val subPt = (titlePt - 0.8f).coerceAtLeast(6.2f)
             var sy = baseTop
             if (imgAreaH > 0f) {
                 if (slot.useHeadSignatureImage && sigBmp != null) {
@@ -653,26 +822,34 @@ object TemplateMakerPdfGen {
                 sy += imgAreaH
             }
             if (slot.showDate && slot.dateText.isNotBlank()) {
-                val dDp = PdfGen.dualPaint(ctx, 8.6f, false, doc.bnFontId, doc.enFontId, inkSecondary)
-                PdfGen.drawMixedText(c, slot.dateText, centerX, sy + baselineOffsetInBand(dDp, 12f), dDp, Paint.Align.CENTER)
-                sy += 12f
+                val cleanDate = TemplateMakerDataBindings.stripUnresolvedTokens(slot.dateText).trim()
+                if (cleanDate.isNotEmpty()) {
+                    val dDp = PdfGen.dualPaint(ctx, subPt, false, doc.bnFontId, doc.enFontId, inkSecondary)
+                    PdfGen.drawMixedText(c, cleanDate, centerX, sy + baselineOffsetInBand(dDp, subPt + 3.5f), dDp, Paint.Align.CENTER)
+                    sy += subPt + 3.5f
+                }
             }
             if (slot.showLine) {
                 val half = min(maxTextW * 0.44f, 76f)
                 c.drawLine(centerX - half, sy + 2f, centerX + half, sy + 2f, makeStrokePaint(inkPrimary, 0.75f))
                 sy += 5f
             }
-            if (slot.title.isNotBlank()) {
-                val tDp = PdfGen.dualPaint(ctx, 9.6f, true, doc.bnFontId, doc.enFontId, inkPrimary)
-                PdfGen.shrinkMixedToFit(tDp, slot.title, maxTextW, step = 0.2f, minSize = 6.8f)
-                PdfGen.drawMixedText(c, slot.title, centerX, sy + baselineOffsetInBand(tDp, 13f), tDp, Paint.Align.CENTER)
-                sy += 13f
+            val cleanTitle = TemplateMakerDataBindings.stripUnresolvedTokens(slot.title).trim()
+            if (cleanTitle.isNotEmpty()) {
+                val tDp = PdfGen.dualPaint(ctx, titlePt, slot.boldTitle, doc.bnFontId, doc.enFontId, inkPrimary)
+                PdfGen.shrinkMixedToFit(tDp, cleanTitle, maxTextW, step = 0.2f, minSize = 6.5f)
+                val band = titlePt * 1.35f
+                PdfGen.drawMixedText(c, cleanTitle, centerX, sy + baselineOffsetInBand(tDp, band), tDp, Paint.Align.CENTER)
+                sy += band
             }
             slot.subtitleLines.forEachIndexed { sIdx, sub ->
-                val sDp = PdfGen.dualPaint(ctx, 8.8f, sIdx == 0 && sub.isNotBlank(), doc.bnFontId, doc.enFontId, inkSecondary)
-                PdfGen.shrinkMixedToFit(sDp, sub, maxTextW, step = 0.2f, minSize = 6.5f)
-                PdfGen.drawMixedText(c, sub, centerX, sy + baselineOffsetInBand(sDp, 11.2f), sDp, Paint.Align.CENTER)
-                sy += 11.2f
+                val cleanSub = TemplateMakerDataBindings.stripUnresolvedTokens(sub).trim()
+                if (cleanSub.isEmpty()) return@forEachIndexed
+                val sDp = makeStyledDualPaint(ctx, subPt, sIdx == 0, slot.italicSubtitle, doc.bnFontId, doc.enFontId, inkSecondary)
+                PdfGen.shrinkMixedToFit(sDp, cleanSub, maxTextW, step = 0.2f, minSize = 6.2f)
+                val band = subPt * 1.28f
+                PdfGen.drawMixedText(c, cleanSub, centerX, sy + baselineOffsetInBand(sDp, band), sDp, Paint.Align.CENTER)
+                sy += band
             }
         }
     }
@@ -693,7 +870,7 @@ object TemplateMakerPdfGen {
         align: Paint.Align,
         maxLines: Int
     ) {
-        val clean = text.trim()
+        val clean = TemplateMakerDataBindings.stripUnresolvedTokens(text).trim()
         if (clean.isEmpty()) return
         val padX = 3.5f
         val maxW = (cellR - cellL - padX * 2f).coerceAtLeast(8f)

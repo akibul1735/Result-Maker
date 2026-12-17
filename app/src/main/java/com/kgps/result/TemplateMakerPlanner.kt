@@ -64,7 +64,11 @@ data class TemplateDocumentSpec(
     val allRows: List<TemplateResolvedRow> = rows,
     val hiddenColumnCount: Int = 0,
     val excludedRowCount: Int = 0,
-    val effectiveTotalLabelSpan: Int = template.totalLabelSpan.coerceIn(1, columns.size.coerceAtLeast(1))
+    val effectiveTotalLabelSpan: Int = template.totalLabelSpan.coerceIn(1, columns.size.coerceAtLeast(1)),
+    val resolvedPlaceholders: Map<String, String> = emptyMap(),
+    val autoPlaceholders: Map<String, String> = emptyMap(),
+    val missingTokens: Set<String> = emptySet(),
+    val usedTokens: Set<String> = emptySet()
 )
 
 object TemplateMakerPlanner {
@@ -149,7 +153,26 @@ object TemplateMakerPlanner {
             ResultSummaryPlanner.formatDigits(it.toString(), mode)
         }.orEmpty()
 
-        val placeholders = linkedMapOf(
+        val termSafe = template.selectedTerm.coerceIn(0, 3)
+        val selectedStudent = template.selectedStudentId.takeIf { it.isNotBlank() }?.let { sid ->
+            runtime.students.firstOrNull { it.id == sid }
+        }
+        val selectedStudentRanked = selectedStudent?.let { st ->
+            rankedByStudentId[st.id] ?: ResultRulesEngine.rankClassStudents(
+                classStudents = runtime.students.filter { it.cls == st.cls },
+                rules = settings.resultRules,
+                scopedTerm = termSafe,
+                settings = settings
+            ).firstOrNull { it.student.id == st.id }
+        }
+        val selectedSurveyChild = template.selectedSurveyChildId.takeIf { it.isNotBlank() }?.let { cid ->
+            runtime.surveyChildren.firstOrNull { it.id == cid }
+        }
+        val selectedSurveyHousehold = selectedSurveyChild?.let { ch ->
+            runtime.surveyHouseholds.firstOrNull { it.id == ch.householdId }
+        }
+
+        val autoPlaceholders = linkedMapOf(
             "school_name" to settings.school.trim().ifBlank { "সরকারি প্রাথমিক বিদ্যালয়" },
             "school_address" to settings.schoolAddress.trim(),
             "year" to yearDisplay,
@@ -176,6 +199,99 @@ object TemplateMakerPlanner {
             ),
             "working_days" to workingDaysText
         )
+
+        if (selectedStudent != null) {
+            fun stVal(key: String) = resolveStudentField(1, selectedStudent, selectedStudentRanked, key, termSafe, settings, mode)
+            autoPlaceholders["student_name"] = stVal("name")
+            autoPlaceholders["student_father"] = stVal("father")
+            autoPlaceholders["student_mother"] = stVal("mother")
+            autoPlaceholders["student_guardian"] = stVal("guardian")
+            autoPlaceholders["student_roll"] = stVal("roll")
+            autoPlaceholders["student_class"] = stVal("class_name")
+            autoPlaceholders["student_class_short"] = stVal("class_short")
+            autoPlaceholders["student_dob"] = stVal("dob")
+            autoPlaceholders["student_gender"] = stVal("gender")
+            autoPlaceholders["student_religion"] = stVal("religion")
+            autoPlaceholders["student_mobile"] = stVal("mobile")
+            autoPlaceholders["student_village"] = stVal("village")
+            autoPlaceholders["student_post"] = stVal("post")
+            autoPlaceholders["student_union"] = stVal("union")
+            autoPlaceholders["student_upazila"] = stVal("upazila")
+            autoPlaceholders["student_district"] = stVal("district")
+            autoPlaceholders["student_address"] = stVal("full_address")
+            autoPlaceholders["student_email"] = stVal("email")
+            autoPlaceholders["student_admission_date"] = stVal("admission_date")
+            autoPlaceholders["student_result"] = stVal("result_status")
+            autoPlaceholders["student_grade"] = stVal("grade")
+            autoPlaceholders["student_total_marks"] = stVal("total_marks")
+            autoPlaceholders["student_max_marks"] = stVal("max_marks")
+            autoPlaceholders["student_pct"] = stVal("percentage")
+            autoPlaceholders["student_merit_rank"] = stVal("merit_rank")
+            autoPlaceholders["student_attendance_pct"] = stVal("attendance_pct")
+            autoPlaceholders["student_present_days"] = stVal("present_days")
+            autoPlaceholders["student_working_days"] = stVal("working_days")
+            autoPlaceholders["student_remark"] = stVal("remark")
+            settings.customFields.forEach { cf ->
+                if (cf.key.isNotBlank()) autoPlaceholders["custom:${cf.key}"] = stVal("custom:${cf.key}")
+            }
+            subjectsFor(selectedStudent.cls, selectedStudent.religion, settings).forEach { sub ->
+                autoPlaceholders["sub:${sub.key}"] = stVal("sub:${sub.key}")
+            }
+        }
+
+        if (selectedSurveyChild != null) {
+            fun svVal(key: String) = resolveSurveyField(1, selectedSurveyChild, selectedSurveyHousehold, key, mode)
+            autoPlaceholders["survey_name"] = svVal("name")
+            autoPlaceholders["survey_father"] = svVal("father")
+            autoPlaceholders["survey_mother"] = svVal("mother")
+            autoPlaceholders["survey_dob"] = svVal("dob")
+            autoPlaceholders["survey_birth_reg"] = svVal("birth_reg_no")
+            autoPlaceholders["survey_house_no"] = svVal("house_no")
+            autoPlaceholders["survey_gender"] = svVal("gender")
+            autoPlaceholders["survey_religion"] = svVal("religion")
+            autoPlaceholders["survey_village"] = svVal("village")
+            autoPlaceholders["survey_mobile"] = svVal("mobile")
+            val addr = listOf(
+                selectedSurveyChild.village.ifBlank { selectedSurveyHousehold?.village.orEmpty() },
+                selectedSurveyChild.post,
+                selectedSurveyChild.union.ifBlank { selectedSurveyHousehold?.union.orEmpty() },
+                selectedSurveyChild.upazila.ifBlank { selectedSurveyHousehold?.upazila.orEmpty() },
+                selectedSurveyChild.district.ifBlank { selectedSurveyHousehold?.district.orEmpty() }
+            ).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+            autoPlaceholders["survey_address"] = ResultSummaryPlanner.formatDigits(addr, mode)
+        }
+
+        val allPlaceholderKeys = linkedSetOf<String>().apply {
+            addAll(TemplateFieldCatalog.ALL_TOKENS.mapNotNull { if (it.group != null) it.key else null })
+            addAll(autoPlaceholders.keys)
+            addAll(template.fetchedFieldOverrides.keys)
+            addAll(template.detectedSamples.keys.map { TemplateMakerDataBindings.canonicalTokenKey(it) })
+        }
+        val placeholders = linkedMapOf<String, String>()
+        allPlaceholderKeys.forEach { key ->
+            val grp = TemplateFieldCatalog.tokenGroup(key)
+            val isEnabled = grp == null || template.isFetchGroupEnabled(grp)
+            placeholders[key] = when {
+                template.fetchedFieldOverrides.containsKey(key) -> template.fetchedFieldOverrides[key].orEmpty()
+                isEnabled -> autoPlaceholders[key].orEmpty()
+                else -> template.detectedSamples[key].orEmpty()
+            }
+        }
+
+        val usedTokens = linkedSetOf<String>()
+        val missingTokens = linkedSetOf<String>()
+        fun resolveText(raw: String, preservePageTokens: Boolean = false): String =
+            TemplateMakerDataBindings.resolvePlaceholders(
+                raw = raw,
+                values = placeholders,
+                preservePageTokens = preservePageTokens,
+                onTokenSeen = { usedTokens.add(it) },
+                onMissing = { key ->
+                    if (!template.fetchedFieldOverrides.containsKey(key)) {
+                        missingTokens.add(key)
+                    }
+                }
+            )
 
         val allSafeColumns = template.columns.take(24).ifEmpty {
             listOf(
@@ -257,7 +373,7 @@ object TemplateMakerPlanner {
                 val isSerial = col.fieldKey == "serial"
                 val isBlankField = col.fieldKey.isBlank() || col.fieldKey == "blank"
                 val resolvedDefault = if (col.defaultValue.isNotBlank()) {
-                    resolvePlaceholders(col.defaultValue, placeholders)
+                    resolveText(col.defaultValue)
                 } else ""
 
                 if (ir.isCustom) {
@@ -317,25 +433,25 @@ object TemplateMakerPlanner {
             emptyList()
         }
 
-        val headerLines = template.headerLines.map { it.copy(text = resolvePlaceholders(it.text, placeholders)) }
-        val titleLines = template.titleLines.map { it.copy(text = resolvePlaceholders(it.text, placeholders)) }
+        val headerLines = template.headerLines.map { it.copy(text = resolveText(it.text)) }
+        val titleLines = template.titleLines.map { it.copy(text = resolveText(it.text)) }
         val metaRows = template.metaRows.map { row ->
             row.copy(items = row.items.map { item ->
                 item.copy(
-                    label = resolvePlaceholders(item.label, placeholders),
-                    valueTemplate = resolvePlaceholders(item.valueTemplate, placeholders)
+                    label = resolveText(item.label),
+                    valueTemplate = resolveText(item.valueTemplate)
                 )
             })
         }
-        val introBlocks = template.introBlocks.map { it.copy(text = resolvePlaceholders(it.text, placeholders)) }
-        val closingBlocks = template.closingBlocks.map { it.copy(text = resolvePlaceholders(it.text, placeholders)) }
+        val introBlocks = template.introBlocks.map { it.copy(text = resolveText(it.text)) }
+        val closingBlocks = template.closingBlocks.map { it.copy(text = resolveText(it.text)) }
         val signatureSlots = template.signatureSlots.map { slot ->
             slot.copy(
-                title = resolvePlaceholders(slot.title, placeholders),
+                title = resolveText(slot.title),
                 subtitleLines = slot.subtitleLines
-                    .map { resolvePlaceholders(it, placeholders).trim() }
+                    .map { resolveText(it).trim() }
                     .filter { it.isNotEmpty() },
-                dateText = resolvePlaceholders(slot.dateText, placeholders)
+                dateText = resolveText(slot.dateText)
             )
         }
 
@@ -370,9 +486,9 @@ object TemplateMakerPlanner {
             totalCells = totalCells,
             closingBlocks = closingBlocks,
             signatureSlots = signatureSlots,
-            footerLeft = resolvePlaceholders(template.footerLeft, placeholders),
-            footerCenter = resolvePlaceholders(template.footerCenter, placeholders),
-            footerRight = resolvePlaceholders(template.footerRight, placeholders),
+            footerLeft = resolveText(template.footerLeft, preservePageTokens = true),
+            footerCenter = resolveText(template.footerCenter, preservePageTokens = true),
+            footerRight = resolveText(template.footerRight, preservePageTokens = true),
             bnFontId = template.bnFontId.ifBlank { settings.pdfFont.ifBlank { "noto_serif" } },
             enFontId = template.enFontId.ifBlank { settings.pdfEnglishFont.ifBlank { "times_new_roman" } },
             pages = pages,
@@ -381,18 +497,19 @@ object TemplateMakerPlanner {
             allRows = allResolvedRows,
             hiddenColumnCount = hiddenColCount,
             excludedRowCount = excludedRowCount,
-            effectiveTotalLabelSpan = effectiveSpan
+            effectiveTotalLabelSpan = effectiveSpan,
+            resolvedPlaceholders = placeholders,
+            autoPlaceholders = autoPlaceholders,
+            missingTokens = missingTokens,
+            usedTokens = usedTokens
         )
     }
 
-    fun resolvePlaceholders(raw: String, values: Map<String, String>): String {
-        if (!raw.contains("{{")) return raw
-        var out = raw
-        values.forEach { (k, v) ->
-            out = out.replace("{{$k}}", v)
-        }
-        return out
-    }
+    fun resolvePlaceholders(
+        raw: String,
+        values: Map<String, String>,
+        preservePageTokens: Boolean = false
+    ): String = TemplateMakerDataBindings.resolvePlaceholders(raw, values, preservePageTokens)
 
     fun sanitizeHeaderGroups(groups: List<TemplateColumnGroup>, colCount: Int): List<TemplateColumnGroup> {
         if (groups.isEmpty() || colCount <= 1) return emptyList()
@@ -768,35 +885,42 @@ object TemplateMakerPlanner {
         closingBlocks: List<TemplateTextBlock>,
         signatureSlots: List<TemplateSignatureSlot>
     ): List<TemplatePageSlice> {
-        val footerReserve = if (template.showFooter || template.showPageNumbers) 20f else 0f
+        val footerReserve = if (template.showFooter || template.showPageNumbers) (template.safeFooterFontPt + 12f) else 0f
+        val contentW = (template.pageWidthPt - template.safeMarginLeftPt - template.safeMarginRightPt).coerceAtLeast(120f)
         val bodyH = (template.pageHeightPt - template.safeMarginTopPt - template.safeMarginBottomPt - footerReserve)
             .coerceAtLeast(160f)
 
+        fun estBlockH(b: TemplateTextBlock): Float {
+            val effW = (contentW - b.leftIndentPt.coerceIn(0f, contentW * 0.35f) - b.rightIndentPt.coerceIn(0f, contentW * 0.35f)).coerceAtLeast(60f)
+            val charsPerLine = max(12.0, (effW / (b.fontPt.coerceIn(6f, 30f) * 0.56f)).toDouble())
+            val paras = b.text.split("\n")
+            val estLines = paras.sumOf { p ->
+                if (p.isBlank()) 1 else max(1, ceil((p.length + b.firstLineIndentPt / max(5f, b.fontPt)) / charsPerLine).toInt())
+            }.coerceAtMost(48)
+            val lh = b.fontPt.coerceIn(6f, 30f) * b.lineHeightMult.coerceIn(1.0f, 2.4f) * 1.08f
+            return b.spaceBeforePt.coerceIn(0f, 48f) + estLines * lh + b.spaceAfterPt.coerceIn(0f, 48f)
+        }
+
         val headerLinesH = if (template.showHeader) {
-            headerLines.sumOf { (it.fontPt * 1.32f + it.spaceAfterPt).toDouble() }.toFloat()
+            headerLines.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6f, 34f) * it.lineHeightMult.coerceIn(1.0f, 2.2f) + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
         } else 0f
         val logoH = if (template.showHeader && (template.showLeftLogo || template.showRightLogo)) {
             template.safeLogoSizePt + 4f
         } else 0f
         val headerBandH = max(headerLinesH, logoH)
         val dividerH = if (template.showHeader) template.safePadDividerGapBelowPt + (if (template.showPadDivider) 5f else 0f) else 0f
-        val titleH = titleLines.sumOf { (it.fontPt * 1.35f + it.spaceAfterPt).toDouble() }.toFloat()
-        val metaH = metaRows.sumOf { (15f + it.spaceAfterPt).toDouble() }.toFloat()
-        val introH = introBlocks.sumOf { b ->
-            val estLines = max(1, ceil(b.text.length / 72.0).toInt())
-            (estLines * b.fontPt * 1.35f + b.spaceAfterPt).toDouble()
-        }.toFloat()
+        val titleH = titleLines.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6f, 34f) * it.lineHeightMult.coerceIn(1.0f, 2.2f) + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
+        val metaH = metaRows.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6.5f, 18f) * 1.48f + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
+        val introH = introBlocks.sumOf { estBlockH(it).toDouble() }.toFloat()
         val firstPageTopH = headerBandH + dividerH + titleH + metaH + introH +
             (if (template.showTable) template.safeTableTopGapPt else 0f)
 
-        val closingH = closingBlocks.sumOf { b ->
-            val estLines = max(1, ceil(b.text.length / 72.0).toInt())
-            (estLines * b.fontPt * 1.35f + b.spaceAfterPt).toDouble()
-        }.toFloat()
+        val closingH = closingBlocks.sumOf { estBlockH(it).toDouble() }.toFloat()
         val maxSubLines = signatureSlots.maxOfOrNull { it.subtitleLines.size } ?: 0
         val hasSigImg = signatureSlots.any { it.useHeadSignatureImage }
+        val maxSigFont = signatureSlots.maxOfOrNull { it.fontPt.coerceIn(6.5f, 16f) } ?: 9.6f
         val sigH = if (template.showSignatures && signatureSlots.isNotEmpty()) {
-            template.safeSignatureTopGapPt + (if (hasSigImg) 26f else 8f) + 18f + maxSubLines * 11f
+            template.safeSignatureTopGapPt + (if (hasSigImg) 26f else 8f) + maxSigFont * 1.7f + maxSubLines * (maxSigFont * 1.25f)
         } else 0f
         val tailH = closingH + sigH
 

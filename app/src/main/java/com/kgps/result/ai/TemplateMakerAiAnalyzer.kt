@@ -16,6 +16,7 @@ import com.kgps.result.TemplateColumnGroup
 import com.kgps.result.TemplateDataSource
 import com.kgps.result.TemplateFieldCatalog
 import com.kgps.result.TemplateHeaderLine
+import com.kgps.result.TemplateMakerDataBindings
 import com.kgps.result.TemplateMakerPlanner
 import com.kgps.result.TemplateMetaItem
 import com.kgps.result.TemplateMetaRow
@@ -86,11 +87,15 @@ You are an expert document layout analyst for Bangladesh primary school forms, s
 Inspect the provided form/format image and return ONLY ONE valid JSON object (no markdown fences, no commentary) describing its exact visual layout, formatting, spacing, header, footer, table rows/columns, grouped/merged headers, and signature areas so an Android vector PDF engine can redraw it cleanly and auto-fill it from the app's offline database.
 
 IMPORTANT RULES:
-1. Analyze ONLY the structure/format. NEVER copy sample student names, sample marks, or sample personal data from the image.
-2. Replace specific school names/addresses/years/class names/dates in headers, titles, or meta fields with placeholders when they clearly represent dynamic school values:
-   {{school_name}}, {{school_address}}, {{year}}, {{today}}, {{class_name}}, {{class_short}}, {{class_teacher}}, {{class_teacher_mobile}}, {{exam_name}}, {{month_name}}, {{head_name}}, {{head_title}}, {{total_students}}, {{total_boys}}, {{total_girls}}, {{total_appeared}}, {{total_passed}}, {{total_failed}}, {{overall_pass_rate}}, {{working_days}}, {{page_num}}, {{page_count}}.
-   Keep fixed official headings intact (e.g. "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", "প্রাথমিক শিক্ষা অধিদপ্তর", or the exact report title text).
-3. Choose the single best `dataSource`:
+1. Analyze ONLY the structure/format. NEVER hardcode another school's name, address, head teacher, or a sample student's personal info directly inside template text — always replace them with placeholders from rule 2. Record any detected literal values from the sample image inside `detectedSamples` (so the user can optionally toggle or swap them later).
+2. Replace dynamic values ONLY with placeholders from this exact list (NEVER invent unlisted `{{...}}` placeholders — if a piece of info like EIIN or memo number isn't in this list, leave its value blank "" or dotted line):
+   - School/Head/Date: {{school_name}}, {{school_address}}, {{head_name}}, {{head_title}}, {{today}}, {{year}}, {{exam_name}}, {{month_name}}, {{working_days}}
+   - Class/Summary: {{class_name}}, {{class_short}}, {{class_teacher}}, {{class_teacher_mobile}}, {{total_students}}, {{total_boys}}, {{total_girls}}, {{total_appeared}}, {{total_passed}}, {{total_failed}}, {{overall_pass_rate}}
+   - Single Student (for certificates/প্রত্যয়ন পত্র/ছাড়পত্র/প্রশংসাপত্র/letters): {{student_name}}, {{student_father}}, {{student_mother}}, {{student_guardian}}, {{student_roll}}, {{student_class}}, {{student_class_short}}, {{student_dob}}, {{student_gender}}, {{student_religion}}, {{student_mobile}}, {{student_village}}, {{student_post}}, {{student_union}}, {{student_upazila}}, {{student_district}}, {{student_address}}, {{student_email}}, {{student_admission_date}}, {{student_result}}, {{student_grade}}, {{student_total_marks}}, {{student_max_marks}}, {{student_pct}}, {{student_merit_rank}}, {{student_attendance_pct}}, {{student_present_days}}, {{student_working_days}}, {{student_remark}}
+   - Single Survey Child: {{survey_name}}, {{survey_father}}, {{survey_mother}}, {{survey_dob}}, {{survey_birth_reg}}, {{survey_house_no}}, {{survey_gender}}, {{survey_religion}}, {{survey_village}}, {{survey_mobile}}, {{survey_address}}
+   - Page: {{page_num}}, {{page_count}}
+   Keep fixed official headings intact (e.g. "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", "প্রাথমিক শিক্ষা অধিদপ্তর", "প্রত্যয়ন পত্র", or the exact report title text).
+3. For certificates, testimonials, letters, or notices with NO data table, set `showTable: false`, put body paragraphs in `introBlocks` (using `"align": "JUSTIFY"` when appropriate, plus `lineHeightMult` and `firstLineIndentPt`), and pick `dataSource: "STUDENTS"` (or `"CHILD_SURVEY"` / `"CUSTOM_BLANK"`). Otherwise choose the single best `dataSource`:
    - "STUDENTS": one row per student (roster, stipend, book distribution, student info, subject marks, merit list, attendance list).
    - "CLASS_SUMMARY": one row per class (class-wise student counts, boys/girls, religion, exam pass/fail summary).
    - "ATTENDANCE_CLASS": one row per class showing monthly attendance (working days, enrolled, avg present, rate %).
@@ -124,24 +129,26 @@ Return JSON matching this exact schema:
   "logoSizePt": 48,
   "showHeader": true,
   "headerLines": [
-    { "text": "{{school_name}}", "fontPt": 14, "bold": true, "align": "CENTER", "underline": false, "spaceAfterPt": 2 }
+    { "text": "{{school_name}}", "fontPt": 14, "bold": true, "italic": false, "align": "CENTER", "underline": false, "spaceBeforePt": 0, "spaceAfterPt": 2 }
   ],
   "showPadDivider": true,
   "padDividerStyle": "DOUBLE" | "SINGLE" | "THICK",
   "padDividerGapBelowPt": 12,
   "titleLines": [
-    { "text": "Title here", "fontPt": 12, "bold": true, "align": "CENTER", "underline": false, "spaceAfterPt": 5 }
+    { "text": "Title here", "fontPt": 12, "bold": true, "italic": false, "align": "CENTER", "underline": false, "spaceBeforePt": 0, "spaceAfterPt": 5 }
   ],
   "metaRows": [
     {
+      "spaceBeforePt": 0,
       "spaceAfterPt": 4,
+      "fontPt": 9.5,
       "items": [
-        { "label": "শ্রেণি:", "valueTemplate": "{{class_name}}", "align": "LEFT", "weight": 1.0 }
+        { "label": "শ্রেণি:", "valueTemplate": "{{class_name}}", "align": "LEFT", "weight": 1.0, "boldLabel": true, "boldValue": false, "underlineValue": false }
       ]
     }
   ],
   "introBlocks": [
-    { "text": "", "fontPt": 9.5, "bold": false, "align": "LEFT", "spaceAfterPt": 5 }
+    { "text": "", "fontPt": 10.5, "bold": false, "italic": false, "underline": false, "align": "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY", "lineHeightMult": 1.45, "firstLineIndentPt": 0, "spaceBeforePt": 0, "spaceAfterPt": 5 }
   ],
   "showTable": true,
   "dataSource": "STUDENTS" | "CLASS_SUMMARY" | "ATTENDANCE_CLASS" | "CHILD_SURVEY" | "CUSTOM_BLANK",
@@ -182,7 +189,7 @@ Return JSON matching this exact schema:
       "showLine": true,
       "useHeadSignatureImage": true,
       "showDate": false,
-      "align": "CENTER"
+      "align": "RIGHT"
     }
   ],
   "showFooter": false,
@@ -193,6 +200,7 @@ Return JSON matching this exact schema:
   "numeralMode": "BENGALI" | "ENGLISH",
   "isColored": false,
   "accentHex": "",
+  "detectedSamples": { "school_name": "", "student_name": "" },
   "summaryNote": "সংক্ষিপ্ত বাংলা সারাংশ"
 }
         """.trimIndent()
@@ -230,7 +238,7 @@ Return JSON matching this exact schema:
 
         val parsedColumns = buildList {
             val arr = o.optJSONArray("columns") ?: return@buildList
-            val limit = arr.length().coerceAtMost(18)
+            val limit = arr.length().coerceAtMost(24)
             for (i in 0 until limit) {
                 val co = arr.optJSONObject(i) ?: continue
                 val rawKey = co.optString("fieldKey").trim()
@@ -296,7 +304,7 @@ Return JSON matching this exact schema:
 
         val sigSlots = buildList {
             val arr = o.optJSONArray("signatureSlots") ?: return@buildList
-            for (i in 0 until arr.length().coerceAtMost(4)) {
+            for (i in 0 until arr.length().coerceAtMost(6)) {
                 val so = arr.optJSONObject(i) ?: continue
                 val title = so.optString("title").trim().take(60)
                 val subs = buildList {
@@ -336,12 +344,24 @@ Return JSON matching this exact schema:
             kotlin.math.abs(mLeft - mRight) < 0.02f &&
             kotlin.math.abs(mTop - mLeft) < 0.02f
 
+        val detectedSamples = linkedMapOf<String, String>()
+        o.optJSONObject("detectedSamples")?.let { ds ->
+            val keys = ds.keys()
+            while (keys.hasNext()) {
+                val rawK = keys.next()
+                val v = ds.optString(rawK, "").trim().take(180)
+                if (v.length >= 2 && !v.contains("{{")) {
+                    detectedSamples[TemplateMakerDataBindings.canonicalTokenKey(rawK)] = v
+                }
+            }
+        }
+
         val nonSerial = finalColumns.filterNot { it.fieldKey == "serial" }
         val mappedCnt = nonSerial.count { TemplateFieldCatalog.isKnownAutoMappedKey(it.fieldKey) }
         val defaultSummary = if (showTable) {
             "${dataSource.shortBn} ফরমেট চেনা হয়েছে (${finalColumns.size}টি কলাম, ${mappedCnt}টি অটো-ম্যাপড)।"
         } else {
-            "নথি/নোটিশ ফরমেট চেনা হয়েছে। প্রয়োজনে নিচের ট্যাব থেকে সূক্ষ্ম সমন্বয় করুন।"
+            "নথি/প্রত্যয়ন পত্র ফরমেট চেনা হয়েছে। উৎস ট্যাব থেকে শিক্ষার্থী বা ডেটা বাছাই করুন।"
         }
 
         return SavedTemplate(
@@ -401,7 +421,8 @@ Return JSON matching this exact schema:
             accentHex = safeHex,
             bnFontId = defaultBnFont,
             enFontId = defaultEnFont,
-            aiSummaryNote = o.optString("summaryNote").trim().take(260).ifBlank { defaultSummary }
+            aiSummaryNote = o.optString("summaryNote").trim().take(260).ifBlank { defaultSummary },
+            detectedSamples = detectedSamples
         )
     }
 
@@ -420,14 +441,19 @@ Return JSON matching this exact schema:
         return buildList {
             for (i in 0 until arr.length().coerceAtMost(maxCount)) {
                 val lo = arr.optJSONObject(i) ?: continue
+                val rawHex = lo.optString("colorHex").trim()
                 add(
                     TemplateHeaderLine(
-                        text = lo.optString("text").trim().take(180),
+                        text = lo.optString("text").trim().take(220),
                         fontPt = lo.optDouble("fontPt", 11.0).toFloat().coerceIn(7f, 22f),
                         bold = lo.optBoolean("bold", false),
                         align = TemplateAlign.fromName(lo.optString("align", "CENTER")),
                         underline = lo.optBoolean("underline", false),
-                        spaceAfterPt = lo.optDouble("spaceAfterPt", 2.0).toFloat().coerceIn(0f, 24f)
+                        spaceAfterPt = lo.optDouble("spaceAfterPt", 2.0).toFloat().coerceIn(0f, 36f),
+                        italic = lo.optBoolean("italic", false),
+                        lineHeightMult = lo.optDouble("lineHeightMult", 1.20).toFloat().coerceIn(1.0f, 2.2f),
+                        spaceBeforePt = lo.optDouble("spaceBeforePt", 0.0).toFloat().coerceIn(0f, 36f),
+                        colorHex = if (HEX_COLOR_REGEX.matches(rawHex)) rawHex else ""
                     )
                 )
             }
@@ -437,28 +463,39 @@ Return JSON matching this exact schema:
     private fun parseMetaRows(arr: JSONArray?): List<TemplateMetaRow> {
         if (arr == null) return emptyList()
         return buildList {
-            for (i in 0 until arr.length().coerceAtMost(6)) {
+            for (i in 0 until arr.length().coerceAtMost(8)) {
                 val ro = arr.optJSONObject(i) ?: continue
                 val itemsArr = ro.optJSONArray("items") ?: continue
                 val items = buildList {
                     for (j in 0 until itemsArr.length().coerceAtMost(5)) {
                         val io = itemsArr.optJSONObject(j) ?: continue
                         val label = io.optString("label").trim().take(60)
-                        val value = io.optString("valueTemplate").trim().take(120)
+                        val value = io.optString("valueTemplate").trim().take(160)
                         if (label.isNotEmpty() || value.isNotEmpty()) {
                             add(
                                 TemplateMetaItem(
                                     label = label,
                                     valueTemplate = value,
                                     align = TemplateAlign.fromName(io.optString("align", "LEFT")),
-                                    weight = io.optDouble("weight", 1.0).toFloat().coerceIn(0.4f, 4f)
+                                    weight = io.optDouble("weight", 1.0).toFloat().coerceIn(0.4f, 4f),
+                                    boldLabel = io.optBoolean("boldLabel", true),
+                                    boldValue = io.optBoolean("boldValue", false),
+                                    underlineValue = io.optBoolean("underlineValue", false),
+                                    fontPt = io.optDouble("fontPt", 0.0).toFloat().coerceIn(0f, 18f)
                                 )
                             )
                         }
                     }
                 }
                 if (items.isNotEmpty()) {
-                    add(TemplateMetaRow(items, ro.optDouble("spaceAfterPt", 4.0).toFloat().coerceIn(0f, 20f)))
+                    add(
+                        TemplateMetaRow(
+                            items = items,
+                            spaceAfterPt = ro.optDouble("spaceAfterPt", 4.0).toFloat().coerceIn(0f, 36f),
+                            spaceBeforePt = ro.optDouble("spaceBeforePt", 0.0).toFloat().coerceIn(0f, 36f),
+                            fontPt = ro.optDouble("fontPt", 9.5).toFloat().coerceIn(6.5f, 18f)
+                        )
+                    )
                 }
             }
         }
@@ -467,17 +504,26 @@ Return JSON matching this exact schema:
     private fun parseTextBlocks(arr: JSONArray?): List<TemplateTextBlock> {
         if (arr == null) return emptyList()
         return buildList {
-            for (i in 0 until arr.length().coerceAtMost(6)) {
+            for (i in 0 until arr.length().coerceAtMost(10)) {
                 val bo = arr.optJSONObject(i) ?: continue
-                val text = bo.optString("text").trim().take(600)
+                val text = bo.optString("text").trim().take(2000)
                 if (text.isNotEmpty()) {
+                    val rawHex = bo.optString("colorHex").trim()
                     add(
                         TemplateTextBlock(
                             text = text,
-                            fontPt = bo.optDouble("fontPt", 9.5).toFloat().coerceIn(7f, 16f),
+                            fontPt = bo.optDouble("fontPt", 10.5).toFloat().coerceIn(7f, 24f),
                             bold = bo.optBoolean("bold", false),
                             align = TemplateAlign.fromName(bo.optString("align", "LEFT")),
-                            spaceAfterPt = bo.optDouble("spaceAfterPt", 5.0).toFloat().coerceIn(0f, 24f)
+                            spaceAfterPt = bo.optDouble("spaceAfterPt", 5.0).toFloat().coerceIn(0f, 36f),
+                            italic = bo.optBoolean("italic", false),
+                            underline = bo.optBoolean("underline", false),
+                            lineHeightMult = bo.optDouble("lineHeightMult", 1.40).toFloat().coerceIn(1.0f, 2.4f),
+                            spaceBeforePt = bo.optDouble("spaceBeforePt", 0.0).toFloat().coerceIn(0f, 36f),
+                            firstLineIndentPt = bo.optDouble("firstLineIndentPt", 0.0).toFloat().coerceIn(0f, 80f),
+                            leftIndentPt = bo.optDouble("leftIndentPt", 0.0).toFloat().coerceIn(0f, 100f),
+                            rightIndentPt = bo.optDouble("rightIndentPt", 0.0).toFloat().coerceIn(0f, 100f),
+                            colorHex = if (HEX_COLOR_REGEX.matches(rawHex)) rawHex else ""
                         )
                     )
                 }

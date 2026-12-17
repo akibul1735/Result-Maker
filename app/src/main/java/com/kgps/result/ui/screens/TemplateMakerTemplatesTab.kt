@@ -85,7 +85,8 @@ internal fun TemplateMakerTemplatesTab(
     onRequestDeleteTemplate: (SavedTemplate) -> Unit,
     onCreateBlank: () -> Unit,
     onCreateRosterStarter: () -> Unit,
-    onCreateSummaryStarter: () -> Unit
+    onCreateSummaryStarter: () -> Unit,
+    onCreateCertificateStarter: () -> Unit
 ) {
     var expandAi by rememberSaveable { mutableStateOf(true) }
     var expandLibrary by rememberSaveable { mutableStateOf(true) }
@@ -267,8 +268,9 @@ internal fun TemplateMakerTemplatesTab(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val colPart = if (tpl.showTable) "${bn(visCols.toString())} কলাম" else "প্রত্যয়ন / লেখা"
                             Text(
-                                text = "${tpl.pageSize.shortBn} ${tpl.orientation.shortBn} · ${tpl.dataSource.shortBn} · ${bn(visCols.toString())} কলাম",
+                                text = "${tpl.pageSize.shortBn} ${tpl.orientation.shortBn} · ${tpl.dataSource.shortBn} · $colPart",
                                 fontSize = 10.sp,
                                 color = SlateMuted,
                                 maxLines = 1,
@@ -291,19 +293,31 @@ internal fun TemplateMakerTemplatesTab(
         // 3. New / Starter Templates
         TmCollapsibleGroupCard(
             title = "নতুন ছক / রেডিমেড নমুনা",
-            summary = "খালি ছক, শিক্ষার্থী তালিকা, শ্রেণি সারাংশ",
+            summary = "খালি ছক, প্রত্যয়ন পত্র, তালিকা, সারাংশ",
             icon = Icons.Rounded.AddBox,
             expanded = expandStarters,
             onToggle = { expandStarters = !expandStarters }
         ) {
-            OutlinedButton(
-                onClick = onCreateBlank,
-                shape = RoundedCornerShape(9.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_new_blank_btn")
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("নতুন খালি ছক তৈরি করুন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onCreateBlank,
+                    shape = RoundedCornerShape(9.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("template_maker_new_blank_btn")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("খালি ছক", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onCreateCertificateStarter,
+                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(9.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("template_maker_new_certificate_btn")
+                ) {
+                    Text("+ প্রত্যয়ন পত্র", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice, maxLines = 1)
+                }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(

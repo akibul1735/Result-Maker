@@ -115,6 +115,8 @@ object TemplateMakerLocalStore {
             t.metaRows.forEach { row ->
                 put(JSONObject().apply {
                     put("spaceAfterPt", row.spaceAfterPt.toDouble())
+                    put("spaceBeforePt", row.spaceBeforePt.toDouble())
+                    put("fontPt", row.fontPt.toDouble())
                     put("items", JSONArray().apply {
                         row.items.forEach { it ->
                             put(JSONObject().apply {
@@ -122,6 +124,10 @@ object TemplateMakerLocalStore {
                                 put("valueTemplate", it.valueTemplate)
                                 put("align", it.align.name)
                                 put("weight", it.weight.toDouble())
+                                put("boldLabel", it.boldLabel)
+                                put("boldValue", it.boldValue)
+                                put("underlineValue", it.underlineValue)
+                                put("fontPt", it.fontPt.toDouble())
                             })
                         }
                     })
@@ -186,6 +192,9 @@ object TemplateMakerLocalStore {
                     put("showDate", s.showDate)
                     put("dateText", s.dateText)
                     put("align", s.align.name)
+                    put("fontPt", s.fontPt.toDouble())
+                    put("boldTitle", s.boldTitle)
+                    put("italicSubtitle", s.italicSubtitle)
                 })
             }
         })
@@ -222,6 +231,13 @@ object TemplateMakerLocalStore {
                 })
             }
         })
+        put("footerFontPt", t.footerFontPt.toDouble())
+        put("footerBold", t.footerBold)
+        put("selectedStudentId", t.selectedStudentId)
+        put("selectedSurveyChildId", t.selectedSurveyChildId)
+        put("disabledFetchGroups", JSONArray().apply { t.disabledFetchGroups.forEach { put(it) } })
+        put("fetchedFieldOverrides", JSONObject().apply { t.fetchedFieldOverrides.forEach { (k, v) -> put(k, v) } })
+        put("detectedSamples", JSONObject().apply { t.detectedSamples.forEach { (k, v) -> put(k, v) } })
     }
 
     fun templateFromJson(o: JSONObject): SavedTemplate {
@@ -257,6 +273,30 @@ object TemplateMakerLocalStore {
                     }
                 }
                 add(TemplateCustomRow(id = id, insertAfterRowKey = after, cells = cells))
+            }
+        }
+        val disabledGroups = linkedSetOf<String>()
+        o.optJSONArray("disabledFetchGroups")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val g = arr.optString(i).trim()
+                if (g.isNotEmpty()) disabledGroups.add(g)
+            }
+        }
+        val fieldOverrides = linkedMapOf<String, String>()
+        o.optJSONObject("fetchedFieldOverrides")?.let { fo ->
+            val keys = fo.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                fieldOverrides[k] = fo.optString(k, "")
+            }
+        }
+        val detectedSamples = linkedMapOf<String, String>()
+        o.optJSONObject("detectedSamples")?.let { ds ->
+            val keys = ds.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = ds.optString(k, "")
+                if (v.isNotBlank()) detectedSamples[k] = v
             }
         }
         return SavedTemplate(
@@ -300,13 +340,24 @@ object TemplateMakerLocalStore {
                                     label = io.optString("label"),
                                     valueTemplate = io.optString("valueTemplate"),
                                     align = TemplateAlign.fromName(io.optString("align", "LEFT")),
-                                    weight = io.optDouble("weight", 1.0).toFloat().coerceIn(0.4f, 4f)
+                                    weight = io.optDouble("weight", 1.0).toFloat().coerceIn(0.4f, 4f),
+                                    boldLabel = io.optBoolean("boldLabel", true),
+                                    boldValue = io.optBoolean("boldValue", false),
+                                    underlineValue = io.optBoolean("underlineValue", false),
+                                    fontPt = io.optDouble("fontPt", 0.0).toFloat().coerceIn(0f, 18f)
                                 )
                             )
                         }
                     }
                     if (items.isNotEmpty()) {
-                        add(TemplateMetaRow(items, ro.optDouble("spaceAfterPt", 4.0).toFloat().coerceIn(0f, 24f)))
+                        add(
+                            TemplateMetaRow(
+                                items = items,
+                                spaceAfterPt = ro.optDouble("spaceAfterPt", 4.0).toFloat().coerceIn(0f, 48f),
+                                spaceBeforePt = ro.optDouble("spaceBeforePt", 0.0).toFloat().coerceIn(0f, 48f),
+                                fontPt = ro.optDouble("fontPt", 9.5).toFloat().coerceIn(6.5f, 18f)
+                            )
+                        )
                     }
                 }
             },
@@ -380,7 +431,10 @@ object TemplateMakerLocalStore {
                             useHeadSignatureImage = so.optBoolean("useHeadSignatureImage", false),
                             showDate = so.optBoolean("showDate", false),
                             dateText = so.optString("dateText"),
-                            align = TemplateAlign.fromName(so.optString("align"))
+                            align = TemplateAlign.fromName(so.optString("align")),
+                            fontPt = so.optDouble("fontPt", 9.6).toFloat().coerceIn(6.5f, 16f),
+                            boldTitle = so.optBoolean("boldTitle", true),
+                            italicSubtitle = so.optBoolean("italicSubtitle", false)
                         )
                     )
                 }
@@ -405,7 +459,14 @@ object TemplateMakerLocalStore {
             attendanceMonth = o.optInt("attendanceMonth", 0),
             cellOverrides = overrides,
             excludedRowKeys = excluded,
-            customRows = customRows
+            customRows = customRows,
+            footerFontPt = o.optDouble("footerFontPt", 8.2).toFloat().coerceIn(6.5f, 13f),
+            footerBold = o.optBoolean("footerBold", false),
+            selectedStudentId = o.optString("selectedStudentId"),
+            selectedSurveyChildId = o.optString("selectedSurveyChildId"),
+            disabledFetchGroups = disabledGroups,
+            fetchedFieldOverrides = fieldOverrides,
+            detectedSamples = detectedSamples
         )
     }
 
@@ -418,6 +479,10 @@ object TemplateMakerLocalStore {
                 put("align", l.align.name)
                 put("underline", l.underline)
                 put("spaceAfterPt", l.spaceAfterPt.toDouble())
+                put("italic", l.italic)
+                put("lineHeightMult", l.lineHeightMult.toDouble())
+                put("spaceBeforePt", l.spaceBeforePt.toDouble())
+                put("colorHex", l.colorHex)
             })
         }
     }
@@ -430,11 +495,15 @@ object TemplateMakerLocalStore {
                 add(
                     TemplateHeaderLine(
                         text = o.optString("text"),
-                        fontPt = o.optDouble("fontPt", 11.0).toFloat().coerceIn(7f, 22f),
+                        fontPt = o.optDouble("fontPt", 11.0).toFloat().coerceIn(6f, 34f),
                         bold = o.optBoolean("bold", false),
                         align = TemplateAlign.fromName(o.optString("align")),
                         underline = o.optBoolean("underline", false),
-                        spaceAfterPt = o.optDouble("spaceAfterPt", 2.0).toFloat().coerceIn(0f, 24f)
+                        spaceAfterPt = o.optDouble("spaceAfterPt", 2.0).toFloat().coerceIn(0f, 48f),
+                        italic = o.optBoolean("italic", false),
+                        lineHeightMult = o.optDouble("lineHeightMult", 1.20).toFloat().coerceIn(1.0f, 2.2f),
+                        spaceBeforePt = o.optDouble("spaceBeforePt", 0.0).toFloat().coerceIn(0f, 48f),
+                        colorHex = o.optString("colorHex")
                     )
                 )
             }
@@ -449,6 +518,14 @@ object TemplateMakerLocalStore {
                 put("bold", b.bold)
                 put("align", b.align.name)
                 put("spaceAfterPt", b.spaceAfterPt.toDouble())
+                put("italic", b.italic)
+                put("underline", b.underline)
+                put("lineHeightMult", b.lineHeightMult.toDouble())
+                put("spaceBeforePt", b.spaceBeforePt.toDouble())
+                put("firstLineIndentPt", b.firstLineIndentPt.toDouble())
+                put("leftIndentPt", b.leftIndentPt.toDouble())
+                put("rightIndentPt", b.rightIndentPt.toDouble())
+                put("colorHex", b.colorHex)
             })
         }
     }
@@ -461,10 +538,18 @@ object TemplateMakerLocalStore {
                 add(
                     TemplateTextBlock(
                         text = o.optString("text"),
-                        fontPt = o.optDouble("fontPt", 9.5).toFloat().coerceIn(7f, 16f),
+                        fontPt = o.optDouble("fontPt", 9.5).toFloat().coerceIn(6f, 30f),
                         bold = o.optBoolean("bold", false),
                         align = TemplateAlign.fromName(o.optString("align", "LEFT")),
-                        spaceAfterPt = o.optDouble("spaceAfterPt", 5.0).toFloat().coerceIn(0f, 24f)
+                        spaceAfterPt = o.optDouble("spaceAfterPt", 5.0).toFloat().coerceIn(0f, 48f),
+                        italic = o.optBoolean("italic", false),
+                        underline = o.optBoolean("underline", false),
+                        lineHeightMult = o.optDouble("lineHeightMult", 1.38).toFloat().coerceIn(1.0f, 2.4f),
+                        spaceBeforePt = o.optDouble("spaceBeforePt", 0.0).toFloat().coerceIn(0f, 48f),
+                        firstLineIndentPt = o.optDouble("firstLineIndentPt", 0.0).toFloat().coerceIn(0f, 120f),
+                        leftIndentPt = o.optDouble("leftIndentPt", 0.0).toFloat().coerceIn(0f, 140f),
+                        rightIndentPt = o.optDouble("rightIndentPt", 0.0).toFloat().coerceIn(0f, 140f),
+                        colorHex = o.optString("colorHex")
                     )
                 )
             }

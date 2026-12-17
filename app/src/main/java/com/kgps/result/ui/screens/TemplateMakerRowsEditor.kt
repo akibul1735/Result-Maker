@@ -75,6 +75,7 @@ internal fun TemplateMakerRowsEditor(
     template: SavedTemplate,
     docSpec: TemplateDocumentSpec,
     onUpdateTemplate: (SavedTemplate) -> Unit,
+    onRequestConfirm: (TmConfirmAction) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     var filterMode by remember(template.id) { mutableStateOf(RowFilterMode.ALL) }
@@ -304,14 +305,38 @@ internal fun TemplateMakerRowsEditor(
                         }
                         if (row.isCustom) {
                             IconButton(
-                                onClick = { deleteCustomRow(row) },
+                                onClick = {
+                                    onRequestConfirm(
+                                        TmConfirmAction(
+                                            title = "কাস্টম সারি মুছবেন?",
+                                            message = "\"${row.previewLabel.take(40)}\" স্থায়ীভাবে মুছে ফেলা হবে।",
+                                            confirmLabel = "মুছুন",
+                                            isDestructive = true,
+                                            onConfirm = { deleteCustomRow(row) }
+                                        )
+                                    )
+                                },
                                 modifier = Modifier.testTag("template_maker_delete_row_${row.rowKey}")
                             ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "সারি মুছুন", tint = RoseDanger, modifier = Modifier.size(18.dp))
                             }
                         } else {
                             IconButton(
-                                onClick = { toggleExcludeRow(row) },
+                                onClick = {
+                                    if (row.isExcluded) {
+                                        toggleExcludeRow(row)
+                                    } else {
+                                        onRequestConfirm(
+                                            TmConfirmAction(
+                                                title = "সারিটি বাদ দেবেন?",
+                                                message = "\"${row.previewLabel.take(40)}\" PDF থেকে বাদ দেওয়া হবে (পরে ফিরিয়ে আনা যাবে)।",
+                                                confirmLabel = "বাদ দিন",
+                                                isDestructive = true,
+                                                onConfirm = { toggleExcludeRow(row) }
+                                            )
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.testTag("template_maker_toggle_row_${row.rowKey}")
                             ) {
                                 Icon(
@@ -364,12 +389,36 @@ internal fun TemplateMakerRowsEditor(
                                     trailingIcon = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             if (isOverridden) {
-                                                IconButton(onClick = { resetCell(row, col.id) }) {
+                                                IconButton(
+                                                    onClick = {
+                                                        onRequestConfirm(
+                                                            TmConfirmAction(
+                                                                title = "ঘরটি রিসেট করবেন?",
+                                                                message = "ম্যানুয়াল লেখা মুছে অটো-ফেচ মান ফেরত আসবে।",
+                                                                confirmLabel = "রিসেট করুন",
+                                                                isDestructive = true,
+                                                                onConfirm = { resetCell(row, col.id) }
+                                                            )
+                                                        )
+                                                    }
+                                                ) {
                                                     Icon(Icons.Rounded.RestartAlt, contentDescription = "অটো মান ফেরান", tint = TealPrimary, modifier = Modifier.size(17.dp))
                                                 }
                                             }
                                             if (currentVal.isNotEmpty()) {
-                                                IconButton(onClick = { updateCell(row, col.id, "") }) {
+                                                IconButton(
+                                                    onClick = {
+                                                        onRequestConfirm(
+                                                            TmConfirmAction(
+                                                                title = "ঘরটি ফাঁকা করবেন?",
+                                                                message = "এই ঘরের বর্তমান লেখা মুছে ফাঁকা করা হবে।",
+                                                                confirmLabel = "ফাঁকা করুন",
+                                                                isDestructive = true,
+                                                                onConfirm = { updateCell(row, col.id, "") }
+                                                            )
+                                                        )
+                                                    }
+                                                ) {
                                                     Icon(Icons.Rounded.Clear, contentDescription = "ঘর ফাঁকা করুন", tint = SlateMuted, modifier = Modifier.size(16.dp))
                                                 }
                                             }
@@ -396,7 +445,17 @@ internal fun TemplateMakerRowsEditor(
                                 }
                                 if (row.hasManualOverride) {
                                     TextButton(
-                                        onClick = { resetRow(row) },
+                                        onClick = {
+                                            onRequestConfirm(
+                                                TmConfirmAction(
+                                                    title = "সারিটি রিসেট করবেন?",
+                                                    message = "\"${row.previewLabel.take(40)}\" সারির সব ম্যানুয়াল এডিট মুছে অটো মান বসবে।",
+                                                    confirmLabel = "রিসেট করুন",
+                                                    isDestructive = true,
+                                                    onConfirm = { resetRow(row) }
+                                                )
+                                            )
+                                        },
                                         contentPadding = PaddingValues(horizontal = 8.dp),
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
@@ -436,8 +495,18 @@ internal fun TemplateMakerRowsEditor(
     if (docSpec.excludedRowCount > 0) {
         OutlinedButton(
             onClick = {
-                onUpdateTemplate(template.copy(excludedRowKeys = emptySet()))
-                onShowMessage("বাদ দেওয়া সব সারি ফিরিয়ে আনা হয়েছে")
+                onRequestConfirm(
+                    TmConfirmAction(
+                        title = "বাদ দেওয়া সব সারি ফেরাবেন?",
+                        message = "বাদ দেওয়া ${bn(docSpec.excludedRowCount.toString())}টি সারি আবার PDF-এ যুক্ত হবে।",
+                        confirmLabel = "ফিরিয়ে আনুন",
+                        isDestructive = false,
+                        onConfirm = {
+                            onUpdateTemplate(template.copy(excludedRowKeys = emptySet()))
+                            onShowMessage("বাদ দেওয়া সব সারি ফিরিয়ে আনা হয়েছে")
+                        }
+                    )
+                )
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) {
@@ -450,8 +519,18 @@ internal fun TemplateMakerRowsEditor(
     if (template.cellOverrides.isNotEmpty()) {
         OutlinedButton(
             onClick = {
-                onUpdateTemplate(template.copy(cellOverrides = emptyMap()))
-                onShowMessage("সব ম্যানুয়াল ঘর এডিট মুছে ফেলা হয়েছে")
+                onRequestConfirm(
+                    TmConfirmAction(
+                        title = "সব ম্যানুয়াল এডিট মুছবেন?",
+                        message = "${bn(template.cellOverrides.size.toString())}টি ঘরের ম্যানুয়াল লেখা মুছে অটো মান বসবে।",
+                        confirmLabel = "মুছুন",
+                        isDestructive = true,
+                        onConfirm = {
+                            onUpdateTemplate(template.copy(cellOverrides = emptyMap()))
+                            onShowMessage("সব ম্যানুয়াল ঘর এডিট মুছে ফেলা হয়েছে")
+                        }
+                    )
+                )
             },
             border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

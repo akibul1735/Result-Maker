@@ -354,4 +354,157 @@ class TemplateMakerPlannerTest {
         assertEquals(original.excludedRowKeys, restored.excludedRowKeys)
         assertEquals(original.customRows, restored.customRows)
     }
+
+    @Test
+    fun missingAndUnknownPlaceholdersAreStrippedToBlankAndAliasesResolve() {
+        val values = mapOf(
+            "school_name" to "আদর্শ বিদ্যালয়",
+            "student_father" to "আব্দুল করিম",
+            "student_dob" to "01/01/2018",
+            "today" to "17/12/2026"
+        )
+        val missing = linkedSetOf<String>()
+        val body = TemplateMakerDataBindings.resolvePlaceholders(
+            raw = "{{school}} | {{father_name}} | {{dob}} | {{date}} | {{unknown_field}} | {{}} | {{page_num}}",
+            values = values,
+            preservePageTokens = false,
+            onMissing = { missing.add(it) }
+        )
+        assertEquals("আদর্শ বিদ্যালয় | আব্দুল করিম | 01/01/2018 | 17/12/2026 |  |  | ", body)
+        assertFalse(body.contains("{{"))
+        assertFalse(body.contains("}}"))
+        assertEquals(setOf("unknown_field"), missing)
+
+        val footer = TemplateMakerDataBindings.resolvePlaceholders(
+            raw = "পৃষ্ঠা {{page_num}} / {{page_count}} · {{missing_key}}",
+            values = values,
+            preservePageTokens = true
+        )
+        assertEquals("পৃষ্ঠা {{page_num}} / {{page_count}} · ", footer)
+        assertEquals("পরিষ্কার লেখা ", TemplateMakerDataBindings.stripUnresolvedTokens("পরিষ্কার লেখা {{anything}}"))
+    }
+
+    @Test
+    fun singleStudentSurveyAndSelectiveFetchGroupsWithDetectedSamplesWork() {
+        val settings = Settings(school = "নিজস্ব বিদ্যালয়", schoolAddress = "ঢাকা", year = "2026")
+        val student = Student(
+            id = "st_7",
+            cls = 4,
+            roll = 7,
+            name = "তানভীর আহমেদ",
+            x = mapOf(X_KEY_FATHER to "কামাল উদ্দিন", X_KEY_MOTHER to "সালমা বেগম")
+        )
+        val household = SurveyHousehold(id = "hh_1", houseNo = "১২", village = "পূর্বপাড়া")
+        val child = SurveyChildRecord(id = "ch_1", householdId = "hh_1", name = "নুসরাত", fatherName = "রফিক")
+
+        val template = TemplateStarterCatalog.certificateStarter().copy(
+            numeralMode = TabulationNumeralMode.ENGLISH,
+            selectedStudentId = "st_7",
+            selectedSurveyChildId = "ch_1",
+            disabledFetchGroups = setOf(TemplateFetchGroup.SCHOOL.name),
+            detectedSamples = mapOf("school_name" to "অন্য নমুনা বিদ্যালয়"),
+            fetchedFieldOverrides = mapOf(
+                "student_mother" to "কাস্টম মাতা",
+                "student_post" to ""
+            ),
+            introBlocks = listOf(
+                TemplateTextBlock("{{school_name}} - {{student_name}} - {{student_mother}} - {{student_post}} - {{survey_name}} - {{survey_house_no}} - {{no_such}}")
+            )
+        )
+
+        val doc = TemplateMakerPlanner.buildDocumentSpec(
+            template = template,
+            runtime = TemplateRuntimeContext(
+                settings = settings,
+                resolvedYearText = "2026",
+                students = listOf(student),
+                surveyChildren = listOf(child),
+                surveyHouseholds = listOf(household),
+                allowedClassIds = listOf(1, 2, 3, 4, 5)
+            )
+        )
+
+        assertEquals(
+            "অন্য নমুনা বিদ্যালয় - তানভীর আহমেদ - কাস্টম মাতা -  - নুসরাত - 12 - ",
+            doc.introBlocks.first().text
+        )
+        assertFalse("Explicit empty override should not be marked missing", "student_post" in doc.missingTokens)
+        assertTrue("Unknown token should be tracked as missing", "no_such" in doc.missingTokens)
+    }
+
+    @Test
+    fun smartSampleReplacementAndLiteralReplaceAndNewFieldsRoundTrip() {
+        val scanned = SavedTemplate(
+            id = "tpl_scan_1",
+            name = "অন্য স্কুলের প্রত্যয়ন",
+            headerLines = listOf(
+                TemplateHeaderLine("দক্ষিণপাড়া সরকারি প্রাথমিক বিদ্যালয়", fontPt = 16f, bold = true, italic = true, colorHex = "#1E3A8A")
+            ),
+            metaRows = listOf(
+                TemplateMetaRow(
+                    items = listOf(TemplateMetaItem("পিতার নাম:", "জনাব করিম", boldLabel = true, boldValue = true, underlineValue = true)),
+                    fontPt = 11f,
+                    spaceBeforePt = 6f,
+                    spaceAfterPt = 10f
+                )
+            ),
+            introBlocks = listOf(
+                TemplateTextBlock(
+                    text = "শিক্ষার্থী রহিম মিয়া আমাদের ছাত্র।",
+                    fontPt = 12.5f,
+                    italic = true,
+                    underline = true,
+                    align = TemplateAlign.JUSTIFY,
+                    lineHeightMult = 1.75f,
+                    spaceBeforePt = 4f,
+                    spaceAfterPt = 12f,
+                    firstLineIndentPt = 28f,
+                    leftIndentPt = 8f,
+                    rightIndentPt = 8f,
+                    colorHex = "#0F766E"
+                )
+            ),
+            detectedSamples = mapOf("student_name" to "রহিম মিয়া"),
+            selectedStudentId = "st_7",
+            selectedSurveyChildId = "ch_1",
+            disabledFetchGroups = setOf(TemplateFetchGroup.DATE.name),
+            fetchedFieldOverrides = mapOf("head_name" to "মিসেস আয়েশা"),
+            footerFontPt = 9.5f,
+            footerBold = true
+        )
+
+        val (smart, smartHits) = TemplateMakerDataBindings.applySmartSampleReplacement(
+            scanned,
+            setOf(TemplateFetchGroup.SCHOOL, TemplateFetchGroup.STUDENT)
+        )
+        assertTrue(smartHits >= 3)
+        assertEquals("{{school_name}}", smart.headerLines.first().text)
+        assertEquals("{{student_father}}", smart.metaRows.first().items.first().valueTemplate)
+        assertEquals("শিক্ষার্থী {{student_name}} আমাদের ছাত্র।", smart.introBlocks.first().text)
+        assertEquals("দক্ষিণপাড়া সরকারি প্রাথমিক বিদ্যালয়", smart.detectedSamples["school_name"])
+
+        val (lit, litCount) = TemplateMakerDataBindings.replaceLiteralEverywhere(smart, "আমাদের ছাত্র", "অত্র বিদ্যালয়ের শিক্ষার্থী")
+        assertEquals(1, litCount)
+        assertTrue(lit.introBlocks.first().text.contains("অত্র বিদ্যালয়ের শিক্ষার্থী"))
+
+        val json = TemplateMakerLocalStore.templateToJson(lit)
+        val restored = TemplateMakerLocalStore.templateFromJson(json)
+        assertEquals(TemplateAlign.JUSTIFY, restored.introBlocks.first().align)
+        assertTrue(restored.introBlocks.first().italic)
+        assertTrue(restored.introBlocks.first().underline)
+        assertEquals(1.75f, restored.introBlocks.first().lineHeightMult, 0.001f)
+        assertEquals(28f, restored.introBlocks.first().firstLineIndentPt, 0.001f)
+        assertEquals(8f, restored.introBlocks.first().leftIndentPt, 0.001f)
+        assertEquals(8f, restored.introBlocks.first().rightIndentPt, 0.001f)
+        assertEquals("#0F766E", restored.introBlocks.first().colorHex)
+        assertTrue(restored.headerLines.first().italic)
+        assertEquals("#1E3A8A", restored.headerLines.first().colorHex)
+        assertEquals("st_7", restored.selectedStudentId)
+        assertEquals("ch_1", restored.selectedSurveyChildId)
+        assertEquals(setOf(TemplateFetchGroup.DATE.name), restored.disabledFetchGroups)
+        assertEquals(mapOf("head_name" to "মিসেস আয়েশা"), restored.fetchedFieldOverrides)
+        assertEquals("দক্ষিণপাড়া সরকারি প্রাথমিক বিদ্যালয়", restored.detectedSamples["school_name"])
+        assertEquals(9.5f, restored.footerFontPt, 0.001f)
+        assertTrue(restored.footerBold)
+    }
 }

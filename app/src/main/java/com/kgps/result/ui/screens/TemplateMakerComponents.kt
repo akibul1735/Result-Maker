@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,10 +30,13 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,7 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.TemplateAlign
 import com.kgps.result.TemplateDataSource
+import com.kgps.result.TemplateFetchGroup
 import com.kgps.result.ai.DirectGeminiAiRepository
 import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.bn
@@ -223,6 +230,7 @@ internal fun TmAiModelPickerDialog(
     globalSelectedModel: String,
     onSelectModel: (modelId: String, alsoSaveAsAppDefault: Boolean) -> Unit,
     onOpenAiSettings: () -> Unit,
+    onRequestConfirm: (TmConfirmAction) -> Unit,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -419,10 +427,21 @@ internal fun TmAiModelPickerDialog(
                                 onClick = { applyAndClose(choice.id) },
                                 onEdit = { customInput = choice.id },
                                 onDelete = {
-                                    customModels = GeminiApiConfig.removeCustomModel(ctx, choice.id)
-                                    if (preferredModelId.equals(choice.id, true)) {
-                                        onSelectModel("", false)
-                                    }
+                                    onRequestConfirm(
+                                        TmConfirmAction(
+                                            title = "কাস্টম মডেল মুছবেন?",
+                                            message = "\"${choice.id}\" তালিকা থেকে মুছে ফেলা হবে।",
+                                            confirmLabel = "মুছুন",
+                                            isDestructive = true,
+                                            onConfirm = {
+                                                customModels = GeminiApiConfig.removeCustomModel(ctx, choice.id)
+                                                if (preferredModelId.equals(choice.id, true)) {
+                                                    onSelectModel("", false)
+                                                }
+                                                onShowMessage("কাস্টম মডেল মুছে ফেলা হয়েছে")
+                                            }
+                                        )
+                                    )
                                 }
                             )
                         }
@@ -508,19 +527,29 @@ private fun ModelOptionRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TmFetchDataDialog(
     dataSource: TemplateDataSource,
     overrideCount: Int,
+    fieldOverrideCount: Int,
     excludedRowCount: Int,
     customRowCount: Int,
     hiddenColumnCount: Int,
+    detectedSampleCount: Int,
+    enabledGroups: Set<TemplateFetchGroup>,
+    onToggleGroup: (TemplateFetchGroup, Boolean) -> Unit,
+    onReplaceSamplesWithOwn: () -> Unit,
+    onOpenSourceTab: () -> Unit,
     onRefreshKeepEdits: () -> Unit,
     onResetAndFetch: () -> Unit,
+    onRequestConfirm: (TmConfirmAction) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val hasManualChanges = overrideCount > 0 || excludedRowCount > 0 || customRowCount > 0 || hiddenColumnCount > 0
+    val hasManualChanges = overrideCount > 0 || fieldOverrideCount > 0 ||
+        excludedRowCount > 0 || customRowCount > 0 || hiddenColumnCount > 0
     val detailParts = buildList {
+        if (fieldOverrideCount > 0) add("${bn(fieldOverrideCount.toString())}টি তথ্য এডিট")
         if (overrideCount > 0) add("${bn(overrideCount.toString())}টি ঘর এডিট")
         if (customRowCount > 0) add("${bn(customRowCount.toString())}টি নতুন সারি")
         if (excludedRowCount > 0) add("${bn(excludedRowCount.toString())}টি বাদ দেওয়া সারি")
@@ -530,14 +559,95 @@ internal fun TmFetchDataDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("template_maker_fetch_dialog"),
-        title = { Text("অ্যাপের ডেটা পুনরায় ফেচ করবেন?", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
+        title = { Text("অ্যাপের ডেটা ফেচ ও বাছাই", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateText) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = "উৎস: ${dataSource.labelBn}। সর্বশেষ সংরক্ষিত তথ্য, হাজিরা, জরিপ ও স্বাক্ষর পুনরায় লোড হবে।",
-                    fontSize = 12.5.sp,
+                    text = "উৎস: ${dataSource.labelBn}। নিচ থেকে কোন কোন অংশ অ্যাপ থেকে অটো-ফেচ হবে তা চালু বা বন্ধ করতে পারবেন।",
+                    fontSize = 12.sp,
                     color = SlateText
                 )
+
+                Text(
+                    text = "যে অংশগুলো অ্যাপ থেকে ফেচ হবে:",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TemplateFetchGroup.entries.forEach { group ->
+                        val active = group in enabledGroups
+                        Surface(
+                            onClick = { onToggleGroup(group, !active) },
+                            color = if (active) TealSoft else SlateBg,
+                            border = BorderStroke(1.dp, if (active) TealPrimary else SlateOutline),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (active) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (active) TealPrimary else SlateMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = group.labelBn,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) TealDark else SlateMuted
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    enabled = enabledGroups.isNotEmpty(),
+                    onClick = {
+                        onDismiss()
+                        onRequestConfirm(
+                            TmConfirmAction(
+                                title = "অন্য স্কুলের তথ্য বদলাবেন?",
+                                message = if (detectedSampleCount > 0) {
+                                    "শনাক্তকৃত ${bn(detectedSampleCount.toString())}টি নমুনা তথ্য ও পরিচিত ঘর চালু থাকা গ্রুপের নিজস্ব ডেটা টোকেনে বদলে যাবে।"
+                                } else {
+                                    "টেমপ্লেটে থাকা পরিচিত স্কুলের নাম ও তথ্য-লাইনের মান চালু থাকা গ্রুপের নিজস্ব ডেটা টোকেনে বদলে যাবে।"
+                                },
+                                confirmLabel = "বদলান",
+                                isDestructive = false,
+                                onConfirm = onReplaceSamplesWithOwn
+                            )
+                        )
+                    },
+                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_fetch_replace_samples_btn")
+                ) {
+                    Icon(Icons.Rounded.FindReplace, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("নমুনা তথ্য নিজের ডেটায় বদলান", color = IndigoOffice, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                }
+
+                OutlinedButton(
+                    onClick = { onDismiss(); onOpenSourceTab() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_fetch_open_source_btn")
+                ) {
+                    Icon(Icons.Rounded.PersonSearch, contentDescription = null, tint = TealDark, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("শিক্ষার্থী / উৎস বাছুন ও এডিট", color = TealDark, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                }
+
                 if (hasManualChanges) {
                     Surface(
                         color = EmeraldSoft.copy(alpha = 0.7f),
@@ -545,18 +655,29 @@ internal fun TmFetchDataDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "বর্তমানে রয়েছে: ${detailParts.joinToString(", ")}। চাইলে এগুলো রেখেই রিফ্রেশ করতে পারেন বা সব রিসেট করে নতুনভাবে আনতে পারেন।",
-                            fontSize = 11.5.sp,
+                            text = "বর্তমানে রয়েছে: ${detailParts.joinToString(", ")}। চাইলে এগুলো রেখেই রিফ্রেশ করতে পারেন বা সব রিসেট করতে পারেন।",
+                            fontSize = 11.sp,
                             color = EmeraldGrade,
                             modifier = Modifier.padding(8.dp)
                         )
                     }
                     OutlinedButton(
-                        onClick = { onDismiss(); onResetAndFetch() },
+                        onClick = {
+                            onDismiss()
+                            onRequestConfirm(
+                                TmConfirmAction(
+                                    title = "সব রিসেট ও নতুন করে ফেচ করবেন?",
+                                    message = "আপনার সব ম্যানুয়াল ঘর এডিট, তথ্য এডিট, কাস্টম সারি, বাদ দেওয়া সারি ও লুকানো কলাম মুছে গিয়ে অ্যাপের মূল ডেটা বসবে।",
+                                    confirmLabel = "রিসেট করুন",
+                                    isDestructive = true,
+                                    onConfirm = onResetAndFetch
+                                )
+                            )
+                        },
                         border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_fetch_reset_btn")
                     ) {
-                        Text("রিসেট ও নতুন করে ফেচ করুন", color = RoseDanger, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("সব রিসেট ও নতুন করে ফেচ করুন", color = RoseDanger, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                     }
                 }
             }
@@ -581,6 +702,72 @@ internal fun TmFetchDataDialog(
             }
         }
     )
+}
+
+internal data class TmConfirmAction(
+    val title: String,
+    val message: String,
+    val confirmLabel: String = "নিশ্চিত করুন",
+    val isDestructive: Boolean = true,
+    val onConfirm: () -> Unit
+)
+
+@Composable
+internal fun TmConfirmDialog(
+    action: TmConfirmAction,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("template_maker_confirm_dialog"),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = if (action.isDestructive) RoseDanger else TealPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(action.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateText)
+            }
+        },
+        text = {
+            Text(action.message, fontSize = 12.5.sp, color = SlateText, lineHeight = 18.sp)
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val run = action.onConfirm
+                    onDismiss()
+                    run()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (action.isDestructive) RoseDanger else TealPrimary
+                ),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("template_maker_confirm_ok_btn")
+            ) {
+                Text(action.confirmLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("বাতিল", fontSize = 12.5.sp)
+            }
+        }
+    )
+}
+
+internal fun tmAlignShortBn(align: TemplateAlign): String = when (align) {
+    TemplateAlign.LEFT -> "বাম"
+    TemplateAlign.CENTER -> "মাঝ"
+    TemplateAlign.RIGHT -> "ডান"
+    TemplateAlign.JUSTIFY -> "দুই পাশে"
+}
+
+internal fun tmAlignNextBasic(align: TemplateAlign): TemplateAlign = when (align) {
+    TemplateAlign.LEFT -> TemplateAlign.CENTER
+    TemplateAlign.CENTER -> TemplateAlign.RIGHT
+    TemplateAlign.RIGHT, TemplateAlign.JUSTIFY -> TemplateAlign.LEFT
 }
 
 internal fun tmShortModelLabel(modelId: String): String {
