@@ -121,6 +121,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kgps.result.AttendanceEngine
+import com.kgps.result.AttendanceLocalStore
 import com.kgps.result.MonthlyReturnLocalStore
 import com.kgps.result.MonthlyReturnPlanner
 import com.kgps.result.MonthlyReturnReport
@@ -1147,20 +1149,27 @@ fun MonthlyReturnScreen(
     }
 
     if (showImportDialog) {
+        val attendanceSummaryForMonth = remember(report.year, report.month, students, settings) {
+            val mf = AttendanceLocalStore.loadMonth(ctx, report.year, report.month)
+            AttendanceEngine.resolveMonthlySummary(report.year, report.month, mf, students, settings)
+        }
         MonthlyReturnAppImportDialog(
             studentCount = students.size,
             teacherCount = settings.teachers.count { it.value.isNotBlank() },
             schoolName = settings.school,
+            attendanceWorkingDays = attendanceSummaryForMonth.workingDays,
+            attendanceAvgPctLabel = AttendanceEngine.formatPercentBn(attendanceSummaryForMonth.avgRatePct.totalPct),
             onConfirmImport = { opts ->
                 val updated = MonthlyReturnPlanner.importFromAppReadOnly(
                     current = report,
                     settings = settings,
                     students = students,
-                    options = opts
+                    options = opts,
+                    attendanceSummary = attendanceSummaryForMonth
                 )
                 updateReport(updated)
                 showImportDialog = false
-                onShowMessage("অ্যাপ থেকে নির্বাচিত তথ্য রিটার্নে আনা হয়েছে (মূল ডেটা অপরিবর্তিত)")
+                onShowMessage("অ্যাপ ও হাজিরা থেকে নির্বাচিত তথ্য রিটার্নে আনা হয়েছে (মূল ডেটা অপরিবর্তিত)")
             },
             onDismiss = { showImportDialog = false }
         )

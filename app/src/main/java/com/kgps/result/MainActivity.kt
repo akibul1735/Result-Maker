@@ -208,6 +208,7 @@ import com.kgps.result.ui.screens.TabulationPdfScreen
 import com.kgps.result.ui.screens.TestimonialPdfScreen
 import com.kgps.result.ui.screens.MonthlyReturnScreen
 import com.kgps.result.ui.screens.ChildSurveyScreen
+import com.kgps.result.ui.screens.AttendanceScreen
 import androidx.compose.foundation.layout.widthIn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -1159,6 +1160,30 @@ fun ResultMakerWorkspace(
             }
         }
     }
+    var pendingAttendancePdf by remember { mutableStateOf<AttendancePdfPayload?>(null) }
+    val attendancePdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val payload = pendingAttendancePdf
+        if (uri != null && payload != null) {
+            workspaceScope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            AttendancePdfGen.write(
+                                ctx = ctx,
+                                payload = payload,
+                                out = out
+                            )
+                        }
+                    }
+                }
+                result.onSuccess {
+                    vm.showMessage("হাজিরা প্রতিবেদন PDF সংরক্ষিত হয়েছে (${bn(AttendancePdfGen.pageCount(payload).toString())} পৃষ্ঠা)")
+                }.onFailure { e ->
+                    vm.showMessage("PDF তৈরি করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
     var pendingChildSurveyRegisterPdf by remember { mutableStateOf<ChildSurveyRegisterPdfPayload?>(null) }
     val childSurveyRegisterPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val payload = pendingChildSurveyRegisterPdf
@@ -1463,6 +1488,7 @@ fun ResultMakerWorkspace(
     val isTestimonial = section == NavSection.TESTIMONIAL
     val isMonthlyReturn = section == NavSection.MONTHLY_RETURN
     val isChildSurvey = section == NavSection.CHILD_SURVEY
+    val isAttendance = section == NavSection.ATTENDANCE
     val secondaryTitle = when {
         isSettings -> if (showCollaborationUi) "সেটিংস, সদস্য ও ব্যাকআপ" else "সেটিংস ও ব্যাকআপ"
         isBlankSheet -> "ফাঁকা ফর্ম / শিট PDF"
@@ -1472,6 +1498,7 @@ fun ResultMakerWorkspace(
         isTestimonial -> "প্রশংসাপত্র / প্রত্যয়নপত্র মেকার"
         isMonthlyReturn -> "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন)"
         isChildSurvey -> "বার্ষিক শিশু জরিপ ও খানা"
+        isAttendance -> "হাজিরা ও মাসিক উপস্থিতি"
         else -> null
     }
     val showPrimaryChrome = !isEditing && secondaryTitle == null
@@ -1488,7 +1515,7 @@ fun ResultMakerWorkspace(
         vm.navigate(NavSection.DASHBOARD)
     }
 
-    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.SETTINGS)) {
+    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.ATTENDANCE || section == NavSection.SETTINGS)) {
         vm.navigateBackFromTool()
     }
 
@@ -1502,7 +1529,7 @@ fun ResultMakerWorkspace(
         Scaffold(
             containerColor = SlateBg,
             topBar = {
-                if (!isEditing && !isSettings && !isChildSurvey) {
+                if (!isEditing && !isSettings && !isChildSurvey && !isAttendance) {
                     ResultMakerTopBar(
                         settings = settings,
                         activeSchool = activeSchool,
@@ -1527,6 +1554,7 @@ fun ResultMakerWorkspace(
                             isTestimonial -> "testimonial_back_btn"
                             isMonthlyReturn -> "monthly_return_back_btn"
                             isChildSurvey -> "child_survey_back_btn"
+                            isAttendance -> "attendance_back_btn"
                             else -> "settings_back_btn"
                         },
                         onBackFromSecondary = vm::navigateBackFromTool,
@@ -1777,6 +1805,7 @@ fun ResultMakerWorkspace(
                                     onOpenTestimonialPdf = vm::openTestimonialPdf,
                                     onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
                                     onOpenChildSurvey = vm::openChildSurvey,
+                                    onOpenAttendance = vm::openAttendance,
                                     onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
@@ -1907,6 +1936,7 @@ fun ResultMakerWorkspace(
                                     onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
                                     onOpenTestimonialPdf = vm::openTestimonialPdf,
                                     onOpenChildSurvey = vm::openChildSurvey,
+                                    onOpenAttendance = vm::openAttendance,
                                     onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
@@ -1933,7 +1963,8 @@ fun ResultMakerWorkspace(
                                 NavSection.ADMIT_CARD,
                                 NavSection.TESTIMONIAL,
                                 NavSection.MONTHLY_RETURN,
-                                NavSection.CHILD_SURVEY -> WorkspaceSecondaryToolSection(
+                                NavSection.CHILD_SURVEY,
+                                NavSection.ATTENDANCE -> WorkspaceSecondaryToolSection(
                                     section = targetSection,
                                     vm = vm,
                                     ctx = ctx,
@@ -2242,6 +2273,36 @@ fun ResultMakerWorkspace(
                                     onOpenChildSurveyBirthCertScanner = { onResult ->
                                         surveyBirthCertCallback = onResult
                                         vm.openBirthCertScannerForSurvey()
+                                    },
+                                    onLaunchAttendancePdf = { payload, fileName ->
+                                        pendingAttendancePdf = payload
+                                        attendancePdfLauncher.launch(fileName)
+                                    },
+                                    onEmailAttendancePdf = { payload, fileName ->
+                                        val s = payload.summary
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("মাসিক হাজিরা প্রতিবেদন (${s.monthTitleBn})", settings.school),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = "মাসিক শিক্ষার্থী হাজিরা প্রতিবেদন — ${s.monthTitleBn}",
+                                                    detailLines = listOf(
+                                                        "কার্যদিবস: ${AttendanceEngine.formatCountBn(s.workingDays)} দিন",
+                                                        "মোট শিক্ষার্থী: ${AttendanceEngine.formatCountBn(s.totalEnrolled.total)} জন",
+                                                        "গড় উপস্থিতি: ${AttendanceEngine.formatDecimal1Bn(s.avgPresent.total)} জন (${AttendanceEngine.formatPercentBn(s.avgRatePct.totalPct)})"
+                                                    ),
+                                                    schoolName = settings.school
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                AttendancePdfGen.write(
+                                                    ctx = ctx,
+                                                    payload = payload,
+                                                    out = out
+                                                )
+                                            }
+                                        }
                                     }
                                 )
 
@@ -3427,7 +3488,9 @@ private fun WorkspaceSecondaryToolSection(
     onLaunchChildSurveyAgeReportPdf: (ChildSurveyAgeReportPdfPayload, String) -> Unit = { _, _ -> },
     onEmailChildSurveyAgeReportPdf: (ChildSurveyAgeReportPdfPayload, String) -> Unit = { _, _ -> },
     onLaunchChildSurveyCsv: (String, String) -> Unit = { _, _ -> },
-    onOpenChildSurveyBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null
+    onOpenChildSurveyBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
+    onLaunchAttendancePdf: (AttendancePdfPayload, String) -> Unit = { _, _ -> },
+    onEmailAttendancePdf: (AttendancePdfPayload, String) -> Unit = { _, _ -> }
 ) {
     when (section) {
         NavSection.STUDIO -> if (!permissions.canExportPdf) {
@@ -3951,6 +4014,43 @@ private fun WorkspaceSecondaryToolSection(
                     onExportCsv = onLaunchChildSurveyCsv,
                     onOpenAiSettings = { vm.navigate(NavSection.SETTINGS) },
                     onOpenBirthCertScanner = onOpenChildSurveyBirthCertScanner,
+                    onBack = vm::navigateBackFromTool
+                )
+            }
+        }
+
+        NavSection.ATTENDANCE -> Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
+                AttendanceScreen(
+                    students = students,
+                    settings = settings,
+                    onUpsertStudent = { st -> vm.upsertStudent(st) },
+                    onExportPdf = { payload, fileName ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                        } else {
+                            onLaunchAttendancePdf(payload, fileName)
+                        }
+                    },
+                    onPrintPdf = { payload, jobName ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                        } else {
+                            AttendancePdfGen.print(ctx, payload, jobName)
+                        }
+                    },
+                    onEmailPdf = { payload, fileName ->
+                        if (!permissions.canExportPdf) {
+                            vm.showMessage("PDF শেয়ার করার অনুমতি আপনার নেই")
+                        } else {
+                            onEmailAttendancePdf(payload, fileName)
+                        }
+                    },
+                    onOpenMonthlyReturn = vm::openMonthlyReturnPdf,
+                    onShowMessage = vm::showMessage,
                     onBack = vm::navigateBackFromTool
                 )
             }

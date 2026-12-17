@@ -644,6 +644,8 @@ internal fun MonthlyReturnAppImportDialog(
     studentCount: Int,
     teacherCount: Int,
     schoolName: String,
+    attendanceWorkingDays: Int = 0,
+    attendanceAvgPctLabel: String = "০.০%",
     onConfirmImport: (MonthlyReturnImportOptions) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -651,6 +653,7 @@ internal fun MonthlyReturnAppImportDialog(
     var impTeachers by remember { mutableStateOf(true) }
     var impStudents by remember { mutableStateOf(true) }
     var impLastExam by remember { mutableStateOf(true) }
+    var impAttendance by remember { mutableStateOf(attendanceWorkingDays > 0) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -681,6 +684,16 @@ internal fun MonthlyReturnAppImportDialog(
                     subtitle = "অ্যাপের মোট ${bn(studentCount.toString())} জন শিক্ষার্থী থেকে"
                 )
                 ImportOptionCheckRow(
+                    checked = impAttendance,
+                    onCheckedChange = { impAttendance = it },
+                    title = "হাজিরা টুল থেকে মাসিক উপস্থিতি",
+                    subtitle = if (attendanceWorkingDays > 0) {
+                        "এই মাসে ${bn(attendanceWorkingDays.toString())} কর্মদিবসের উপস্থিতি ($attendanceAvgPctLabel)"
+                    } else {
+                        "এই মাসে হাজিরা এন্ট্রি পাওয়া যায়নি"
+                    }
+                )
+                ImportOptionCheckRow(
                     checked = impLastExam,
                     onCheckedChange = { impLastExam = it },
                     title = "গত চূড়ান্ত মূল্যায়নের ফলাফল",
@@ -696,7 +709,8 @@ internal fun MonthlyReturnAppImportDialog(
                             importSchoolProfile = impSchool,
                             importTeachers = impTeachers,
                             importStudentCounts = impStudents,
-                            importLastFinalResults = impLastExam
+                            importLastFinalResults = impLastExam,
+                            importAttendanceSummary = impAttendance
                         )
                     )
                 }

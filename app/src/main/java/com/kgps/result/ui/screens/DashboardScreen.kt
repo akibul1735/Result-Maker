@@ -36,6 +36,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -168,6 +169,7 @@ fun DashboardScreen(
     onOpenTestimonialPdf: () -> Unit = {},
     onOpenMonthlyReturnPdf: () -> Unit = {},
     onOpenChildSurvey: () -> Unit = {},
+    onOpenAttendance: () -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onEmailBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { _, _, _ -> },
@@ -429,6 +431,18 @@ fun DashboardScreen(
                     tint = TealPrimary,
                     testTag = "dash_child_survey_btn",
                     onClick = onOpenChildSurvey
+                )
+            )
+            add(
+                QuickToolSpec(
+                    id = DashboardQuickToolId.ATTENDANCE,
+                    icon = Icons.AutoMirrored.Rounded.FactCheck,
+                    shortTitle = "দৈনিক হাজিরা",
+                    title = "হাজিরা ও মাসিক প্রতিবেদন",
+                    subtitle = "দৈনিক উপস্থিতি, গড় ও PDF",
+                    tint = EmeraldGrade,
+                    testTag = "dash_attendance_btn",
+                    onClick = onOpenAttendance
                 )
             )
         }

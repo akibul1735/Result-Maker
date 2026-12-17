@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Description
@@ -117,6 +118,7 @@ fun OfficeHubScreen(
     onOpenMonthlyReturnPdf: () -> Unit,
     onOpenTestimonialPdf: () -> Unit,
     onOpenChildSurvey: () -> Unit = {},
+    onOpenAttendance: () -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onEmailBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { _, _, _ -> },
@@ -211,8 +213,19 @@ fun OfficeHubScreen(
         )
     }
 
-    val adminModules = remember(canPrint, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenSettings) {
+    val adminModules = remember(canPrint, onOpenAttendance, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenSettings) {
         listOf(
+            OfficeModuleItem(
+                title = "দৈনিক হাজিরা ও প্রতিবেদন",
+                subtitle = "দৈনিক উপস্থিতি এন্ট্রি, মাসিক গড় ও PDF",
+                badgeText = "হাজিরা",
+                icon = Icons.AutoMirrored.Rounded.FactCheck,
+                accent = EmeraldGrade,
+                softBg = EmeraldSoft,
+                enabled = true,
+                testTag = "office_attendance_btn",
+                onClick = onOpenAttendance
+            ),
             OfficeModuleItem(
                 title = "মাসিক রিটার্ন",
                 subtitle = "সরকারি অর্থবছর ও মাসভিত্তিক বিবরণী",

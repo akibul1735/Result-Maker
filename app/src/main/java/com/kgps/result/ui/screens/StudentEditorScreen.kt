@@ -71,11 +71,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_UPAZILA
+import com.kgps.result.PrePrimaryAgeTier
 import com.kgps.result.RELIGIONS
 import com.kgps.result.ResultRulesEngine
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentAuditHelper
+import com.kgps.result.StudentGender
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.TeacherRemarkEngine
 import com.kgps.result.X_KEY_ADMISSION_DATE
@@ -103,6 +105,7 @@ import com.kgps.result.isSubFullyAbsent
 import com.kgps.result.isSystemAuditXKey
 import com.kgps.result.mk
 import com.kgps.result.parseMarkNumberOrNull
+import com.kgps.result.prePrimaryClassIdFor
 import com.kgps.result.roundMark
 import com.kgps.result.subs
 import com.kgps.result.termNameBn
@@ -559,6 +562,68 @@ fun StudentEditorScreen(
                                                 modifier = Modifier.height(32.dp),
                                                 label = { Text(r, fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal) }
                                             )
+                                        }
+                                    }
+                                    val currentGender = StudentProfileHelper.resolveGender(s, settings)
+                                    Text("শিক্ষার্থীর ধরন (ছাত্র / ছাত্রী)", style = MaterialTheme.typography.labelMedium, color = SlateMuted)
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                                    ) {
+                                        StudentGender.entries.forEach { g ->
+                                            val isSel = currentGender == g
+                                            FilterChip(
+                                                selected = isSel,
+                                                enabled = canEditProfile,
+                                                onClick = {
+                                                    if (canEditProfile) {
+                                                        s = StudentProfileHelper.withGender(s, if (isSel) null else g)
+                                                    }
+                                                },
+                                                colors = appFilterChipColors(),
+                                                border = appFilterChipBorder(isSel, enabled = canEditProfile),
+                                                modifier = Modifier.testTag("editor_gender_${g.name.lowercase()}"),
+                                                label = {
+                                                    Text(
+                                                        g.labelBn,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                    val preId = remember(settings.customClasses) { prePrimaryClassIdFor(settings.customClasses) }
+                                    if (s.cls == preId) {
+                                        val currentPreTier = StudentProfileHelper.resolvePrePrimaryTier(s, settings)
+                                        val hasExplicitTier = StudentProfileHelper.hasExplicitPrePrimaryTier(s)
+                                        Text("প্রাক-প্রাথমিক বয়স স্তর (হাজিরা ও রিটার্ন)", style = MaterialTheme.typography.labelMedium, color = SlateMuted)
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                                        ) {
+                                            PrePrimaryAgeTier.entries.forEach { tier ->
+                                                val isSel = hasExplicitTier && currentPreTier == tier
+                                                FilterChip(
+                                                    selected = isSel,
+                                                    enabled = canEditProfile,
+                                                    onClick = {
+                                                        if (canEditProfile) {
+                                                            s = StudentProfileHelper.withPrePrimaryTier(s, if (isSel) null else tier)
+                                                        }
+                                                    },
+                                                    colors = appFilterChipColors(),
+                                                    border = appFilterChipBorder(isSel, enabled = canEditProfile),
+                                                    modifier = Modifier.testTag("editor_pre_tier_${tier.id}"),
+                                                    label = {
+                                                        Text(
+                                                            tier.labelBn,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
+                                                        )
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                     Surface(

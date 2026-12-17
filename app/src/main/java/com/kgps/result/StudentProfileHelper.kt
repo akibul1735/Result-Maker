@@ -7,9 +7,50 @@ const val X_KEY_FATHER = "FATHER"
 const val X_KEY_MOTHER = "MOTHER"
 const val X_KEY_DOB = "DOB"
 const val X_KEY_EMAIL = "EMAIL"
+const val X_KEY_GENDER = "GENDER"
+const val X_KEY_PRE_AGE = "PRE_AGE"
+
+enum class StudentGender(val id: String, val labelBn: String) {
+    BOY("ছাত্র", "ছাত্র"),
+    GIRL("ছাত্রী", "ছাত্রী");
+
+    companion object {
+        fun fromRaw(raw: String?): StudentGender? {
+            val low = raw?.trim()?.lowercase().orEmpty()
+            if (low.isEmpty()) return null
+            if (low.contains("ছাত্রী") || low.contains("মেয়ে") || low.contains("মেয়ে") ||
+                low.contains("বালিকা") || low == "f" || low == "female" || low.contains("girl")
+            ) {
+                return GIRL
+            }
+            if (low.contains("ছাত্র") || low.contains("ছেলে") || low.contains("বালক") ||
+                low == "m" || low == "male" || low.contains("boy")
+            ) {
+                return BOY
+            }
+            return null
+        }
+    }
+}
+
+enum class PrePrimaryAgeTier(val id: String, val labelBn: String, val shortBn: String) {
+    AGE_4_PLUS("4+", "প্রাক প্রাথমিক ৪+", "৪+"),
+    AGE_5_PLUS("5+", "প্রাক প্রাথমিক ৫+", "৫+");
+
+    companion object {
+        fun fromRaw(raw: String?): PrePrimaryAgeTier? {
+            val low = fromBn(raw?.trim().orEmpty()).lowercase()
+            if (low.isEmpty()) return null
+            if (low.contains("4+") || low == "4" || low.contains("pre4")) return AGE_4_PLUS
+            if (low.contains("5+") || low == "5" || low.contains("pre5")) return AGE_5_PLUS
+            return null
+        }
+    }
+}
 
 fun isStudentProfileXKey(key: String): Boolean =
-    key == X_KEY_FATHER || key == X_KEY_MOTHER || key == X_KEY_DOB || key == X_KEY_EMAIL
+    key == X_KEY_FATHER || key == X_KEY_MOTHER || key == X_KEY_DOB || key == X_KEY_EMAIL ||
+        key == X_KEY_GENDER || key == X_KEY_PRE_AGE
 
 data class SimpleCalendarDate(
     val year: Int,
@@ -63,6 +104,7 @@ object StudentProfileHelper {
     private val MOTHER_KEYWORDS = listOf("মাতা", "মায়ের", "মায়ের", "mother")
     private val DOB_KEYWORDS = listOf("জন্মতারিখ", "জন্ম তারিখ", "dob", "birth date", "date of birth")
     private val EMAIL_KEYWORDS = listOf("ইমেইল", "ই-মেইল", "email", "e-mail", "mail")
+    private val GENDER_KEYWORDS = listOf("লিঙ্গ", "জেন্ডার", "ধরন", "gender", "sex")
 
     private fun isEnglishVariantLabelOrKey(raw: String): Boolean {
         val low = raw.trim().lowercase()
@@ -383,6 +425,73 @@ object StudentProfileHelper {
             if (matchedCustom != null) {
                 nextX.remove(X_KEY_EMAIL)
             }
+        }
+        return student.copy(x = nextX)
+    }
+
+    fun resolveGender(student: Student, settings: Settings? = null): StudentGender? {
+        val directCandidates = listOf(
+            student.x[X_KEY_GENDER],
+            student.x["SEX"],
+            student.x["gender"],
+            student.x["sex"],
+            student.x["লিঙ্গ"]
+        )
+        directCandidates.forEach { raw ->
+            StudentGender.fromRaw(raw)?.let { return it }
+        }
+        if (settings != null) {
+            val customVal = resolveCustomOrXByKeywords(student, settings, X_KEY_GENDER, GENDER_KEYWORDS)
+            StudentGender.fromRaw(customVal)?.let { return it }
+        }
+        return null
+    }
+
+    fun isStudentGirl(student: Student, settings: Settings? = null): Boolean =
+        resolveGender(student, settings) == StudentGender.GIRL
+
+    fun withGender(student: Student, gender: StudentGender?): Student {
+        val nextX = student.x.toMutableMap()
+        if (gender == null) {
+            nextX.remove(X_KEY_GENDER)
+        } else {
+            nextX[X_KEY_GENDER] = gender.id
+        }
+        return student.copy(x = nextX)
+    }
+
+    fun resolvePrePrimaryTier(
+        student: Student,
+        settings: Settings? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PrePrimaryAgeTier {
+        val explicit = listOf(
+            student.x[X_KEY_PRE_AGE],
+            student.x["PRE_TIER"],
+            student.x["pre_age"]
+        ).firstNotNullOfOrNull { PrePrimaryAgeTier.fromRaw(it) }
+        if (explicit != null) return explicit
+
+        if (settings != null) {
+            val dob = resolveDob(student, settings)
+            val age = calculateStudentAge(dob, settings, nowMillis)
+            if (age != null) {
+                return if (age.years <= 4) PrePrimaryAgeTier.AGE_4_PLUS else PrePrimaryAgeTier.AGE_5_PLUS
+            }
+        }
+        return PrePrimaryAgeTier.AGE_5_PLUS
+    }
+
+    fun hasExplicitPrePrimaryTier(student: Student): Boolean =
+        listOf(student.x[X_KEY_PRE_AGE], student.x["PRE_TIER"], student.x["pre_age"])
+            .any { PrePrimaryAgeTier.fromRaw(it) != null }
+
+    fun withPrePrimaryTier(student: Student, tier: PrePrimaryAgeTier?): Student {
+        val nextX = student.x.toMutableMap()
+        if (tier == null) {
+            nextX.remove(X_KEY_PRE_AGE)
+        } else {
+            nextX[X_KEY_PRE_AGE] = tier.id
         }
         return student.copy(x = nextX)
     }

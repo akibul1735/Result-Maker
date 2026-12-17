@@ -18,7 +18,8 @@ enum class DashboardQuickToolId(
     DATA_IMPORT("data_import", 8),
     BIRTH_CERT_SCAN("birth_cert_scan", 9),
     MONTHLY_RETURN_PDF("monthly_return_pdf", 10),
-    CHILD_SURVEY("child_survey", 11)
+    CHILD_SURVEY("child_survey", 11),
+    ATTENDANCE("attendance", 12)
 }
 
 data class ToolUsageStat(

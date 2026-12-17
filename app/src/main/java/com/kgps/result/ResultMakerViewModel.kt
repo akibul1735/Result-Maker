@@ -125,6 +125,7 @@ enum class NavSection(val route: String, val labelBn: String) {
     TESTIMONIAL("testimonial", "প্রশংসাপত্র মেকার"),
     MONTHLY_RETURN("monthly_return", "মাসিক রিটার্ন"),
     CHILD_SURVEY("child_survey", "শিশু জরিপ"),
+    ATTENDANCE("attendance", "হাজিরা"),
     ASSISTANT("assistant", "AI সহায়ক"),
     SETTINGS("settings", "সেটিংস")
 }
@@ -2449,6 +2450,12 @@ class ResultMakerViewModel(
         captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.CHILD_SURVEY
+    }
+
+    fun openAttendance() {
+        captureToolReturnSection()
+        _editingStudent.value = null
+        _currentSection.value = NavSection.ATTENDANCE
     }
 
     fun saveTestimonialStudentProfiles(

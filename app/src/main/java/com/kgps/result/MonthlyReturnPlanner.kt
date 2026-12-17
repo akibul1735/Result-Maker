@@ -93,7 +93,8 @@ data class MonthlyReturnImportOptions(
     val importSchoolProfile: Boolean = true,
     val importTeachers: Boolean = true,
     val importStudentCounts: Boolean = true,
-    val importLastFinalResults: Boolean = true
+    val importLastFinalResults: Boolean = true,
+    val importAttendanceSummary: Boolean = true
 )
 
 object MonthlyReturnPlanner {
@@ -419,7 +420,8 @@ object MonthlyReturnPlanner {
         current: MonthlyReturnReport,
         settings: Settings,
         students: List<Student>,
-        options: MonthlyReturnImportOptions
+        options: MonthlyReturnImportOptions,
+        attendanceSummary: AttendanceMonthReportSummary? = null
     ): MonthlyReturnReport {
         var nextMeta = current.meta
         var nextTeachers = current.teachers
@@ -555,13 +557,23 @@ object MonthlyReturnPlanner {
             }
         }
 
-        return current.copy(
+        val prelim = current.copy(
             meta = nextMeta,
             teachers = nextTeachers,
             studentRows = nextStudentRows,
             lastExamRows = nextExamRows,
             updatedAtMs = System.currentTimeMillis()
         )
+        return if (options.importAttendanceSummary && attendanceSummary != null && attendanceSummary.workingDays > 0) {
+            AttendanceEngine.syncSummaryToMonthlyReturn(
+                report = prelim,
+                summary = attendanceSummary,
+                students = students,
+                settings = settings
+            )
+        } else {
+            prelim
+        }
     }
 
     private fun normalizeTeacherLookup(s: String): String =
@@ -581,8 +593,14 @@ object MonthlyReturnPlanner {
             .toSet()
 
         return when (classId) {
-            "pre4" -> emptyList()
-            "pre5" -> students.filter { it.cls in preIds || it.cls == 0 }
+            "pre4" -> students.filter {
+                (it.cls in preIds || it.cls == 0) &&
+                    StudentProfileHelper.resolvePrePrimaryTier(it, settings) == PrePrimaryAgeTier.AGE_4_PLUS
+            }
+            "pre5" -> students.filter {
+                (it.cls in preIds || it.cls == 0) &&
+                    StudentProfileHelper.resolvePrePrimaryTier(it, settings) == PrePrimaryAgeTier.AGE_5_PLUS
+            }
             "1" -> students.filter { it.cls == 1 }
             "2" -> students.filter { it.cls == 2 }
             "3" -> students.filter { it.cls == 3 }
@@ -592,17 +610,6 @@ object MonthlyReturnPlanner {
         }
     }
 
-    internal fun isStudentGirl(st: Student): Boolean {
-        val raw = listOf(
-            st.x["GENDER"],
-            st.x["SEX"],
-            st.x["gender"],
-            st.x["sex"],
-            st.x["লিঙ্গ"]
-        ).firstOrNull { !it.isNullOrBlank() }?.trim()?.lowercase().orEmpty()
-        if (raw.contains("ছাত্রী") || raw.contains("মেয়ে") || raw.contains("বালিকা") ||
-            raw == "f" || raw == "female" || raw.contains("girl")
-        ) return true
-        return false
-    }
+    internal fun isStudentGirl(st: Student): Boolean =
+        StudentProfileHelper.isStudentGirl(st)
 }
