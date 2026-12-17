@@ -122,6 +122,7 @@ enum class NavSection(val route: String, val labelBn: String) {
     SEAT_PLAN("seat_plan", "আসন বিন্যাস (সিট প্ল্যান)"),
     TABULATION("tabulation", "ফলাফল টেবিল PDF"),
     RESULT_SUMMARY("result_summary", "ফলাফল সারসংক্ষেপ"),
+    TEMPLATE_MAKER("template_maker", "টেমপ্লেট মেকার"),
     ADMIT_CARD("admit_card", "প্রবেশপত্র PDF"),
     TESTIMONIAL("testimonial", "প্রশংসাপত্র মেকার"),
     MONTHLY_RETURN("monthly_return", "মাসিক রিটার্ন"),
@@ -2082,6 +2083,21 @@ class ResultMakerViewModel(
         _currentSection.value = NavSection.SETTINGS
     }
 
+    fun openAiApiKeySettings() {
+        val cur = _currentSection.value
+        if (cur != NavSection.SETTINGS) {
+            _settingsReturnSection.value = cur
+            captureToolReturnSection()
+        }
+        _settingsFocusRequest.value = SettingsFocusRequest(
+            groupKey = "aiproxy",
+            tabIndex = 0,
+            focusClassId = null
+        )
+        _editingStudent.value = null
+        _currentSection.value = NavSection.SETTINGS
+    }
+
     fun consumeSettingsFocusRequest() {
         _settingsFocusRequest.value = null
     }
@@ -2421,6 +2437,16 @@ class ResultMakerViewModel(
         captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.RESULT_SUMMARY
+    }
+
+    fun openTemplateMaker() {
+        if (!activePermissions.value.canExportPdf) {
+            showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+            return
+        }
+        captureToolReturnSection()
+        _editingStudent.value = null
+        _currentSection.value = NavSection.TEMPLATE_MAKER
     }
 
     fun openTabulationPdfFromSheet(selectedClass: Int, mode: String, term: Int) {

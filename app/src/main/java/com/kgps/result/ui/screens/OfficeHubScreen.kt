@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventSeat
@@ -114,6 +115,7 @@ fun OfficeHubScreen(
     onOpenStudio: () -> Unit,
     onOpenTabulationPdf: () -> Unit,
     onOpenResultSummaryPdf: () -> Unit = {},
+    onOpenTemplateMaker: () -> Unit = {},
     onOpenAdmitCardPdf: () -> Unit,
     onOpenSeatPlanPdf: () -> Unit,
     onOpenBlankSheetPdf: () -> Unit,
@@ -226,7 +228,7 @@ fun OfficeHubScreen(
         )
     }
 
-    val adminModules = remember(canPrint, onOpenAttendance, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenSettings) {
+    val adminModules = remember(canPrint, onOpenAttendance, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenTemplateMaker, onOpenSettings) {
         listOf(
             OfficeModuleItem(
                 title = "দৈনিক হাজিরা ও প্রতিবেদন",
@@ -271,6 +273,17 @@ fun OfficeHubScreen(
                 enabled = canPrint,
                 testTag = "office_testimonial_btn",
                 onClick = onOpenTestimonialPdf
+            ),
+            OfficeModuleItem(
+                title = "টেমপ্লেট মেকার",
+                subtitle = "ছবি/PDF থেকে AI দিয়ে ফরমেট বানিয়ে PDF",
+                badgeText = "AI · নতুন",
+                icon = Icons.Rounded.AutoAwesome,
+                accent = IndigoOffice,
+                softBg = IndigoSoft,
+                enabled = canPrint,
+                testTag = "office_template_maker_btn",
+                onClick = onOpenTemplateMaker
             ),
             OfficeModuleItem(
                 title = "বিদ্যালয় সেটিংস",

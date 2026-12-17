@@ -1,0 +1,493 @@
+package com.kgps.result
+
+import java.util.UUID
+
+enum class TemplatePageSize(val labelBn: String, val shortBn: String, val widthPt: Int, val heightPt: Int) {
+    A4("A4 (২১০×২৯৭ মিমি)", "A4", 595, 842),
+    LEGAL("লিগ্যাল (৮.৫×১৪ ইঞ্চি)", "Legal", 612, 1008);
+
+    companion object {
+        fun fromName(raw: String?): TemplatePageSize =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: A4
+    }
+}
+
+enum class TemplateOrientation(val labelBn: String, val shortBn: String) {
+    PORTRAIT("পোর্ট্রেট (লম্বা)", "পোর্ট্রেট"),
+    LANDSCAPE("ল্যান্ডস্কেপ (চওড়া)", "ল্যান্ডস্কেপ");
+
+    companion object {
+        fun fromName(raw: String?): TemplateOrientation =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: PORTRAIT
+    }
+}
+
+enum class TemplateAlign(val labelBn: String) {
+    LEFT("বামে"),
+    CENTER("মাঝখানে"),
+    RIGHT("ডানে");
+
+    companion object {
+        fun fromName(raw: String?): TemplateAlign =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: CENTER
+    }
+}
+
+enum class TemplateDataSource(val labelBn: String, val shortBn: String) {
+    STUDENTS("শিক্ষার্থী তালিকা (প্রোফাইল ও ফলাফল)", "শিক্ষার্থী"),
+    CLASS_SUMMARY("শ্রেণিভিত্তিক পরিসংখ্যান ও ফলাফল", "শ্রেণি সারাংশ"),
+    ATTENDANCE_CLASS("শ্রেণিভিত্তিক মাসিক হাজিরা", "মাসিক হাজিরা"),
+    CHILD_SURVEY("শিশু জরিপ তালিকা", "শিশু জরিপ"),
+    CUSTOM_BLANK("ফাঁকা / স্থির ছক (হাতে পূরণ)", "ফাঁকা ছক");
+
+    companion object {
+        fun fromName(raw: String?): TemplateDataSource =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: STUDENTS
+    }
+}
+
+enum class TemplateTotalMode(val labelBn: String) {
+    NONE("নেই (ফাঁকা)"),
+    LABEL("লেবেল (মোট)"),
+    SUM("যোগফল"),
+    AVG("গড়"),
+    COUNT("সংখ্যা গণনা"),
+    PASS_RATE("কৃতকার্যের হার"),
+    CUSTOM("নিজস্ব লেখা");
+
+    companion object {
+        fun fromName(raw: String?): TemplateTotalMode =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: NONE
+    }
+}
+
+data class TemplateFieldOption(
+    val key: String,
+    val labelBn: String
+)
+
+data class TemplateHeaderLine(
+    val text: String,
+    val fontPt: Float = 11f,
+    val bold: Boolean = false,
+    val align: TemplateAlign = TemplateAlign.CENTER,
+    val underline: Boolean = false,
+    val spaceAfterPt: Float = 2f
+)
+
+data class TemplateMetaItem(
+    val label: String,
+    val valueTemplate: String,
+    val align: TemplateAlign = TemplateAlign.LEFT,
+    val weight: Float = 1f
+)
+
+data class TemplateMetaRow(
+    val items: List<TemplateMetaItem>,
+    val spaceAfterPt: Float = 4f
+)
+
+data class TemplateTextBlock(
+    val text: String,
+    val fontPt: Float = 9.5f,
+    val bold: Boolean = false,
+    val align: TemplateAlign = TemplateAlign.LEFT,
+    val spaceAfterPt: Float = 5f
+)
+
+data class TemplateColumnGroup(
+    val label: String,
+    val startCol: Int,
+    val span: Int
+)
+
+data class TemplateColumnDef(
+    val id: String = "c_${UUID.randomUUID().toString().take(6)}",
+    val header: String,
+    val widthWeight: Float = 1.0f,
+    val fieldKey: String = "",
+    val align: TemplateAlign = TemplateAlign.CENTER,
+    val bold: Boolean = false,
+    val totalMode: TemplateTotalMode = TemplateTotalMode.NONE,
+    val totalCustomText: String = ""
+)
+
+data class TemplateSignatureSlot(
+    val title: String = "প্রধান শিক্ষকের স্বাক্ষর",
+    val subtitleLines: List<String> = emptyList(),
+    val showLine: Boolean = true,
+    val useHeadSignatureImage: Boolean = false,
+    val showDate: Boolean = false,
+    val dateText: String = "",
+    val align: TemplateAlign = TemplateAlign.CENTER
+)
+
+data class SavedTemplate(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "নতুন টেমপ্লেট",
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val pageSize: TemplatePageSize = TemplatePageSize.A4,
+    val orientation: TemplateOrientation = TemplateOrientation.PORTRAIT,
+    val linkMargins: Boolean = true,
+    val marginTopIn: Float = 0.45f,
+    val marginBottomIn: Float = 0.45f,
+    val marginLeftIn: Float = 0.45f,
+    val marginRightIn: Float = 0.45f,
+    val showPageBorder: Boolean = false,
+    val showLeftLogo: Boolean = true,
+    val leftLogoAsset: ResultSummaryHeaderAsset = ResultSummaryHeaderAsset.GOVT_SEAL,
+    val showRightLogo: Boolean = true,
+    val rightLogoAsset: ResultSummaryHeaderAsset = ResultSummaryHeaderAsset.DPE_LOGO,
+    val logoColorMode: ResultSummaryLogoColorMode = ResultSummaryLogoColorMode.COLOR,
+    val logoSizePt: Float = 48f,
+    val showHeader: Boolean = true,
+    val headerLines: List<TemplateHeaderLine> = emptyList(),
+    val showPadDivider: Boolean = true,
+    val padDividerStyle: ResultSummaryPadLineStyle = ResultSummaryPadLineStyle.DOUBLE,
+    val padDividerGapBelowPt: Float = 12f,
+    val titleLines: List<TemplateHeaderLine> = emptyList(),
+    val metaRows: List<TemplateMetaRow> = emptyList(),
+    val introBlocks: List<TemplateTextBlock> = emptyList(),
+    val showTable: Boolean = true,
+    val dataSource: TemplateDataSource = TemplateDataSource.STUDENTS,
+    val headerGroups: List<TemplateColumnGroup> = emptyList(),
+    val columns: List<TemplateColumnDef> = emptyList(),
+    val minBlankRows: Int = 8,
+    val fixedRows: List<List<String>> = emptyList(),
+    val showTotalRow: Boolean = false,
+    val totalLabelSpan: Int = 1,
+    val totalLabel: String = "মোট",
+    val tableFontPt: Float = 9.5f,
+    val headerFontPt: Float = 9.5f,
+    val rowHeightPt: Float = 24f,
+    val headerHeightPt: Float = 28f,
+    val headerShading: Boolean = true,
+    val zebraStriping: Boolean = false,
+    val borderWidthPt: Float = 0.65f,
+    val tableTopGapPt: Float = 8f,
+    val closingBlocks: List<TemplateTextBlock> = emptyList(),
+    val showSignatures: Boolean = true,
+    val signatureTopGapPt: Float = 48f,
+    val signatureSlots: List<TemplateSignatureSlot> = emptyList(),
+    val showFooter: Boolean = false,
+    val footerLeft: String = "",
+    val footerCenter: String = "",
+    val footerRight: String = "",
+    val showPageNumbers: Boolean = true,
+    val numeralMode: TabulationNumeralMode = TabulationNumeralMode.BENGALI,
+    val colorMode: ResultSummaryColorMode = ResultSummaryColorMode.BW,
+    val accentHex: String = "",
+    val bnFontId: String = "",
+    val enFontId: String = "",
+    val aiSummaryNote: String = "",
+    val selectedClassId: Int? = null,
+    val selectedTerm: Int = 3,
+    val selectedYearKey: String = "",
+    val attendanceYear: Int = 0,
+    val attendanceMonth: Int = 0,
+    val cellOverrides: Map<String, String> = emptyMap()
+) {
+    val pageWidthPt: Int
+        get() = if (orientation == TemplateOrientation.PORTRAIT) pageSize.widthPt else pageSize.heightPt
+
+    val pageHeightPt: Int
+        get() = if (orientation == TemplateOrientation.PORTRAIT) pageSize.heightPt else pageSize.widthPt
+
+    val safeMarginTopPt: Float get() = marginTopIn.coerceIn(0.20f, 1.60f) * 72f
+    val safeMarginBottomPt: Float get() = marginBottomIn.coerceIn(0.20f, 1.60f) * 72f
+    val safeMarginLeftPt: Float get() = marginLeftIn.coerceIn(0.20f, 1.60f) * 72f
+    val safeMarginRightPt: Float get() = marginRightIn.coerceIn(0.20f, 1.60f) * 72f
+    val safeLogoSizePt: Float get() = logoSizePt.coerceIn(28f, 88f)
+    val safePadDividerGapBelowPt: Float get() = padDividerGapBelowPt.coerceIn(4f, 80f)
+    val safeTableFontPt: Float get() = tableFontPt.coerceIn(6.5f, 14f)
+    val safeHeaderFontPt: Float get() = headerFontPt.coerceIn(6.5f, 14f)
+    val safeRowHeightPt: Float get() = rowHeightPt.coerceIn(16f, 64f)
+    val safeHeaderHeightPt: Float get() = headerHeightPt.coerceIn(18f, 72f)
+    val safeBorderWidthPt: Float get() = borderWidthPt.coerceIn(0.35f, 1.8f)
+    val safeTableTopGapPt: Float get() = tableTopGapPt.coerceIn(2f, 48f)
+    val safeSignatureTopGapPt: Float get() = signatureTopGapPt.coerceIn(18f, 160f)
+    val safeMinBlankRows: Int get() = minBlankRows.coerceIn(1, 60)
+}
+
+object TemplateFieldCatalog {
+
+    val PLACEHOLDER_CHIPS: List<Pair<String, String>> = listOf(
+        "বিদ্যালয়" to "{{school_name}}",
+        "ঠিকানা" to "{{school_address}}",
+        "শিক্ষাবর্ষ" to "{{year}}",
+        "শ্রেণি" to "{{class_name}}",
+        "পরীক্ষা" to "{{exam_name}}",
+        "তারিখ" to "{{today}}",
+        "মাস" to "{{month_name}}",
+        "শ্রেণি শিক্ষক" to "{{class_teacher}}",
+        "প্রধান শিক্ষক" to "{{head_name}}",
+        "মোট শিক্ষার্থী" to "{{total_students}}",
+        "পৃষ্ঠা নং" to "{{page_num}}/{{page_count}}"
+    )
+
+    private val COMMON_OPTIONS = listOf(
+        TemplateFieldOption("", "ফাঁকা (হাতে পূরণ)"),
+        TemplateFieldOption("serial", "ক্রমিক নং")
+    )
+
+    private val STUDENT_BASE_OPTIONS = listOf(
+        TemplateFieldOption("roll", "রোল নং"),
+        TemplateFieldOption("name", "শিক্ষার্থীর নাম"),
+        TemplateFieldOption("class_short", "শ্রেণি (সংক্ষিপ্ত)"),
+        TemplateFieldOption("class_name", "শ্রেণি (পূর্ণ নাম)"),
+        TemplateFieldOption("father", "পিতার নাম"),
+        TemplateFieldOption("mother", "মাতার নাম"),
+        TemplateFieldOption("guardian", "অভিভাবকের নাম"),
+        TemplateFieldOption("dob", "জন্মতারিখ"),
+        TemplateFieldOption("gender", "ছাত্র / ছাত্রী"),
+        TemplateFieldOption("religion", "ধর্ম"),
+        TemplateFieldOption("mobile", "মোবাইল নং"),
+        TemplateFieldOption("village", "গ্রাম"),
+        TemplateFieldOption("post", "ডাকঘর"),
+        TemplateFieldOption("union", "ইউনিয়ন"),
+        TemplateFieldOption("upazila", "উপজেলা"),
+        TemplateFieldOption("district", "জেলা"),
+        TemplateFieldOption("full_address", "পূর্ণ ঠিকানা"),
+        TemplateFieldOption("email", "ইমেইল"),
+        TemplateFieldOption("admission_date", "ভর্তির তারিখ"),
+        TemplateFieldOption("special_needs", "বিশেষ চাহিদা"),
+        TemplateFieldOption("total_marks", "মোট প্রাপ্ত নম্বর"),
+        TemplateFieldOption("max_marks", "পূর্ণমান"),
+        TemplateFieldOption("percentage", "শতকরা নম্বর (%)"),
+        TemplateFieldOption("grade", "গ্রেড"),
+        TemplateFieldOption("merit_rank", "মেধাক্রম"),
+        TemplateFieldOption("result_status", "ফলাফল (উত্তীর্ণ/অনুত্তীর্ণ)"),
+        TemplateFieldOption("attendance_pct", "উপস্থিতির হার (%)"),
+        TemplateFieldOption("present_days", "মোট উপস্থিত দিন"),
+        TemplateFieldOption("working_days", "মোট কার্যদিবস"),
+        TemplateFieldOption("remark", "মন্তব্য")
+    )
+
+    private val CLASS_SUMMARY_OPTIONS = listOf(
+        TemplateFieldOption("class_short", "শ্রেণি"),
+        TemplateFieldOption("class_name", "পূর্ণ শ্রেণির নাম"),
+        TemplateFieldOption("class_teacher", "শ্রেণি শিক্ষক"),
+        TemplateFieldOption("total_students", "মোট শিক্ষার্থী"),
+        TemplateFieldOption("boys", "ছাত্র"),
+        TemplateFieldOption("girls", "ছাত্রী"),
+        TemplateFieldOption("muslim", "ইসলাম"),
+        TemplateFieldOption("hindu", "হিন্দু"),
+        TemplateFieldOption("other_religion", "অন্যান্য ধর্ম"),
+        TemplateFieldOption("special_needs", "বিশেষ চাহিদা"),
+        TemplateFieldOption("appeared", "অংশগ্রহণকারী"),
+        TemplateFieldOption("absent", "অনুপস্থিত"),
+        TemplateFieldOption("passed", "কৃতকার্য"),
+        TemplateFieldOption("failed", "অকৃতকার্য"),
+        TemplateFieldOption("pass_rate", "কৃতকার্যের হার (%)")
+    )
+
+    private val ATTENDANCE_OPTIONS = listOf(
+        TemplateFieldOption("class_short", "শ্রেণি"),
+        TemplateFieldOption("working_days", "মোট কার্যদিবস"),
+        TemplateFieldOption("enrolled_boys", "ভর্তি ছাত্র"),
+        TemplateFieldOption("enrolled_girls", "ভর্তি ছাত্রী"),
+        TemplateFieldOption("enrolled_total", "মোট ভর্তি"),
+        TemplateFieldOption("avg_present_boys", "গড় উপস্থিত ছাত্র"),
+        TemplateFieldOption("avg_present_girls", "গড় উপস্থিত ছাত্রী"),
+        TemplateFieldOption("avg_present_total", "মোট গড় উপস্থিতি"),
+        TemplateFieldOption("rate_boys", "ছাত্র হার (%)"),
+        TemplateFieldOption("rate_girls", "ছাত্রী হার (%)"),
+        TemplateFieldOption("rate_total", "মোট হার (%)")
+    )
+
+    private val CHILD_SURVEY_OPTIONS = listOf(
+        TemplateFieldOption("house_no", "খানা নং"),
+        TemplateFieldOption("name", "শিশুর নাম"),
+        TemplateFieldOption("father", "পিতার নাম"),
+        TemplateFieldOption("mother", "মাতার নাম"),
+        TemplateFieldOption("dob", "জন্মতারিখ"),
+        TemplateFieldOption("birth_reg_no", "জন্ম নিবন্ধন নং"),
+        TemplateFieldOption("gender", "বালক / বালিকা"),
+        TemplateFieldOption("religion", "ধর্ম"),
+        TemplateFieldOption("village", "গ্রাম"),
+        TemplateFieldOption("mobile", "মোবাইল নং"),
+        TemplateFieldOption("special_needs", "বিশেষ চাহিদা")
+    )
+
+    fun optionsFor(
+        source: TemplateDataSource,
+        settings: Settings,
+        selectedClassId: Int? = null
+    ): List<TemplateFieldOption> = when (source) {
+        TemplateDataSource.STUDENTS -> {
+            val subjectClass = selectedClassId ?: 3
+            val subOptions = subjectsFor(subjectClass, "ইসলাম", settings)
+                .distinctBy { it.key }
+                .map { TemplateFieldOption("sub:${it.key}", "বিষয়: ${it.bn}") }
+            val customOptions = settings.customFields
+                .filter { it.key.isNotBlank() && it.label.isNotBlank() }
+                .map { TemplateFieldOption("custom:${it.key}", "কাস্টম: ${it.label}") }
+            COMMON_OPTIONS + STUDENT_BASE_OPTIONS + subOptions + customOptions
+        }
+
+        TemplateDataSource.CLASS_SUMMARY -> COMMON_OPTIONS + CLASS_SUMMARY_OPTIONS
+        TemplateDataSource.ATTENDANCE_CLASS -> COMMON_OPTIONS + ATTENDANCE_OPTIONS
+        TemplateDataSource.CHILD_SURVEY -> COMMON_OPTIONS + CHILD_SURVEY_OPTIONS
+        TemplateDataSource.CUSTOM_BLANK -> COMMON_OPTIONS
+    }
+
+    fun validKeysFor(source: TemplateDataSource, settings: Settings): Set<String> {
+        val base = optionsFor(source, settings, selectedClassId = 3).map { it.key }.toMutableSet()
+        if (source == TemplateDataSource.STUDENTS) {
+            listOf(1, 2, 3, 4, 5).forEach { cls ->
+                subjectsFor(cls, "ইসলাম", settings).forEach { base.add("sub:${it.key}") }
+            }
+        }
+        return base
+    }
+
+    fun labelFor(key: String, source: TemplateDataSource, settings: Settings): String {
+        if (key.isBlank() || key == "blank") return "ফাঁকা (হাতে পূরণ)"
+        return optionsFor(source, settings).firstOrNull { it.key == key }?.labelBn ?: key
+    }
+
+    fun isKnownAutoMappedKey(key: String): Boolean {
+        val k = key.trim()
+        return k.isNotEmpty() && k != "blank"
+    }
+}
+
+object TemplateStarterCatalog {
+
+    fun studentRosterStarter(bnFontId: String = "", enFontId: String = ""): SavedTemplate = SavedTemplate(
+        id = "starter_student_roster",
+        name = "শিক্ষার্থী তথ্য ও তালিকা ছক",
+        orientation = TemplateOrientation.LANDSCAPE,
+        marginTopIn = 0.38f,
+        marginBottomIn = 0.38f,
+        marginLeftIn = 0.40f,
+        marginRightIn = 0.40f,
+        logoSizePt = 44f,
+        headerLines = listOf(
+            TemplateHeaderLine("{{school_name}}", fontPt = 14.5f, bold = true, spaceAfterPt = 2f),
+            TemplateHeaderLine("{{school_address}}", fontPt = 10.0f, bold = false, spaceAfterPt = 1f)
+        ),
+        showPadDivider = true,
+        padDividerStyle = ResultSummaryPadLineStyle.DOUBLE,
+        padDividerGapBelowPt = 10f,
+        titleLines = listOf(
+            TemplateHeaderLine("শিক্ষার্থী তালিকা — {{year}} খ্রি.", fontPt = 12f, bold = true, underline = true, spaceAfterPt = 4f)
+        ),
+        metaRows = listOf(
+            TemplateMetaRow(
+                items = listOf(
+                    TemplateMetaItem("শ্রেণি:", "{{class_name}}", TemplateAlign.LEFT, 1f),
+                    TemplateMetaItem("শ্রেণি শিক্ষক:", "{{class_teacher}}", TemplateAlign.CENTER, 1.2f),
+                    TemplateMetaItem("তারিখ:", "{{today}}", TemplateAlign.RIGHT, 0.8f)
+                )
+            )
+        ),
+        dataSource = TemplateDataSource.STUDENTS,
+        columns = listOf(
+            TemplateColumnDef("c1", "ক্রমিক", 0.55f, "serial", TemplateAlign.CENTER),
+            TemplateColumnDef("c2", "রোল", 0.55f, "roll", TemplateAlign.CENTER),
+            TemplateColumnDef("c3", "শিক্ষার্থীর নাম", 1.80f, "name", TemplateAlign.LEFT, bold = true),
+            TemplateColumnDef("c4", "পিতার নাম", 1.55f, "father", TemplateAlign.LEFT),
+            TemplateColumnDef("c5", "মাতার নাম", 1.55f, "mother", TemplateAlign.LEFT),
+            TemplateColumnDef("c6", "জন্মতারিখ", 1.00f, "dob", TemplateAlign.CENTER),
+            TemplateColumnDef("c7", "মোবাইল নং", 1.15f, "mobile", TemplateAlign.CENTER),
+            TemplateColumnDef("c8", "স্বাক্ষর / মন্তব্য", 1.15f, "", TemplateAlign.CENTER)
+        ),
+        rowHeightPt = 24f,
+        headerHeightPt = 28f,
+        signatureSlots = listOf(
+            TemplateSignatureSlot("শ্রেণি শিক্ষকের স্বাক্ষর"),
+            TemplateSignatureSlot(
+                title = "প্রধান শিক্ষকের স্বাক্ষর",
+                subtitleLines = listOf("{{head_name}}", "{{school_name}}"),
+                useHeadSignatureImage = true
+            )
+        ),
+        showFooter = true,
+        footerLeft = "মোট শিক্ষার্থী: {{total_students}} জন",
+        showPageNumbers = true,
+        bnFontId = bnFontId,
+        enFontId = enFontId
+    )
+
+    fun classSummaryStarter(bnFontId: String = "", enFontId: String = ""): SavedTemplate = SavedTemplate(
+        id = "starter_class_summary",
+        name = "শ্রেণিভিত্তিক পরিসংখ্যান ও ফলাফল",
+        orientation = TemplateOrientation.PORTRAIT,
+        headerLines = listOf(
+            TemplateHeaderLine("{{school_name}}", fontPt = 14.0f, bold = true, spaceAfterPt = 2f),
+            TemplateHeaderLine("{{school_address}}", fontPt = 10.0f, bold = false, spaceAfterPt = 1f)
+        ),
+        titleLines = listOf(
+            TemplateHeaderLine("{{exam_name}} — {{year}} খ্রি.", fontPt = 11.5f, bold = true, spaceAfterPt = 6f)
+        ),
+        dataSource = TemplateDataSource.CLASS_SUMMARY,
+        headerGroups = listOf(
+            TemplateColumnGroup("শিক্ষার্থী সংখ্যা", startCol = 2, span = 3),
+            TemplateColumnGroup("ফলাফল বিবরণী", startCol = 5, span = 4)
+        ),
+        columns = listOf(
+            TemplateColumnDef("c1", "ক্রমিক", 0.55f, "serial", TemplateAlign.CENTER),
+            TemplateColumnDef("c2", "শ্রেণি", 0.80f, "class_short", TemplateAlign.CENTER, bold = true),
+            TemplateColumnDef("c3", "ছাত্র", 0.70f, "boys", TemplateAlign.CENTER, totalMode = TemplateTotalMode.SUM),
+            TemplateColumnDef("c4", "ছাত্রী", 0.70f, "girls", TemplateAlign.CENTER, totalMode = TemplateTotalMode.SUM),
+            TemplateColumnDef("c5", "মোট", 0.75f, "total_students", TemplateAlign.CENTER, bold = true, totalMode = TemplateTotalMode.SUM),
+            TemplateColumnDef("c6", "অংশগ্রহণকারী", 0.95f, "appeared", TemplateAlign.CENTER, totalMode = TemplateTotalMode.SUM),
+            TemplateColumnDef("c7", "কৃতকার্য", 0.75f, "passed", TemplateAlign.CENTER, totalMode = TemplateTotalMode.SUM),
+            TemplateColumnDef("c8", "অকৃতকার্য", 0.75f, "failed", TemplateAlign.CENTER, totalMode = TemplateTotalMode.SUM),
+            TemplateColumnDef("c9", "হার", 0.75f, "pass_rate", TemplateAlign.CENTER, bold = true, totalMode = TemplateTotalMode.PASS_RATE)
+        ),
+        showTotalRow = true,
+        totalLabelSpan = 2,
+        totalLabel = "মোট",
+        rowHeightPt = 32f,
+        headerHeightPt = 38f,
+        signatureSlots = listOf(
+            TemplateSignatureSlot(
+                title = "প্রধান শিক্ষকের স্বাক্ষর",
+                subtitleLines = listOf("{{head_name}}", "{{head_title}}", "{{school_name}}"),
+                useHeadSignatureImage = true,
+                align = TemplateAlign.CENTER
+            )
+        ),
+        signatureTopGapPt = 64f,
+        bnFontId = bnFontId,
+        enFontId = enFontId
+    )
+
+    fun blankFormStarter(bnFontId: String = "", enFontId: String = ""): SavedTemplate = SavedTemplate(
+        id = UUID.randomUUID().toString(),
+        name = "নতুন খালি ছক",
+        orientation = TemplateOrientation.PORTRAIT,
+        headerLines = listOf(
+            TemplateHeaderLine("{{school_name}}", fontPt = 14.0f, bold = true, spaceAfterPt = 2f),
+            TemplateHeaderLine("{{school_address}}", fontPt = 10.0f, bold = false, spaceAfterPt = 1f)
+        ),
+        titleLines = listOf(
+            TemplateHeaderLine("তথ্য ছক — {{year}} খ্রি.", fontPt = 11.5f, bold = true, spaceAfterPt = 4f)
+        ),
+        dataSource = TemplateDataSource.CUSTOM_BLANK,
+        columns = listOf(
+            TemplateColumnDef("c1", "ক্রমিক নং", 0.65f, "serial"),
+            TemplateColumnDef("c2", "বিবরণ / নাম", 2.0f, "", TemplateAlign.LEFT),
+            TemplateColumnDef("c3", "তথ্য", 1.4f, ""),
+            TemplateColumnDef("c4", "মন্তব্য", 1.2f, "")
+        ),
+        minBlankRows = 12,
+        rowHeightPt = 28f,
+        signatureSlots = listOf(
+            TemplateSignatureSlot(
+                title = "প্রধান শিক্ষকের স্বাক্ষর",
+                subtitleLines = listOf("{{head_name}}", "{{school_name}}"),
+                useHeadSignatureImage = true
+            )
+        ),
+        bnFontId = bnFontId,
+        enFontId = enFontId
+    )
+
+    fun defaultStarters(bnFontId: String = "", enFontId: String = ""): List<SavedTemplate> = listOf(
+        studentRosterStarter(bnFontId, enFontId),
+        classSummaryStarter(bnFontId, enFontId)
+    )
+}

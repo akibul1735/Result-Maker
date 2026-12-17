@@ -1,0 +1,681 @@
+package com.kgps.result
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+import kotlin.math.ceil
+import kotlin.math.max
+
+data class TemplateRuntimeContext(
+    val settings: Settings,
+    val resolvedYearText: String,
+    val students: List<Student>,
+    val attendanceSummary: AttendanceMonthReportSummary? = null,
+    val surveyChildren: List<SurveyChildRecord> = emptyList(),
+    val surveyHouseholds: List<SurveyHousehold> = emptyList(),
+    val headTeacherName: String = "",
+    val headTeacherTitle: String = "প্রধান শিক্ষক",
+    val todayFormattedRaw: String = "",
+    val allowedClassIds: List<Int>? = null
+)
+
+data class TemplateResolvedRow(
+    val index: Int,
+    val cells: List<String>
+)
+
+data class TemplatePageSlice(
+    val pageIndex: Int,
+    val totalPages: Int,
+    val rowStart: Int,
+    val rowEndExclusive: Int,
+    val includeHeader: Boolean,
+    val includeTotals: Boolean,
+    val includeClosingAndSignatures: Boolean
+)
+
+data class TemplateDocumentSpec(
+    val template: SavedTemplate,
+    val pageWidthPt: Int,
+    val pageHeightPt: Int,
+    val resolvedYearDisplay: String,
+    val headerLines: List<TemplateHeaderLine>,
+    val titleLines: List<TemplateHeaderLine>,
+    val metaRows: List<TemplateMetaRow>,
+    val introBlocks: List<TemplateTextBlock>,
+    val columns: List<TemplateColumnDef>,
+    val headerGroups: List<TemplateColumnGroup>,
+    val rows: List<TemplateResolvedRow>,
+    val totalCells: List<String>,
+    val closingBlocks: List<TemplateTextBlock>,
+    val signatureSlots: List<TemplateSignatureSlot>,
+    val footerLeft: String,
+    val footerCenter: String,
+    val footerRight: String,
+    val bnFontId: String,
+    val enFontId: String,
+    val pages: List<TemplatePageSlice>,
+    val mappedColumnCount: Int,
+    val unmappedColumnCount: Int
+)
+
+object TemplateMakerPlanner {
+
+    fun termDisplayName(term: Int): String = when (term) {
+        1 -> "প্রথম প্রান্তিক মূল্যায়ন"
+        2 -> "দ্বিতীয় প্রান্তিক মূল্যায়ন"
+        3 -> "তৃতীয় প্রান্তিক মূল্যায়ন"
+        0 -> "বার্ষিক চূড়ান্ত মূল্যায়ন"
+        else -> "পরীক্ষার ফলাফল"
+    }
+
+    fun sourceTermFor(term: Int): ResultSummaryDataSourceTerm = when (term) {
+        1 -> ResultSummaryDataSourceTerm.TERM_1
+        2 -> ResultSummaryDataSourceTerm.TERM_2
+        3 -> ResultSummaryDataSourceTerm.TERM_3
+        0 -> ResultSummaryDataSourceTerm.ANNUAL
+        else -> ResultSummaryDataSourceTerm.TERM_3
+    }
+
+    fun buildDocumentSpec(
+        template: SavedTemplate,
+        runtime: TemplateRuntimeContext
+    ): TemplateDocumentSpec {
+        val mode = template.numeralMode
+        val settings = runtime.settings
+        val rawYear = runtime.resolvedYearText.trim().ifBlank { settings.year.trim() }.ifBlank { "২০২৬" }
+        val yearDisplay = ResultSummaryPlanner.formatDigits(rawYear, mode)
+        val orderedClasses = ResultSummaryPlanner.orderedClassIds(settings, runtime.allowedClassIds)
+        val allowedSet = orderedClasses.toSet()
+        val scopedStudents = runtime.students
+            .filter { it.cls in allowedSet }
+            .filter { template.selectedClassId == null || it.cls == template.selectedClassId }
+            .sortedWith(compareBy({ classSortOrder(it.cls, settings) }, { it.roll }, { it.name }))
+
+        val rankedByStudentId = hashMapOf<String, RankedStudentResult>()
+        val evalByClass = scopedStudents.groupBy { it.cls }
+        evalByClass.forEach { (_, clsStudents) ->
+            ResultRulesEngine.rankClassStudents(
+                classStudents = clsStudents,
+                rules = settings.resultRules,
+                scopedTerm = template.selectedTerm.coerceIn(0, 3),
+                settings = settings
+            ).forEach { rankedByStudentId[it.student.id] = it }
+        }
+
+        val summaryRows = orderedClasses.map { cls ->
+            ResultSummaryPlanner.fetchRowForClass(
+                classId = cls,
+                students = runtime.students,
+                settings = settings,
+                sourceTerm = sourceTermFor(template.selectedTerm),
+                included = true
+            )
+        }
+        val summaryTotals = summaryRows.fold(intArrayOf(0, 0, 0, 0)) { acc, r ->
+            val t = ResultSummaryPlanner.parseNonNegativeInt(r.totalText) ?: 0
+            val a = ResultSummaryPlanner.parseNonNegativeInt(r.appearedText) ?: 0
+            val p = ResultSummaryPlanner.parseNonNegativeInt(r.passedText) ?: 0
+            val f = (a - p).coerceAtLeast(0)
+            acc[0] += t
+            acc[1] += a
+            acc[2] += p
+            acc[3] += f
+            acc
+        }
+
+        val boysCount = scopedStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.BOY }
+        val girlsCount = scopedStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.GIRL }
+        val classTeacher = template.selectedClassId?.let { settings.teachers[it].orEmpty().trim() }.orEmpty()
+        val classTeacherMobile = template.selectedClassId?.let { settings.teacherMobiles[it].orEmpty().trim() }.orEmpty()
+        val monthLabel = runtime.attendanceSummary?.monthTitleBn?.ifBlank {
+            if (template.attendanceMonth in 1..12) returnMonthNameBn(template.attendanceMonth) else ""
+        }.orEmpty()
+        val workingDaysText = runtime.attendanceSummary?.workingDays?.takeIf { it > 0 }?.let {
+            ResultSummaryPlanner.formatDigits(it.toString(), mode)
+        }.orEmpty()
+
+        val placeholders = linkedMapOf(
+            "school_name" to settings.school.trim().ifBlank { "সরকারি প্রাথমিক বিদ্যালয়" },
+            "school_address" to settings.schoolAddress.trim(),
+            "year" to yearDisplay,
+            "today" to ResultSummaryPlanner.formatDigits(runtime.todayFormattedRaw.trim(), mode),
+            "class_name" to (template.selectedClassId?.let { classNameBn(it, settings) } ?: "সকল শ্রেণি"),
+            "class_short" to (template.selectedClassId?.let { classShortBn(it, settings) } ?: "সকল"),
+            "class_teacher" to classTeacher,
+            "class_teacher_mobile" to ResultSummaryPlanner.formatDigits(classTeacherMobile, mode),
+            "exam_name" to termDisplayName(template.selectedTerm),
+            "month_name" to monthLabel,
+            "head_name" to runtime.headTeacherName.trim(),
+            "head_title" to runtime.headTeacherTitle.trim().ifBlank { "প্রধান শিক্ষক" },
+            "total_students" to ResultSummaryPlanner.formatDigits(scopedStudents.size.toString(), mode),
+            "total_boys" to ResultSummaryPlanner.formatDigits(boysCount.toString(), mode),
+            "total_girls" to ResultSummaryPlanner.formatDigits(girlsCount.toString(), mode),
+            "total_appeared" to ResultSummaryPlanner.formatDigits(summaryTotals[1].toString(), mode),
+            "total_passed" to ResultSummaryPlanner.formatDigits(summaryTotals[2].toString(), mode),
+            "total_failed" to ResultSummaryPlanner.formatDigits(summaryTotals[3].toString(), mode),
+            "overall_pass_rate" to ResultSummaryPlanner.formatRate(
+                summaryTotals[2].takeIf { summaryTotals[1] > 0 },
+                summaryTotals[1].takeIf { it > 0 },
+                mode,
+                ResultSummaryRatePrecision.INTEGER
+            ),
+            "working_days" to workingDaysText
+        )
+
+        val safeColumns = template.columns.take(18).ifEmpty {
+            listOf(
+                TemplateColumnDef("c1", "ক্রমিক", 0.6f, "serial"),
+                TemplateColumnDef("c2", "বিবরণ", 2.0f, "", TemplateAlign.LEFT),
+                TemplateColumnDef("c3", "মন্তব্য", 1.2f, "")
+            )
+        }
+        val safeGroups = sanitizeHeaderGroups(template.headerGroups, safeColumns.size)
+
+        val rawRows = buildDataRows(
+            template = template,
+            columns = safeColumns,
+            settings = settings,
+            scopedStudents = scopedStudents,
+            allStudents = runtime.students,
+            orderedClasses = orderedClasses,
+            rankedByStudentId = rankedByStudentId,
+            summaryRows = summaryRows,
+            attendanceSummary = runtime.attendanceSummary,
+            surveyChildren = runtime.surveyChildren,
+            surveyHouseholds = runtime.surveyHouseholds,
+            mode = mode
+        )
+
+        val resolvedRows = rawRows.mapIndexed { rIdx, cells ->
+            val withOverrides = cells.mapIndexed { cIdx, autoVal ->
+                val overrideKey = "${rIdx}_${safeColumns[cIdx].id}"
+                val ov = template.cellOverrides[overrideKey]
+                if (ov != null) ov else autoVal
+            }
+            TemplateResolvedRow(rIdx, withOverrides)
+        }
+
+        val totalCells = if (template.showTable && template.showTotalRow) {
+            computeTotalRow(template, safeColumns, resolvedRows, summaryTotals, mode)
+        } else {
+            emptyList()
+        }
+
+        val headerLines = template.headerLines.map { it.copy(text = resolvePlaceholders(it.text, placeholders)) }
+        val titleLines = template.titleLines.map { it.copy(text = resolvePlaceholders(it.text, placeholders)) }
+        val metaRows = template.metaRows.map { row ->
+            row.copy(items = row.items.map { item ->
+                item.copy(
+                    label = resolvePlaceholders(item.label, placeholders),
+                    valueTemplate = resolvePlaceholders(item.valueTemplate, placeholders)
+                )
+            })
+        }
+        val introBlocks = template.introBlocks.map { it.copy(text = resolvePlaceholders(it.text, placeholders)) }
+        val closingBlocks = template.closingBlocks.map { it.copy(text = resolvePlaceholders(it.text, placeholders)) }
+        val signatureSlots = template.signatureSlots.map { slot ->
+            slot.copy(
+                title = resolvePlaceholders(slot.title, placeholders),
+                subtitleLines = slot.subtitleLines
+                    .map { resolvePlaceholders(it, placeholders).trim() }
+                    .filter { it.isNotEmpty() },
+                dateText = resolvePlaceholders(slot.dateText, placeholders)
+            )
+        }
+
+        val pages = paginate(
+            template = template,
+            headerLines = headerLines,
+            titleLines = titleLines,
+            metaRows = metaRows,
+            introBlocks = introBlocks,
+            hasHeaderGroups = safeGroups.isNotEmpty(),
+            rowCount = if (template.showTable) resolvedRows.size else 0,
+            closingBlocks = closingBlocks,
+            signatureSlots = signatureSlots
+        )
+
+        val nonSerialCols = safeColumns.filterNot { it.fieldKey == "serial" }
+        val mappedCount = nonSerialCols.count { TemplateFieldCatalog.isKnownAutoMappedKey(it.fieldKey) }
+        val unmappedCount = (nonSerialCols.size - mappedCount).coerceAtLeast(0)
+
+        return TemplateDocumentSpec(
+            template = template,
+            pageWidthPt = template.pageWidthPt,
+            pageHeightPt = template.pageHeightPt,
+            resolvedYearDisplay = yearDisplay,
+            headerLines = headerLines,
+            titleLines = titleLines,
+            metaRows = metaRows,
+            introBlocks = introBlocks,
+            columns = safeColumns,
+            headerGroups = safeGroups,
+            rows = resolvedRows,
+            totalCells = totalCells,
+            closingBlocks = closingBlocks,
+            signatureSlots = signatureSlots,
+            footerLeft = resolvePlaceholders(template.footerLeft, placeholders),
+            footerCenter = resolvePlaceholders(template.footerCenter, placeholders),
+            footerRight = resolvePlaceholders(template.footerRight, placeholders),
+            bnFontId = template.bnFontId.ifBlank { settings.pdfFont.ifBlank { "noto_serif" } },
+            enFontId = template.enFontId.ifBlank { settings.pdfEnglishFont.ifBlank { "times_new_roman" } },
+            pages = pages,
+            mappedColumnCount = mappedCount,
+            unmappedColumnCount = unmappedCount
+        )
+    }
+
+    fun resolvePlaceholders(raw: String, values: Map<String, String>): String {
+        if (!raw.contains("{{")) return raw
+        var out = raw
+        values.forEach { (k, v) ->
+            out = out.replace("{{$k}}", v)
+        }
+        return out
+    }
+
+    fun sanitizeHeaderGroups(groups: List<TemplateColumnGroup>, colCount: Int): List<TemplateColumnGroup> {
+        if (groups.isEmpty() || colCount <= 1) return emptyList()
+        val used = BooleanArray(colCount)
+        val out = mutableListOf<TemplateColumnGroup>()
+        groups.sortedBy { it.startCol }.forEach { g ->
+            val label = g.label.trim()
+            if (label.isEmpty() || g.span < 2) return@forEach
+            val start = g.startCol
+            val end = start + g.span - 1
+            if (start < 0 || end >= colCount) return@forEach
+            if ((start..end).any { used[it] }) return@forEach
+            (start..end).forEach { used[it] = true }
+            out.add(TemplateColumnGroup(label, start, g.span))
+        }
+        return out
+    }
+
+    private fun buildDataRows(
+        template: SavedTemplate,
+        columns: List<TemplateColumnDef>,
+        settings: Settings,
+        scopedStudents: List<Student>,
+        allStudents: List<Student>,
+        orderedClasses: List<Int>,
+        rankedByStudentId: Map<String, RankedStudentResult>,
+        summaryRows: List<ResultSummaryRowEntry>,
+        attendanceSummary: AttendanceMonthReportSummary?,
+        surveyChildren: List<SurveyChildRecord>,
+        surveyHouseholds: List<SurveyHousehold>,
+        mode: TabulationNumeralMode
+    ): List<List<String>> {
+        if (!template.showTable) return emptyList()
+        val rows = mutableListOf<List<String>>()
+        when (template.dataSource) {
+            TemplateDataSource.STUDENTS -> {
+                val term = template.selectedTerm.coerceIn(0, 3)
+                scopedStudents.forEachIndexed { idx, student ->
+                    val ranked = rankedByStudentId[student.id]
+                    rows.add(columns.map { col ->
+                        resolveStudentField(idx + 1, student, ranked, col.fieldKey, term, settings, mode)
+                    })
+                }
+            }
+
+            TemplateDataSource.CLASS_SUMMARY -> {
+                val summaryByClass = summaryRows.associateBy { it.classId }
+                orderedClasses.forEachIndexed { idx, cls ->
+                    val clsStudents = allStudents.filter { it.cls == cls }
+                    val sr = summaryByClass[cls]
+                    rows.add(columns.map { col ->
+                        resolveClassSummaryField(idx + 1, cls, clsStudents, sr, col.fieldKey, settings, mode)
+                    })
+                }
+            }
+
+            TemplateDataSource.ATTENDANCE_CLASS -> {
+                val attRows = attendanceSummary?.classRows.orEmpty()
+                attRows.forEachIndexed { idx, ar ->
+                    rows.add(columns.map { col ->
+                        resolveAttendanceField(idx + 1, ar, col.fieldKey, mode)
+                    })
+                }
+            }
+
+            TemplateDataSource.CHILD_SURVEY -> {
+                val hhById = surveyHouseholds.associateBy { it.id }
+                val sortedChildren = surveyChildren.sortedWith(
+                    compareBy({ hhById[it.householdId]?.houseNo.orEmpty() }, { it.name })
+                )
+                sortedChildren.forEachIndexed { idx, child ->
+                    val hh = hhById[child.householdId]
+                    rows.add(columns.map { col ->
+                        resolveSurveyField(idx + 1, child, hh, col.fieldKey, mode)
+                    })
+                }
+            }
+
+            TemplateDataSource.CUSTOM_BLANK -> {
+                template.fixedRows.forEachIndexed { idx, fixed ->
+                    rows.add(columns.mapIndexed { cIdx, col ->
+                        val v = fixed.getOrNull(cIdx).orEmpty()
+                        if (v.isNotEmpty()) v
+                        else if (col.fieldKey == "serial") ResultSummaryPlanner.formatDigits((idx + 1).toString(), mode)
+                        else ""
+                    })
+                }
+            }
+        }
+
+        val targetMin = if (template.dataSource == TemplateDataSource.CUSTOM_BLANK) template.safeMinBlankRows else 0
+        while (rows.size < targetMin) {
+            val idx = rows.size + 1
+            rows.add(columns.map { col ->
+                if (col.fieldKey == "serial") ResultSummaryPlanner.formatDigits(idx.toString(), mode) else ""
+            })
+        }
+        return rows
+    }
+
+    private fun resolveStudentField(
+        serial: Int,
+        s: Student,
+        ranked: RankedStudentResult?,
+        key: String,
+        term: Int,
+        settings: Settings,
+        mode: TabulationNumeralMode
+    ): String {
+        val k = key.trim()
+        if (k.isEmpty() || k == "blank") return ""
+        if (k.startsWith("custom:")) {
+            return s.x[k.removePrefix("custom:")].orEmpty().trim()
+        }
+        if (k.startsWith("sub:")) {
+            val subKey = k.removePrefix("sub:")
+            return resolveStudentSubjectMark(s, subKey, term, mode)
+        }
+        val eval = ranked?.eval
+        val tSuffix = if (term in 1..3) term else 3
+        val raw = when (k) {
+            "serial" -> serial.toString()
+            "roll" -> s.roll.toString()
+            "name" -> s.name.trim()
+            "class_short" -> classShortBn(s.cls, settings)
+            "class_name" -> classNameBn(s.cls, settings)
+            "father" -> s.x[X_KEY_FATHER].orEmpty().trim()
+            "mother" -> s.x[X_KEY_MOTHER].orEmpty().trim()
+            "guardian" -> s.guardian.trim().ifBlank { s.x[X_KEY_FATHER].orEmpty().trim() }
+            "dob" -> s.x[X_KEY_DOB].orEmpty().trim()
+            "gender" -> StudentGender.fromRaw(s.x[X_KEY_GENDER])?.labelBn ?: s.x[X_KEY_GENDER].orEmpty().trim()
+            "religion" -> s.religion.trim()
+            "mobile" -> s.mobile.trim()
+            "village" -> s.village.trim()
+            "post" -> s.post.trim()
+            "union" -> s.union.trim()
+            "upazila" -> s.upazila.trim()
+            "district" -> s.district.trim()
+            "full_address" -> listOf(s.village, s.post, s.union, s.upazila, s.district)
+                .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+            "email" -> s.x[X_KEY_EMAIL].orEmpty().trim()
+            "admission_date" -> s.x[X_KEY_ADMISSION_DATE].orEmpty().trim()
+            "special_needs" -> s.x[X_KEY_SPECIAL_NEEDS].orEmpty().trim()
+            "total_marks" -> if (eval != null && eval.hasAnyData) formatNumber(eval.obtainedAvgTotal) else ""
+            "max_marks" -> if (eval != null && eval.hasAnyData) formatNumber(eval.maxTotal) else ""
+            "percentage" -> if (eval != null && eval.hasAnyData) "${formatNumber(eval.pct)}%" else ""
+            "grade" -> if (eval != null && eval.hasAnyData) eval.grade else ""
+            "merit_rank" -> if (ranked != null && ranked.eval.hasAnyData && ranked.rank > 0) ranked.rank.toString() else ""
+            "result_status" -> when {
+                eval == null || !eval.hasAnyData -> ""
+                eval.isPromoted -> "উত্তীর্ণ"
+                else -> "অনুত্তীর্ণ"
+            }
+            "attendance_pct" -> eval?.attendancePct?.let { "${formatNumber(it)}%" }.orEmpty()
+            "present_days" -> s.x["PRES_$tSuffix"].orEmpty().trim()
+            "working_days" -> s.x["DAYS_$tSuffix"].orEmpty().trim()
+            "remark" -> s.x["REM_$tSuffix"].orEmpty().trim()
+            else -> ""
+        }
+        return if (k == "email" || k == "grade") raw else ResultSummaryPlanner.formatDigits(raw, mode)
+    }
+
+    private fun resolveStudentSubjectMark(s: Student, subKey: String, term: Int, mode: TabulationNumeralMode): String {
+        val terms = if (term in 1..3) listOf(term) else listOf(1, 2, 3)
+        val totals = terms.mapNotNull { t ->
+            val prefix = "${subKey}_${t}_"
+            val entries = s.m.filterKeys { it.startsWith(prefix) }
+            if (entries.isEmpty()) null
+            else entries["${prefix}TOTAL"] ?: entries.values.sum()
+        }
+        if (totals.isEmpty()) return ""
+        val value = if (term in 1..3) totals.first() else totals.average()
+        return ResultSummaryPlanner.formatDigits(formatNumber(value), mode)
+    }
+
+    private fun resolveClassSummaryField(
+        serial: Int,
+        cls: Int,
+        clsStudents: List<Student>,
+        sr: ResultSummaryRowEntry?,
+        key: String,
+        settings: Settings,
+        mode: TabulationNumeralMode
+    ): String {
+        val k = key.trim()
+        val total = clsStudents.size
+        val boys = clsStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.BOY }
+        val girls = clsStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.GIRL }
+        val muslim = clsStudents.count { it.religion.contains("ইসলাম") || it.religion.contains("Islam", true) }
+        val hindu = clsStudents.count { it.religion.contains("হিন্দু") || it.religion.contains("Hindu", true) }
+        val otherRel = (total - muslim - hindu).coerceAtLeast(0)
+        val special = clsStudents.count { it.x[X_KEY_SPECIAL_NEEDS].orEmpty().isNotBlank() && it.x[X_KEY_SPECIAL_NEEDS] != "NONE" }
+        val appeared = ResultSummaryPlanner.parseNonNegativeInt(sr?.appearedText)
+        val passed = ResultSummaryPlanner.parseNonNegativeInt(sr?.passedText)
+        val failed = if (appeared != null && passed != null) (appeared - passed).coerceAtLeast(0) else null
+        val absent = if (appeared != null) (total - appeared).coerceAtLeast(0) else null
+
+        val raw = when (k) {
+            "serial" -> serial.toString()
+            "class_short" -> classShortBn(cls, settings)
+            "class_name" -> classNameBn(cls, settings)
+            "class_teacher" -> settings.teachers[cls].orEmpty().trim()
+            "total_students" -> total.toString()
+            "boys" -> boys.toString()
+            "girls" -> girls.toString()
+            "muslim" -> muslim.toString()
+            "hindu" -> hindu.toString()
+            "other_religion" -> otherRel.toString()
+            "special_needs" -> special.toString()
+            "appeared" -> appeared?.toString().orEmpty()
+            "absent" -> absent?.toString().orEmpty()
+            "passed" -> passed?.toString().orEmpty()
+            "failed" -> failed?.toString().orEmpty()
+            "pass_rate" -> ResultSummaryPlanner.formatRate(passed, appeared, mode, ResultSummaryRatePrecision.INTEGER)
+            else -> ""
+        }
+        return if (k == "pass_rate") raw else ResultSummaryPlanner.formatDigits(raw, mode)
+    }
+
+    private fun resolveAttendanceField(
+        serial: Int,
+        ar: AttendanceClassMonthlySummary,
+        key: String,
+        mode: TabulationNumeralMode
+    ): String {
+        val raw = when (key.trim()) {
+            "serial" -> serial.toString()
+            "class_short" -> ar.bucket.shortBn.ifBlank { ar.bucket.labelBn }
+            "working_days" -> ar.workingDays.toString()
+            "enrolled_boys" -> ar.enrolled.boys.toString()
+            "enrolled_girls" -> ar.enrolled.girls.toString()
+            "enrolled_total" -> ar.enrolled.total.toString()
+            "avg_present_boys" -> formatNumber(ar.avgPresent.boys)
+            "avg_present_girls" -> formatNumber(ar.avgPresent.girls)
+            "avg_present_total" -> formatNumber(ar.avgPresent.total)
+            "rate_boys" -> "${formatNumber(ar.ratePct.boysPct)}%"
+            "rate_girls" -> "${formatNumber(ar.ratePct.girlsPct)}%"
+            "rate_total" -> "${formatNumber(ar.ratePct.totalPct)}%"
+            else -> ""
+        }
+        return ResultSummaryPlanner.formatDigits(raw, mode)
+    }
+
+    private fun resolveSurveyField(
+        serial: Int,
+        c: SurveyChildRecord,
+        hh: SurveyHousehold?,
+        key: String,
+        mode: TabulationNumeralMode
+    ): String {
+        val raw = when (key.trim()) {
+            "serial" -> serial.toString()
+            "house_no" -> hh?.houseNo.orEmpty()
+            "name" -> c.name
+            "father" -> c.fatherName
+            "mother" -> c.motherName
+            "dob" -> c.dob
+            "birth_reg_no" -> c.birthRegNo
+            "gender" -> if (c.gender == SurveyGender.UNKNOWN) "" else c.gender.labelBn
+            "religion" -> c.religion
+            "village" -> c.village.ifBlank { hh?.village.orEmpty() }
+            "mobile" -> c.mobile.ifBlank { hh?.mobile.orEmpty() }
+            "special_needs" -> if (c.specialNeeds.name == "NONE") "" else c.specialNeeds.name
+            else -> ""
+        }
+        return ResultSummaryPlanner.formatDigits(raw, mode)
+    }
+
+    private fun computeTotalRow(
+        template: SavedTemplate,
+        columns: List<TemplateColumnDef>,
+        rows: List<TemplateResolvedRow>,
+        summaryTotals: IntArray,
+        mode: TabulationNumeralMode
+    ): List<String> = columns.mapIndexed { idx, col ->
+        when (col.totalMode) {
+            TemplateTotalMode.NONE -> ""
+            TemplateTotalMode.LABEL -> col.totalCustomText.ifBlank { template.totalLabel.ifBlank { "মোট" } }
+            TemplateTotalMode.CUSTOM -> ResultSummaryPlanner.formatDigits(col.totalCustomText, mode)
+            TemplateTotalMode.COUNT -> {
+                val cnt = rows.count { it.cells.getOrNull(idx).orEmpty().isNotBlank() }
+                ResultSummaryPlanner.formatDigits(cnt.toString(), mode)
+            }
+            TemplateTotalMode.SUM -> {
+                val nums = rows.mapNotNull { parseDouble(it.cells.getOrNull(idx)) }
+                if (nums.isEmpty()) "" else ResultSummaryPlanner.formatDigits(formatNumber(nums.sum()), mode)
+            }
+            TemplateTotalMode.AVG -> {
+                val nums = rows.mapNotNull { parseDouble(it.cells.getOrNull(idx)) }
+                if (nums.isEmpty()) "" else ResultSummaryPlanner.formatDigits(formatNumber(nums.average()), mode)
+            }
+            TemplateTotalMode.PASS_RATE -> {
+                val appearedIdx = columns.indexOfFirst { it.fieldKey == "appeared" }
+                val passedIdx = columns.indexOfFirst { it.fieldKey == "passed" }
+                val appSum = if (appearedIdx >= 0) {
+                    rows.mapNotNull { ResultSummaryPlanner.parseNonNegativeInt(it.cells.getOrNull(appearedIdx)) }.sum()
+                } else summaryTotals[1]
+                val passSum = if (passedIdx >= 0) {
+                    rows.mapNotNull { ResultSummaryPlanner.parseNonNegativeInt(it.cells.getOrNull(passedIdx)) }.sum()
+                } else summaryTotals[2]
+                ResultSummaryPlanner.formatRate(
+                    passSum.takeIf { appSum > 0 },
+                    appSum.takeIf { it > 0 },
+                    mode,
+                    ResultSummaryRatePrecision.INTEGER
+                )
+            }
+        }
+    }
+
+    private fun parseDouble(raw: String?): Double? {
+        val cleaned = fromBn(raw.orEmpty()).trim().replace(",", "").removeSuffix("%")
+        return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
+
+    private fun formatNumber(value: Double): String {
+        if (!value.isFinite()) return ""
+        val bd = BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP)
+        return if (bd.compareTo(BigDecimal.ZERO) == 0) "0" else bd.stripTrailingZeros().toPlainString()
+    }
+
+    internal fun paginate(
+        template: SavedTemplate,
+        headerLines: List<TemplateHeaderLine>,
+        titleLines: List<TemplateHeaderLine>,
+        metaRows: List<TemplateMetaRow>,
+        introBlocks: List<TemplateTextBlock>,
+        hasHeaderGroups: Boolean,
+        rowCount: Int,
+        closingBlocks: List<TemplateTextBlock>,
+        signatureSlots: List<TemplateSignatureSlot>
+    ): List<TemplatePageSlice> {
+        val footerReserve = if (template.showFooter || template.showPageNumbers) 20f else 0f
+        val bodyH = (template.pageHeightPt - template.safeMarginTopPt - template.safeMarginBottomPt - footerReserve)
+            .coerceAtLeast(160f)
+
+        val headerLinesH = if (template.showHeader) {
+            headerLines.sumOf { (it.fontPt * 1.32f + it.spaceAfterPt).toDouble() }.toFloat()
+        } else 0f
+        val logoH = if (template.showHeader && (template.showLeftLogo || template.showRightLogo)) {
+            template.safeLogoSizePt + 4f
+        } else 0f
+        val headerBandH = max(headerLinesH, logoH)
+        val dividerH = if (template.showHeader) template.safePadDividerGapBelowPt + (if (template.showPadDivider) 5f else 0f) else 0f
+        val titleH = titleLines.sumOf { (it.fontPt * 1.35f + it.spaceAfterPt).toDouble() }.toFloat()
+        val metaH = metaRows.sumOf { (15f + it.spaceAfterPt).toDouble() }.toFloat()
+        val introH = introBlocks.sumOf { b ->
+            val estLines = max(1, ceil(b.text.length / 72.0).toInt())
+            (estLines * b.fontPt * 1.35f + b.spaceAfterPt).toDouble()
+        }.toFloat()
+        val firstPageTopH = headerBandH + dividerH + titleH + metaH + introH +
+            (if (template.showTable) template.safeTableTopGapPt else 0f)
+
+        val closingH = closingBlocks.sumOf { b ->
+            val estLines = max(1, ceil(b.text.length / 72.0).toInt())
+            (estLines * b.fontPt * 1.35f + b.spaceAfterPt).toDouble()
+        }.toFloat()
+        val maxSubLines = signatureSlots.maxOfOrNull { it.subtitleLines.size } ?: 0
+        val hasSigImg = signatureSlots.any { it.useHeadSignatureImage }
+        val sigH = if (template.showSignatures && signatureSlots.isNotEmpty()) {
+            template.safeSignatureTopGapPt + (if (hasSigImg) 26f else 8f) + 18f + maxSubLines * 11f
+        } else 0f
+        val tailH = closingH + sigH
+
+        if (!template.showTable) {
+            return listOf(TemplatePageSlice(0, 1, 0, 0, includeHeader = true, includeTotals = false, includeClosingAndSignatures = true))
+        }
+
+        val tHeaderH = if (hasHeaderGroups) max(template.safeHeaderHeightPt, 34f) else template.safeHeaderHeightPt
+        val rowH = template.safeRowHeightPt
+        val totalH = if (template.showTotalRow) max(rowH, 22f) else 0f
+
+        val rawSlices = mutableListOf<TemplatePageSlice>()
+        var cursor = 0
+        var pageIdx = 0
+        while (pageIdx < 40) {
+            val isFirst = pageIdx == 0
+            val avail = if (isFirst) (bodyH - firstPageTopH - tHeaderH).coerceAtLeast(rowH) else (bodyH - tHeaderH).coerceAtLeast(rowH)
+            val remaining = rowCount - cursor
+            val fitRows = (avail / rowH).toInt().coerceAtLeast(1)
+            val take = remaining.coerceAtMost(fitRows)
+            val nextCursor = cursor + take
+            val isLastData = nextCursor >= rowCount
+            val usedAfterRows = take * rowH + (if (isLastData) totalH else 0f)
+            val fitsTail = isLastData && (usedAfterRows + tailH <= avail + 6f)
+            val fitsTotal = isLastData && (take * rowH + totalH <= avail + 4f)
+
+            if (isLastData && !fitsTotal && take > 1) {
+                rawSlices.add(TemplatePageSlice(pageIdx, 1, cursor, nextCursor - 1, isFirst, includeTotals = false, includeClosingAndSignatures = false))
+                cursor = nextCursor - 1
+            } else {
+                rawSlices.add(TemplatePageSlice(pageIdx, 1, cursor, nextCursor, isFirst, includeTotals = isLastData, includeClosingAndSignatures = fitsTail))
+                cursor = nextCursor
+                if (isLastData) {
+                    if (!fitsTail && tailH > 1f) {
+                        rawSlices.add(TemplatePageSlice(pageIdx + 1, 1, rowCount, rowCount, includeHeader = false, includeTotals = false, includeClosingAndSignatures = true))
+                    }
+                    break
+                }
+            }
+            pageIdx++
+        }
+        val count = rawSlices.size.coerceAtLeast(1)
+        return rawSlices.mapIndexed { i, s -> s.copy(pageIndex = i, totalPages = count) }
+    }
+}
