@@ -317,7 +317,9 @@ fun BulkSheetScreen(
             when {
                 preset.isMarkMode ->
                     permissions.allSubjects || permissions.effectiveSubjects().isNotEmpty() || permissions.canViewOtherSubjects
-                preset.id in listOf("attendance", "traits", "remarks") -> permissions.canEditAttendance
+                preset.id in listOf("attendance", "three_term_attendance", "traits", "remarks") -> permissions.canEditAttendance
+                preset.id == "class_attendance_summary" ->
+                    permissions.canEditAttendance || permissions.allSubjects || permissions.canViewOtherSubjects
                 preset.id == "info" -> permissions.canManageStudents
                 else -> true
             }
@@ -336,6 +338,9 @@ fun BulkSheetScreen(
     val useBnDigits = sheetState.useBnDigits
     var isEditMode by remember { mutableStateOf(false) }
     var activeFilter by remember { mutableStateOf(SheetRowFilter.ALL) }
+    var valueFilter by remember { mutableStateOf(SheetValueFilterState()) }
+    var valueFilterDialogOpen by remember { mutableStateOf(false) }
+    var lastValueFilterGroup by remember { mutableStateOf(valueFilterGroupKey(mode)) }
     var absentTapMode by remember { mutableStateOf(false) }
     var traitBatchSelectMode by remember { mutableStateOf(false) }
     var selectedTraitStudentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -346,10 +351,15 @@ fun BulkSheetScreen(
     var activeTraitMenuCellKey by remember { mutableStateOf<String?>(null) }
 
     var attBatchFillMode by remember { mutableStateOf(false) }
+    var batchAttTerm by remember { mutableStateOf(term) }
     var selectedAttStudentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchWorkingDaysInput by remember { mutableStateOf("") }
     var batchPresentDaysInput by remember { mutableStateOf("") }
     var remarkPickerStudent by remember { mutableStateOf<Student?>(null) }
+
+    LaunchedEffect(term) {
+        batchAttTerm = term
+    }
 
     LaunchedEffect(activeCls, mode) {
         absentTapMode = false
@@ -390,6 +400,13 @@ fun BulkSheetScreen(
         if (isReadOnlySheetMode(mode) && isEditMode) {
             isEditMode = false
         }
+        val nextGroup = valueFilterGroupKey(mode)
+        val groupChanged = nextGroup != lastValueFilterGroup
+        lastValueFilterGroup = nextGroup
+        valueFilter = sanitizeValueFilterForMode(valueFilter, mode, groupChanged)
+        if (groupChanged || availableValueMetricsForMode(mode).isEmpty()) {
+            valueFilterDialogOpen = false
+        }
     }
 
     var classMenuOpen by remember { mutableStateOf(false) }
@@ -413,7 +430,7 @@ fun BulkSheetScreen(
         if (isReadOnlySheetMode(mode) || col.isComputedSubTotal || col.isComputedSubAvg) return false
         return when {
             col.isMark && col.markSubKey != null -> permissions.canEditSubject(col.markSubKey)
-            col.xKey != null && (mode == "attendance" || mode == "traits") -> permissions.canEditAttendance
+            col.xKey != null && (mode == "attendance" || mode == "three_term_attendance" || mode == "traits") -> permissions.canEditAttendance
             col.xKey != null || col.infoFieldKey != null -> permissions.canManageStudents
             else -> false
         }
@@ -446,11 +463,78 @@ fun BulkSheetScreen(
             }
         }
     }
-    val displayedStudents = remember(classStudents, activeFilter, mode, term, subKey, visibleSubKeys, classActiveTerms, settings) {
+    val rankedByStudentId = remember(mode, classStudents, settings.resultRules, settings) {
+        if (mode == "final_view") {
+            ResultRulesEngine.rankMapForClass(
+                classStudents = classStudents,
+                rules = settings.resultRules,
+                settings = settings
+            )
+        } else {
+            emptyMap()
+        }
+    }
+    val availableValueMetrics = remember(mode) { availableValueMetricsForMode(mode) }
+    val statusFilteredStudents = remember(classStudents, activeFilter, mode, term, subKey, visibleSubKeys, classActiveTerms, settings) {
         if (activeFilter == SheetRowFilter.ALL) classStudents
         else classStudents.filter { st ->
             matchesSheetRowFilter(st, activeFilter, mode, term, subKey, visibleSubKeys, classActiveTerms, settings)
         }
+    }
+    val displayedStudents = remember(
+        statusFilteredStudents,
+        valueFilter,
+        mode,
+        term,
+        subKey,
+        visibleSubKeys,
+        classActiveTerms,
+        settings,
+        rankedByStudentId,
+        activeSub
+    ) {
+        applyValueFilterAndSort(
+            items = statusFilteredStudents,
+            filter = valueFilter,
+            tieBreakKey = { it.roll }
+        ) { st ->
+            extractStudentMetricValue(
+                student = st,
+                mode = mode,
+                term = term,
+                subKey = subKey,
+                visibleSubKeys = visibleSubKeys,
+                classActiveTerms = classActiveTerms,
+                settings = settings,
+                metric = valueFilter.metric,
+                precomputedEval = rankedByStudentId[st.id]?.eval,
+                activeSubFallback = activeSub
+            )
+        }
+    }
+    val allClassAttendanceSummaries = remember(mode, students, allowedClasses, settings) {
+        if (!isAttendanceSheetMode(mode)) emptyList()
+        else {
+            val byClass = students.groupBy { it.cls }
+            allowedClasses.map { c ->
+                BulkSheetAttendanceCalc.computeClassAttendance(c, byClass[c].orEmpty(), settings)
+            }
+        }
+    }
+    val activeClassAttendanceSummary = remember(allClassAttendanceSummaries, activeCls, classStudents, settings) {
+        allClassAttendanceSummaries.firstOrNull { it.cls == activeCls }
+            ?: BulkSheetAttendanceCalc.computeClassAttendance(activeCls, classStudents, settings)
+    }
+    val schoolAttendanceSummary = remember(allClassAttendanceSummaries) {
+        BulkSheetAttendanceCalc.computeSchoolAttendanceTotal(allClassAttendanceSummaries)
+    }
+    val displayedClassAttendanceSummaries = remember(mode, allClassAttendanceSummaries, valueFilter) {
+        if (mode != "class_attendance_summary") emptyList()
+        else applyValueFilterAndSort(
+            items = allClassAttendanceSummaries,
+            filter = valueFilter,
+            tieBreakKey = { it.cls }
+        ) { extractClassAttendanceMetricValue(it, valueFilter.metric) }
     }
 
     val registeredCustomKeySet = remember(settings.customFields) { settings.customFields.map { it.key }.toSet() }
@@ -759,6 +843,13 @@ fun BulkSheetScreen(
                 SheetColDef("DAYS_$term", "কার্যদিবস", "সর্বোচ্চ ${fmtSheetDigits("365")}", max = 365, width = 96.dp, xKey = "DAYS_$term"),
                 SheetColDef("PRES_$term", "উপস্থিতি", "সর্বোচ্চ ${fmtSheetDigits("365")}", max = 365, width = 96.dp, xKey = "PRES_$term")
             )
+            "three_term_attendance" -> buildList {
+                (1..3).forEach { t ->
+                    add(SheetColDef("DAYS_$t", "কার্য.", "দিন", max = 365, width = ATT_3T_DAYS_COL_W, xKey = "DAYS_$t"))
+                    add(SheetColDef("PRES_$t", "উপ.", "দিন", max = 365, width = ATT_3T_PRES_COL_W, xKey = "PRES_$t"))
+                }
+            }
+            "class_attendance_summary" -> emptyList()
             "traits" -> listOf(
                 SheetColDef("ACT_$term", "সক্রিয়তা", "হালকা চেপে ধরুন", width = 94.dp, xKey = "ACT_$term", isNumeric = false, isTraitCycle = true),
                 SheetColDef("DISC_$term", "শৃঙ্খলা", "হালকা চেপে ধরুন", width = 94.dp, xKey = "DISC_$term", isNumeric = false, isTraitCycle = true),
@@ -939,11 +1030,16 @@ fun BulkSheetScreen(
     val canPasteCurrentSheet = cols.any { isColumnEditable(it) }
     val sheetListState = rememberLazyListState()
     val remarksListState = rememberLazyListState()
-    val activeListState = if (mode == "remarks") remarksListState else sheetListState
+    val classAttListState = rememberLazyListState()
+    val activeListState = when (mode) {
+        "remarks" -> remarksListState
+        "class_attendance_summary" -> classAttListState
+        else -> sheetListState
+    }
     val anySelectorMenuOpen = classMenuOpen || termMenuOpen || modeMenuOpen || subjectMenuOpen
     var floatingBarVisible by remember { mutableStateOf(true) }
 
-    LaunchedEffect(activeCls, mode, activeFilter) {
+    LaunchedEffect(activeCls, mode, activeFilter, valueFilter) {
         floatingBarVisible = true
     }
     LaunchedEffect(anySelectorMenuOpen) {
@@ -1092,7 +1188,7 @@ fun BulkSheetScreen(
                                 )
                             }
                         }
-                    } else if (mode == "attendance" && permissions.canEditAttendance) {
+                    } else if ((mode == "attendance" || mode == "three_term_attendance") && permissions.canEditAttendance) {
                         Surface(
                             onClick = {
                                 val next = !attBatchFillMode
@@ -1446,9 +1542,14 @@ fun BulkSheetScreen(
             }
         }
 
-        // Filter chip bar (সব, ফেইল, পাস, ০, অনুপস্থিত, ফাঁকা, আংশিক) — auto-hides on scroll down
+        // Filter chip bar (High/Low মান ফিল্টার + সব, ফেইল, পাস, ০, অনুপস্থিত, ফাঁকা, আংশিক) — auto-hides on scroll down
+        val hasFilterableContent = if (mode == "class_attendance_summary") {
+            allClassAttendanceSummaries.isNotEmpty()
+        } else {
+            classStudents.isNotEmpty()
+        }
         AnimatedVisibility(
-            visible = classStudents.isNotEmpty() && !traitBatchSelectMode && !attBatchFillMode && floatingBarVisible,
+            visible = hasFilterableContent && !traitBatchSelectMode && !attBatchFillMode && floatingBarVisible,
             enter = expandVertically(tween(180)) + fadeIn(tween(150)),
             exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
         ) {
@@ -1457,7 +1558,44 @@ fun BulkSheetScreen(
                 activeFilter = activeFilter,
                 counts = filterCounts,
                 formatDigits = { fmtSheetDigits(it) },
-                onSelectFilter = { activeFilter = it }
+                onSelectFilter = { activeFilter = it },
+                leadingContent = if (availableValueMetrics.isNotEmpty()) {
+                    {
+                        BulkSheetValueFilterChips(
+                            valueFilter = valueFilter,
+                            availableMetrics = availableValueMetrics,
+                            formatDigits = { fmtSheetDigits(it) },
+                            onToggleSort = { nextOrder ->
+                                valueFilter = valueFilter.copy(sortOrder = nextOrder)
+                            },
+                            onOpenRangeDialog = { valueFilterDialogOpen = true },
+                            onClearAll = {
+                                valueFilter = valueFilter.resetAll(
+                                    availableValueMetrics.firstOrNull() ?: SheetValueMetric.PRIMARY_MARK
+                                )
+                            }
+                        )
+                    }
+                } else null
+            )
+        }
+
+        AnimatedVisibility(
+            visible = isAttendanceSheetMode(mode) && !traitBatchSelectMode && !attBatchFillMode && floatingBarVisible,
+            enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+        ) {
+            BulkSheetAttendanceSummaryStrip(
+                mode = mode,
+                term = term,
+                classSummary = activeClassAttendanceSummary,
+                schoolSummary = schoolAttendanceSummary,
+                canEditAttendance = permissions.canEditAttendance,
+                formatDigits = { fmtSheetDigits(it) },
+                onSelectMode = { nextMode ->
+                    focusManager.clearFocus(force = true)
+                    onChangeMode(nextMode)
+                }
             )
         }
 
@@ -1731,7 +1869,7 @@ fun BulkSheetScreen(
             }
         }
 
-        if (mode == "attendance" && attBatchFillMode && permissions.canEditAttendance && classStudents.isNotEmpty()) {
+        if ((mode == "attendance" || mode == "three_term_attendance") && attBatchFillMode && permissions.canEditAttendance && classStudents.isNotEmpty()) {
             val allAttSelected = selectedAttStudentIds.size == classStudents.size && classStudents.isNotEmpty()
             val cleanDaysStr = fromBn(batchWorkingDaysInput.trim())
             val cleanPresStr = fromBn(batchPresentDaysInput.trim())
@@ -1789,6 +1927,13 @@ fun BulkSheetScreen(
                         }
                     }
 
+                    if (mode == "three_term_attendance") {
+                        AttendanceBatchTermSelector(
+                            selectedTerm = batchAttTerm,
+                            onSelectTerm = { batchAttTerm = it }
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1843,7 +1988,7 @@ fun BulkSheetScreen(
                                 focusManager.clearFocus(force = true)
                                 onBatchPatchAttendance(
                                     selectedAttStudentIds,
-                                    term,
+                                    if (mode == "three_term_attendance") batchAttTerm else term,
                                     parsedDays,
                                     parsedPres
                                 )
@@ -1877,7 +2022,25 @@ fun BulkSheetScreen(
             border = BorderStroke(1.dp, SlateOutline),
             shape = RoundedCornerShape(12.dp)
         ) {
-            if (classStudents.isEmpty()) {
+            if (mode == "class_attendance_summary") {
+                ClassWiseAttendanceSheetView(
+                    allClassSummaries = allClassAttendanceSummaries,
+                    displayedSummaries = displayedClassAttendanceSummaries,
+                    isFiltered = valueFilter.isRangeActive,
+                    canOpenClassAttendance = permissions.canEditAttendance,
+                    listState = classAttListState,
+                    formatDigits = { fmtSheetDigits(it) },
+                    onOpenClassAttendance = { targetCls ->
+                        onSelectClass(targetCls)
+                        if (permissions.canEditAttendance) {
+                            onChangeMode("three_term_attendance")
+                        }
+                    },
+                    onResetFilter = {
+                        valueFilter = valueFilter.clearedRange()
+                    }
+                )
+            } else if (classStudents.isEmpty()) {
                 Column(
                     Modifier.fillMaxSize().padding(24.dp),
                     verticalArrangement = Arrangement.Center,
@@ -1899,13 +2062,21 @@ fun BulkSheetScreen(
                     )
                 }
             } else if (displayedStudents.isEmpty()) {
+                val emptyFilterMsg = when {
+                    activeFilter != SheetRowFilter.ALL && valueFilter.isRangeActive ->
+                        "\"${activeFilter.labelBn}\" ও মান ফিল্টারে (${valueFilter.formatRangeBadge(::fmtSheetDigits)}) কোনো শিক্ষার্থী পাওয়া যায়নি"
+                    valueFilter.isRangeActive ->
+                        "মান ফিল্টারে (${valueFilter.formatRangeBadge(::fmtSheetDigits)}) কোনো শিক্ষার্থী পাওয়া যায়নি"
+                    else ->
+                        "\"${activeFilter.labelBn}\" ফিল্টারে কোনো শিক্ষার্থী পাওয়া যায়নি"
+                }
                 Column(
                     Modifier.fillMaxSize().padding(24.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        "\"${activeFilter.labelBn}\" ফিল্টারে কোনো শিক্ষার্থী পাওয়া যায়নি",
+                        emptyFilterMsg,
                         color = SlateMuted,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1913,9 +2084,14 @@ fun BulkSheetScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
-                        onClick = { activeFilter = SheetRowFilter.ALL },
+                        onClick = {
+                            activeFilter = SheetRowFilter.ALL
+                            valueFilter = valueFilter.clearedRange()
+                        },
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.testTag("sheet_filter_reset_btn")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("sheet_filter_reset_btn")
                     ) {
                         Text("সব শিক্ষার্থী দেখুন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -1954,7 +2130,7 @@ fun BulkSheetScreen(
                 )
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    val headerHeight = if ((mode == "three_term" && activeSub != null) || mode == "all_both" || mode == "all_full_tab") 66.dp else 50.dp
+                    val headerHeight = if ((mode == "three_term" && activeSub != null) || mode == "three_term_attendance" || mode == "all_both" || mode == "all_full_tab") 66.dp else 50.dp
                     val evalSubsForFinal = remember(activeCls, settings.resultRules, settings) {
                         ResultRulesEngine.evaluatedSubjectsForClass(
                             cls = activeCls,
@@ -1977,6 +2153,11 @@ fun BulkSheetScreen(
                                 FinalResultSheetHeaderRow(
                                     evalSubs = evalSubsForFinal,
                                     useBnDigits = useBnDigits,
+                                    height = headerHeight
+                                )
+                            } else if (mode == "three_term_attendance") {
+                                ThreeTermAttendanceHeaderRow(
+                                    canEdit = permissions.canEditAttendance,
                                     height = headerHeight
                                 )
                             } else if (mode == "three_term" && activeSub != null) {
@@ -2264,18 +2445,6 @@ fun BulkSheetScreen(
                     }
                     HorizontalDivider(color = SlateOutline)
 
-                    val rankedByStudentId = remember(mode, classStudents, settings.resultRules, settings) {
-                        if (mode == "final_view") {
-                            ResultRulesEngine.rankMapForClass(
-                                classStudents = classStudents,
-                                rules = settings.resultRules,
-                                settings = settings
-                            )
-                        } else {
-                            emptyMap()
-                        }
-                    }
-
                     LazyColumn(
                         state = sheetListState,
                         contentPadding = PaddingValues(bottom = 72.dp),
@@ -2284,10 +2453,10 @@ fun BulkSheetScreen(
                         itemsIndexed(displayedStudents, key = { _, s -> s.id }) { rIdx, s ->
                             val rowHeight = 48.dp
                             val isTraitRowSelected = mode == "traits" && traitBatchSelectMode && (s.id in selectedTraitStudentIds)
-                            val isAttRowSelected = mode == "attendance" && attBatchFillMode && (s.id in selectedAttStudentIds)
+                            val isAttRowSelected = (mode == "attendance" || mode == "three_term_attendance") && attBatchFillMode && (s.id in selectedAttStudentIds)
                             val isRowSelected = isTraitRowSelected || isAttRowSelected
                             val isAnyBatchSelect = (mode == "traits" && traitBatchSelectMode && permissions.canEditAttendance) ||
-                                (mode == "attendance" && attBatchFillMode && permissions.canEditAttendance)
+                                ((mode == "attendance" || mode == "three_term_attendance") && attBatchFillMode && permissions.canEditAttendance)
                             Column {
                                 Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
                                     Row(
@@ -2304,7 +2473,7 @@ fun BulkSheetScreen(
                                                             selectedTraitStudentIds + s.id
                                                         }
                                                     }
-                                                    mode == "attendance" && attBatchFillMode && permissions.canEditAttendance -> {
+                                                    (mode == "attendance" || mode == "three_term_attendance") && attBatchFillMode && permissions.canEditAttendance -> {
                                                         selectedAttStudentIds = if (isAttRowSelected) {
                                                             selectedAttStudentIds - s.id
                                                         } else {
@@ -3026,6 +3195,17 @@ fun BulkSheetScreen(
                                                     width = 76.dp
                                                 )
                                             }
+                                            val attPresTerm = if (mode == "three_term_attendance") {
+                                                col.xKey?.removePrefix("PRES_")?.toIntOrNull()
+                                            } else null
+                                            if (attPresTerm != null) {
+                                                ThreeTermAttendanceStudentTermRateCell(
+                                                    student = s,
+                                                    term = attPresTerm,
+                                                    isRowSelected = isRowSelected,
+                                                    formatDigits = { fmtSheetDigits(it) }
+                                                )
+                                            }
                                             }
                                             }
                                         }
@@ -3227,11 +3407,28 @@ fun BulkSheetScreen(
                                                 if (isRowSelected) TealDark else TealPrimary,
                                                 bold = true
                                             )
+                                        } else if (mode == "three_term_attendance") {
+                                            ThreeTermAttendanceStudentSummaryCells(
+                                                student = s,
+                                                isRowSelected = isRowSelected,
+                                                formatDigits = { fmtSheetDigits(it) }
+                                            )
                                         }
                                         }
                                     }
                                 }
                                 HorizontalDivider(color = SlateOutline)
+                            }
+                        }
+                        if (mode == "attendance" || mode == "three_term_attendance") {
+                            item(key = "att_class_footer_${mode}_${activeCls}_${term}") {
+                                AttendanceClassFooterRow(
+                                    mode = mode,
+                                    term = term,
+                                    summary = activeClassAttendanceSummary,
+                                    hScroll = hScroll,
+                                    formatDigits = { fmtSheetDigits(it) }
+                                )
                             }
                         }
                     }
@@ -3282,6 +3479,21 @@ fun BulkSheetScreen(
                 onSelectMode = { m -> focusManager.clearFocus(force = true); onChangeMode(m) }
             )
         }
+    }
+
+    if (valueFilterDialogOpen && availableValueMetrics.isNotEmpty()) {
+        BulkSheetValueRangeDialog(
+            initialState = valueFilter,
+            availableMetrics = availableValueMetrics,
+            isAttendanceMode = isAttendanceSheetMode(mode),
+            useBnDigits = useBnDigits,
+            formatDigits = { fmtSheetDigits(it) },
+            onDismiss = { valueFilterDialogOpen = false },
+            onApply = { updated ->
+                valueFilter = updated
+                valueFilterDialogOpen = false
+            }
+        )
     }
 
     remarkPickerStudent?.let { targetStudent ->
@@ -3668,7 +3880,7 @@ private fun BulkRemarksPanel(
 }
 
 @Composable
-private fun SheetComputedHeader(
+internal fun SheetComputedHeader(
     label: String,
     subLabel: String = "",
     width: Dp = 74.dp,
@@ -3703,7 +3915,7 @@ private fun SheetComputedHeader(
 }
 
 @Composable
-private fun SheetComputedCell(
+internal fun SheetComputedCell(
     text: String,
     bg: Color,
     fg: Color,

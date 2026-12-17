@@ -91,6 +91,8 @@ internal val ALL_SHEET_PRESETS: List<SheetPresetSpec> = listOf(
 
     // ৪. অন্যান্য এন্ট্রি
     SheetPresetSpec("attendance", "উপস্থিতি এন্ট্রি", "উপস্থিতি", SheetPresetGroup.OTHER, isMarkMode = false, usesTerm = true),
+    SheetPresetSpec("three_term_attendance", "৩ প্রান্তিক উপস্থিতি (গড় ও হার)", "৩ প্রা. উপ.", SheetPresetGroup.OTHER, isMarkMode = false, usesTerm = false),
+    SheetPresetSpec("class_attendance_summary", "শ্রেণিভেদে উপস্থিতি (গড় ও হার)", "শ্রেণি উপ.", SheetPresetGroup.OTHER, isMarkMode = false, isReadOnly = true, usesTerm = false),
     SheetPresetSpec("traits", "গুণাবলি এন্ট্রি", "গুণাবলি", SheetPresetGroup.OTHER, isMarkMode = false, usesTerm = true),
     SheetPresetSpec("remarks", "মন্তব্য অটো-ফিল", "মন্তব্য", SheetPresetGroup.OTHER, isMarkMode = false, usesTerm = true),
     SheetPresetSpec("info", "তথ্য ও কাস্টম", "তথ্য", SheetPresetGroup.OTHER, isMarkMode = false, usesTerm = false)
@@ -111,6 +113,9 @@ internal fun isEditableMarkSheetMode(mode: String): Boolean {
 }
 
 internal fun isReadOnlySheetMode(mode: String): Boolean = sheetPresetById(mode).isReadOnly
+
+internal fun isAttendanceSheetMode(mode: String): Boolean =
+    mode == "attendance" || mode == "three_term_attendance" || mode == "class_attendance_summary"
 
 internal fun switchModeToAllSubjects(currentMode: String): String = when (currentMode) {
     "sub_cont_only", "sub_cont_detail" -> "all_cont"
@@ -187,14 +192,21 @@ internal fun BulkSheetSingleRowBottomBar(
     val canThreeTerm = availablePresets.any { it.id == "three_term" }
     val canThreeTermTotal = availablePresets.any { it.id == "three_term_total" }
     val canFinalView = availablePresets.any { it.id == "final_view" }
+    val canThreeTermAtt = availablePresets.any { it.id == "three_term_attendance" }
+    val canClassAtt = availablePresets.any { it.id == "class_attendance_summary" }
+    val isAttMode = isAttendanceSheetMode(mode)
 
     val termPillText = when (mode) {
-        "three_term", "three_term_total" -> "৩ প্রা."
+        "three_term", "three_term_total", "three_term_attendance", "class_attendance_summary" -> "৩ প্রা."
         "final_view" -> "বার্ষিক"
         "info" -> "তথ্য"
         else -> shortTermLabelBn(term)
     }
-    val classPillText = formatSheetClassPillLabel(activeCls, settings)
+    val classPillText = if (mode == "class_attendance_summary") {
+        "সব শ্রেণি"
+    } else {
+        formatSheetClassPillLabel(activeCls, settings)
+    }
     val subjectPillText = when {
         activePreset.isAllSubjects -> "সব বিষয়"
         activeSub != null -> shortSubjectLabelBn(activeSub)
@@ -255,9 +267,29 @@ internal fun BulkSheetSingleRowBottomBar(
                     }
                 }
                 DropdownMenu(expanded = classMenuOpen, onDismissRequest = { onClassMenuChange(false) }) {
+                    if (isAttMode && canClassAtt) {
+                        val allClsSelected = mode == "class_attendance_summary"
+                        val totalStudents = allowedClasses.sumOf { studentCountByClass[it] ?: 0 }
+                        DropdownMenuItem(
+                            modifier = Modifier.background(if (allClsSelected) IndigoSoft else Color.Transparent),
+                            text = {
+                                Text(
+                                    "সব শ্রেণি — একসাথে (${formatDigits(totalStudents.toString())} জন)",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IndigoOffice
+                                )
+                            },
+                            trailingIcon = if (allClsSelected) {
+                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = { onSelectMode("class_attendance_summary"); onClassMenuChange(false) }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp), color = SlateOutline)
+                    }
                     allowedClasses.forEach { c ->
                         val count = studentCountByClass[c] ?: 0
-                        val isSelected = c == activeCls
+                        val isSelected = mode != "class_attendance_summary" && c == activeCls
                         DropdownMenuItem(
                             modifier = Modifier.background(if (isSelected) TealContainer else Color.Transparent),
                             text = {
@@ -271,7 +303,16 @@ internal fun BulkSheetSingleRowBottomBar(
                             trailingIcon = if (isSelected) {
                                 { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
                             } else null,
-                            onClick = { onSelectClass(c); onClassMenuChange(false) }
+                            onClick = {
+                                onSelectClass(c)
+                                if (mode == "class_attendance_summary") {
+                                    when {
+                                        canThreeTermAtt -> onSelectMode("three_term_attendance")
+                                        availablePresets.any { it.id == "attendance" } -> onSelectMode("attendance")
+                                    }
+                                }
+                                onClassMenuChange(false)
+                            }
                         )
                     }
                 }
@@ -333,6 +374,9 @@ internal fun BulkSheetSingleRowBottomBar(
                                 if (!activePreset.usesTerm) {
                                     val fallback = when (mode) {
                                         "three_term", "three_term_total" -> "term_summary"
+                                        "three_term_attendance", "class_attendance_summary" ->
+                                            if (availablePresets.any { it.id == "attendance" }) "attendance"
+                                            else availablePresets.firstOrNull { it.usesTerm }?.id ?: "subject"
                                         "final_view" -> "all_total"
                                         else -> availablePresets.firstOrNull { it.usesTerm }?.id ?: "subject"
                                     }
@@ -342,62 +386,104 @@ internal fun BulkSheetSingleRowBottomBar(
                             }
                         )
                     }
-                    if (canThreeTermTotal || canThreeTerm || canFinalView) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp), color = SlateOutline)
-                    }
-                    if (canThreeTermTotal) {
-                        val sel = mode == "three_term_total"
-                        DropdownMenuItem(
-                            modifier = Modifier.background(if (sel) TealContainer else Color.Transparent),
-                            text = {
-                                Text(
-                                    "৩ প্রান্তিক — শুধু মোট",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (sel) TealDark else SlateText
-                                )
-                            },
-                            trailingIcon = if (sel) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = { onSelectMode("three_term_total"); onTermMenuChange(false) }
-                        )
-                    }
-                    if (canThreeTerm) {
-                        val sel = mode == "three_term"
-                        DropdownMenuItem(
-                            modifier = Modifier.background(if (sel) TealContainer else Color.Transparent),
-                            text = {
-                                Text(
-                                    "৩ প্রান্তিক — উভয় + মোট",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (sel) TealDark else SlateText
-                                )
-                            },
-                            trailingIcon = if (sel) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = { onSelectMode("three_term"); onTermMenuChange(false) }
-                        )
-                    }
-                    if (canFinalView) {
-                        val sel = mode == "final_view"
-                        DropdownMenuItem(
-                            modifier = Modifier.background(if (sel) TealContainer else Color.Transparent),
-                            text = {
-                                Text(
-                                    "চূড়ান্ত ফলাফল (ভিউ)",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (sel) TealDark else SlateText
-                                )
-                            },
-                            trailingIcon = if (sel) {
-                                { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = { onSelectMode("final_view"); onTermMenuChange(false) }
-                        )
+                    if (isAttMode) {
+                        if (canThreeTermAtt || canClassAtt) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp), color = SlateOutline)
+                        }
+                        if (canThreeTermAtt) {
+                            val sel = mode == "three_term_attendance"
+                            DropdownMenuItem(
+                                modifier = Modifier.background(if (sel) TealContainer else Color.Transparent),
+                                text = {
+                                    Text(
+                                        "৩ প্রান্তিক উপস্থিতি (গড় ও হার)",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (sel) TealDark else SlateText
+                                    )
+                                },
+                                trailingIcon = if (sel) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = { onSelectMode("three_term_attendance"); onTermMenuChange(false) }
+                            )
+                        }
+                        if (canClassAtt) {
+                            val sel = mode == "class_attendance_summary"
+                            DropdownMenuItem(
+                                modifier = Modifier.background(if (sel) TealContainer else Color.Transparent),
+                                text = {
+                                    Text(
+                                        "শ্রেণিভেদে উপস্থিতি (গড় ও হার)",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (sel) TealDark else SlateText
+                                    )
+                                },
+                                trailingIcon = if (sel) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = { onSelectMode("class_attendance_summary"); onTermMenuChange(false) }
+                            )
+                        }
+                    } else {
+                        if (canThreeTermTotal || canThreeTerm || canFinalView) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp), color = SlateOutline)
+                        }
+                        if (canThreeTermTotal) {
+                            val sel = mode == "three_term_total"
+                            DropdownMenuItem(
+                                modifier = Modifier.background(if (sel) TealContainer else Color.Transparent),
+                                text = {
+                                    Text(
+                                        "৩ প্রান্তিক — শুধু মোট",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (sel) TealDark else SlateText
+                                    )
+                                },
+                                trailingIcon = if (sel) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = { onSelectMode("three_term_total"); onTermMenuChange(false) }
+                            )
+                        }
+                        if (canThreeTerm) {
+                            val sel = mode == "three_term"
+                            DropdownMenuItem(
+                                modifier = Modifier.background(if (sel) TealContainer else Color.Transparent),
+                                text = {
+                                    Text(
+                                        "৩ প্রান্তিক — উভয় + মোট",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (sel) TealDark else SlateText
+                                    )
+                                },
+                                trailingIcon = if (sel) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = { onSelectMode("three_term"); onTermMenuChange(false) }
+                            )
+                        }
+                        if (canFinalView) {
+                            val sel = mode == "final_view"
+                            DropdownMenuItem(
+                                modifier = Modifier.background(if (sel) TealContainer else Color.Transparent),
+                                text = {
+                                    Text(
+                                        "চূড়ান্ত ফলাফল (ভিউ)",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (sel) TealDark else SlateText
+                                    )
+                                },
+                                trailingIcon = if (sel) {
+                                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = { onSelectMode("final_view"); onTermMenuChange(false) }
+                            )
+                        }
                     }
                 }
             }

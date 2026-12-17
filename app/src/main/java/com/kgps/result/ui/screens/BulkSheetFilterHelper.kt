@@ -120,13 +120,14 @@ internal fun availableFiltersForSheetMode(
         SheetRowFilter.ABSENT,
         SheetRowFilter.EMPTY
     )
-    "attendance" -> listOf(
+    "attendance", "three_term_attendance" -> listOf(
         SheetRowFilter.ALL,
         SheetRowFilter.DEFECTIVE,
         SheetRowFilter.ZERO,
         SheetRowFilter.EMPTY,
         SheetRowFilter.PARTIAL
     )
+    "class_attendance_summary" -> emptyList()
     "traits", "info" -> listOf(
         SheetRowFilter.ALL,
         SheetRowFilter.DEFECTIVE,
@@ -345,10 +346,38 @@ internal fun matchesSheetRowFilter(
             val pres = student.x["PRES_$term"]?.trim().orEmpty()
             val isEmpty = days.isEmpty() && pres.isEmpty()
             val isPartial = days.isEmpty() != pres.isEmpty()
-            val hasZero = isZeroValue(fromBn(pres).toDoubleOrNull()) || isZeroValue(fromBn(days).toDoubleOrNull())
+            val dNum = fromBn(days).toDoubleOrNull()
+            val pNum = fromBn(pres).toDoubleOrNull()
+            val hasZero = isZeroValue(pNum) || isZeroValue(dNum)
+            val isInvalid = dNum != null && pNum != null && pNum > dNum
             when (filter) {
                 SheetRowFilter.ALL -> true
-                SheetRowFilter.DEFECTIVE -> isEmpty || isPartial || hasZero
+                SheetRowFilter.DEFECTIVE -> isEmpty || isPartial || hasZero || isInvalid
+                SheetRowFilter.EMPTY -> isEmpty
+                SheetRowFilter.PARTIAL -> isPartial
+                SheetRowFilter.ZERO -> hasZero
+                else -> true
+            }
+        }
+        "three_term_attendance" -> {
+            val entries = (1..3).map { t ->
+                val d = student.x["DAYS_$t"]?.trim().orEmpty()
+                val p = student.x["PRES_$t"]?.trim().orEmpty()
+                val dNum = fromBn(d).toDoubleOrNull()
+                val pNum = fromBn(p).toDoubleOrNull()
+                Triple(d, p, dNum to pNum)
+            }
+            val anyData = entries.any { (d, p, _) -> d.isNotEmpty() || p.isNotEmpty() }
+            val isEmpty = !anyData
+            val isPartial = anyData && entries.any { (d, p, _) -> d.isEmpty() || p.isEmpty() }
+            val hasZero = entries.any { (_, _, nums) -> isZeroValue(nums.first) || isZeroValue(nums.second) }
+            val hasInvalid = entries.any { (_, _, nums) ->
+                val (dNum, pNum) = nums
+                dNum != null && pNum != null && pNum > dNum
+            }
+            when (filter) {
+                SheetRowFilter.ALL -> true
+                SheetRowFilter.DEFECTIVE -> isEmpty || isPartial || hasZero || hasInvalid
                 SheetRowFilter.EMPTY -> isEmpty
                 SheetRowFilter.PARTIAL -> isPartial
                 SheetRowFilter.ZERO -> hasZero
@@ -405,7 +434,8 @@ internal fun BulkSheetFilterBar(
     counts: Map<SheetRowFilter, Int>,
     formatDigits: (String) -> String,
     onSelectFilter: (SheetRowFilter) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leadingContent: (@Composable () -> Unit)? = null
 ) {
     val scrollState = rememberScrollState()
     Row(
@@ -421,6 +451,7 @@ internal fun BulkSheetFilterBar(
             tint = if (activeFilter == SheetRowFilter.ALL) SlateMuted else TealPrimary,
             modifier = Modifier.size(13.dp)
         )
+        leadingContent?.invoke()
         filters.forEach { filter ->
             val selected = filter == activeFilter
             val count = counts[filter] ?: 0
