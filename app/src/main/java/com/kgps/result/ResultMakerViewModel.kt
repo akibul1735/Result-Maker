@@ -121,6 +121,7 @@ enum class NavSection(val route: String, val labelBn: String) {
     BLANK_SHEET("blank_sheet", "ফাঁকা ফর্ম / শিট PDF"),
     SEAT_PLAN("seat_plan", "আসন বিন্যাস (সিট প্ল্যান)"),
     TABULATION("tabulation", "ফলাফল টেবিল PDF"),
+    RESULT_SUMMARY("result_summary", "ফলাফল সারসংক্ষেপ"),
     ADMIT_CARD("admit_card", "প্রবেশপত্র PDF"),
     TESTIMONIAL("testimonial", "প্রশংসাপত্র মেকার"),
     MONTHLY_RETURN("monthly_return", "মাসিক রিটার্ন"),
@@ -2410,6 +2411,16 @@ class ResultMakerViewModel(
         _editingStudent.value = null
         _tabulationLaunchOverride.value = null
         _currentSection.value = NavSection.TABULATION
+    }
+
+    fun openResultSummaryPdf() {
+        if (!activePermissions.value.canExportPdf) {
+            showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+            return
+        }
+        captureToolReturnSection()
+        _editingStudent.value = null
+        _currentSection.value = NavSection.RESULT_SUMMARY
     }
 
     fun openTabulationPdfFromSheet(selectedClass: Int, mode: String, term: Int) {

@@ -197,6 +197,7 @@ import com.kgps.result.ui.screens.BlankSheetPdfScreen
 import com.kgps.result.ui.screens.BulkSheetScreen
 import com.kgps.result.ui.screens.DashboardScreen
 import com.kgps.result.ui.screens.ReportStudioScreen
+import com.kgps.result.ui.screens.ResultSummaryPdfScreen
 import com.kgps.result.ui.screens.RosterScreen
 import com.kgps.result.ui.screens.SchoolHubScreen
 import com.kgps.result.ui.screens.SeatPlanPdfScreen
@@ -1056,6 +1057,30 @@ fun ResultMakerWorkspace(
             }
         }
     }
+    var pendingResultSummaryPdf by remember { mutableStateOf<ResultSummaryDocumentSpec?>(null) }
+    val resultSummaryPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val docToWrite = pendingResultSummaryPdf
+        if (uri != null && docToWrite != null) {
+            workspaceScope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            ResultSummaryPdfGen.write(
+                                ctx = ctx,
+                                doc = docToWrite,
+                                out = out
+                            )
+                        }
+                    }
+                }
+                result.onSuccess {
+                    vm.showMessage("ফলাফল সারসংক্ষেপ PDF সংরক্ষিত হয়েছে (১ পৃষ্ঠা)")
+                }.onFailure { e ->
+                    vm.showMessage("PDF তৈরি করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
     var pendingAdmitCardPdf by remember { mutableStateOf<Pair<List<AdmitCardPageSpec>, Bitmap?>?>(null) }
     val admitCardPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val payload = pendingAdmitCardPdf
@@ -1484,6 +1509,7 @@ fun ResultMakerWorkspace(
     val isBlankSheet = section == NavSection.BLANK_SHEET
     val isSeatPlan = section == NavSection.SEAT_PLAN
     val isTabulation = section == NavSection.TABULATION
+    val isResultSummary = section == NavSection.RESULT_SUMMARY
     val isAdmitCard = section == NavSection.ADMIT_CARD
     val isTestimonial = section == NavSection.TESTIMONIAL
     val isMonthlyReturn = section == NavSection.MONTHLY_RETURN
@@ -1494,6 +1520,7 @@ fun ResultMakerWorkspace(
         isBlankSheet -> "ফাঁকা ফর্ম / শিট PDF"
         isSeatPlan -> "আসন বিন্যাস (সিট প্ল্যান)"
         isTabulation -> "ফলাফল টেবিল (ট্যাবুলেশন)"
+        isResultSummary -> "ফলাফল সারসংক্ষেপ"
         isAdmitCard -> "প্রবেশপত্র (Admit Card)"
         isTestimonial -> "প্রশংসাপত্র / প্রত্যয়নপত্র মেকার"
         isMonthlyReturn -> "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন)"
@@ -1515,7 +1542,7 @@ fun ResultMakerWorkspace(
         vm.navigate(NavSection.DASHBOARD)
     }
 
-    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.ATTENDANCE || section == NavSection.SETTINGS)) {
+    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.RESULT_SUMMARY || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.ATTENDANCE || section == NavSection.SETTINGS)) {
         vm.navigateBackFromTool()
     }
 
@@ -1930,6 +1957,7 @@ fun ResultMakerWorkspace(
                                     onChangeSingleTerm = vm::setSingleTermReportTerm,
                                     onOpenStudio = { vm.openStudio(null) },
                                     onOpenTabulationPdf = vm::openTabulationPdf,
+                                    onOpenResultSummaryPdf = vm::openResultSummaryPdf,
                                     onOpenAdmitCardPdf = vm::openAdmitCardPdf,
                                     onOpenSeatPlanPdf = vm::openSeatPlanPdf,
                                     onOpenBlankSheetPdf = vm::openBlankSheetPdf,
@@ -1960,6 +1988,7 @@ fun ResultMakerWorkspace(
                                 NavSection.BLANK_SHEET,
                                 NavSection.SEAT_PLAN,
                                 NavSection.TABULATION,
+                                NavSection.RESULT_SUMMARY,
                                 NavSection.ADMIT_CARD,
                                 NavSection.TESTIMONIAL,
                                 NavSection.MONTHLY_RETURN,
@@ -2069,6 +2098,32 @@ fun ResultMakerWorkspace(
                                                     ctx = ctx,
                                                     pages = pages,
                                                     settings = settings,
+                                                    out = out
+                                                )
+                                            }
+                                        }
+                                    },
+                                    selectedAcademicYear = selectedAcademicYear,
+                                    onLaunchResultSummaryPdf = { doc, fileName ->
+                                        pendingResultSummaryPdf = doc
+                                        resultSummaryPdfLauncher.launch(fileName)
+                                    },
+                                    onEmailResultSummaryPdf = { doc, fileName ->
+                                        workspaceScope.launch {
+                                            PdfEmailHelper.exportAndEmailPdf(
+                                                context = ctx,
+                                                fileName = fileName,
+                                                subject = PdfEmailHelper.buildPdfEmailSubject("ফলাফল সারসংক্ষেপ PDF", doc.schoolName),
+                                                body = PdfEmailHelper.buildPdfEmailBody(
+                                                    titleBn = doc.titleLine,
+                                                    detailLines = listOf("মোট পৃষ্ঠা: ১ পৃষ্ঠা (A4 পোর্ট্রেট)"),
+                                                    schoolName = doc.schoolName
+                                                ),
+                                                onFeedback = vm::showMessage
+                                            ) { out ->
+                                                ResultSummaryPdfGen.write(
+                                                    ctx = ctx,
+                                                    doc = doc,
                                                     out = out
                                                 )
                                             }
@@ -3473,6 +3528,9 @@ private fun WorkspaceSecondaryToolSection(
     onEmailSeatPlanPdf: (List<SeatPlanPageSpec>, String) -> Unit = { _, _ -> },
     onLaunchTabulationPdf: (List<TabulationPageSpec>, String) -> Unit,
     onEmailTabulationPdf: (List<TabulationPageSpec>, String) -> Unit = { _, _ -> },
+    selectedAcademicYear: String = "",
+    onLaunchResultSummaryPdf: (ResultSummaryDocumentSpec, String) -> Unit = { _, _ -> },
+    onEmailResultSummaryPdf: (ResultSummaryDocumentSpec, String) -> Unit = { _, _ -> },
     onLaunchAdmitPdf: (List<AdmitCardPageSpec>, Bitmap?, String) -> Unit,
     onEmailAdmitPdf: (List<AdmitCardPageSpec>, Bitmap?, String) -> Unit = { _, _, _ -> },
     onLaunchTestimonialPdf: (List<TestimonialPageSpec>, Bitmap?, TestimonialCustomAssets, String) -> Unit,
@@ -3755,6 +3813,59 @@ private fun WorkspaceSecondaryToolSection(
                         },
                         onBack = { vm.navigateBackFromTool() },
                         launchOverride = tabulationLaunchOverride,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        NavSection.RESULT_SUMMARY -> if (!permissions.canExportPdf) {
+            WorkspacePdfPermissionBlocked(
+                title = "ফলাফল সারসংক্ষেপ PDF তৈরির অনুমতি আপনার নেই",
+                body = "অ্যাডমিন আপনার জন্য PDF অনুমতি চালু করলে এখান থেকে ফলাফল সারসংক্ষেপ তৈরি ও প্রিন্ট করতে পারবেন।",
+                onBack = { vm.navigateBackFromTool() }
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
+                    ResultSummaryPdfScreen(
+                        students = students,
+                        settings = settings,
+                        academicSessions = academicSessions,
+                        selectedAcademicYear = selectedAcademicYear.ifBlank { settings.year },
+                        permissions = permissions,
+                        signatureVersion = signatureVersion,
+                        onExportPdf = { doc, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF তৈরি করার অনুমতি আপনার নেই")
+                            } else {
+                                onLaunchResultSummaryPdf(doc, fileName)
+                            }
+                        },
+                        onPrint = { doc, jobName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
+                            } else {
+                                ResultSummaryPdfGen.print(
+                                    ctx = ctx,
+                                    doc = doc,
+                                    jobName = jobName
+                                )
+                            }
+                        },
+                        onEmailPdf = { doc, fileName ->
+                            if (!permissions.canExportPdf) {
+                                vm.showMessage("PDF ইমেইল করার অনুমতি আপনার নেই")
+                            } else {
+                                onEmailResultSummaryPdf(doc, fileName)
+                            }
+                        },
+                        onOpenSignatureHub = { vm.openSignatureHubSettings() },
+                        onShowMessage = vm::showMessage,
+                        onBack = { vm.navigateBackFromTool() },
                         modifier = Modifier.fillMaxSize()
                     )
                 }

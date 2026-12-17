@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.TableView
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -112,6 +113,7 @@ fun OfficeHubScreen(
     onChangeSingleTerm: (Int) -> Unit = {},
     onOpenStudio: () -> Unit,
     onOpenTabulationPdf: () -> Unit,
+    onOpenResultSummaryPdf: () -> Unit = {},
     onOpenAdmitCardPdf: () -> Unit,
     onOpenSeatPlanPdf: () -> Unit,
     onOpenBlankSheetPdf: () -> Unit,
@@ -175,7 +177,7 @@ fun OfficeHubScreen(
         )
     }
 
-    val resultModules = remember(canPrint, onOpenStudio, onOpenTabulationPdf) {
+    val resultModules = remember(canPrint, onOpenStudio, onOpenTabulationPdf, onOpenResultSummaryPdf) {
         listOf(
             OfficeModuleItem(
                 title = "রিপোর্ট কার্ড স্টুডিও",
@@ -209,6 +211,17 @@ fun OfficeHubScreen(
                 enabled = canPrint,
                 testTag = "office_tabulation_btn",
                 onClick = onOpenTabulationPdf
+            ),
+            OfficeModuleItem(
+                title = "ফলাফল সারসংক্ষেপ",
+                subtitle = "এক পৃষ্ঠায় শ্রেণিভিত্তিক পাশ-ফেল ও হার",
+                badgeText = "নতুন",
+                icon = Icons.Rounded.Summarize,
+                accent = EmeraldGrade,
+                softBg = EmeraldSoft,
+                enabled = canPrint,
+                testTag = "office_result_summary_btn",
+                onClick = onOpenResultSummaryPdf
             )
         )
     }
