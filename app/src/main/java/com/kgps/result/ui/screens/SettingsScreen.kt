@@ -541,7 +541,8 @@ fun SettingsScreen(
                     classes = allowed,
                     settings = settings,
                     monthlyReturns = MonthlyReturnLocalStore.loadAllSavedReports(ctx),
-                    fiscalStartMonth = MonthlyReturnLocalStore.loadFiscalYearStartMonth(ctx)
+                    fiscalStartMonth = MonthlyReturnLocalStore.loadFiscalYearStartMonth(ctx),
+                    attendanceMonths = com.kgps.result.AttendanceLocalStore.loadAllSavedMonths(ctx)
                 )
                 ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 onShowMessage("প্রতিটি শ্রেণি আলাদা ট্যাবে Excel (.xlsx) সংরক্ষিত হয়েছে")

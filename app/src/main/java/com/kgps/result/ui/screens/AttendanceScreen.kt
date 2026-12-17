@@ -2,6 +2,8 @@
 
 package com.kgps.result.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,16 +45,19 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,6 +79,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,9 +104,15 @@ import com.kgps.result.AttendanceClassMonthlySummary
 import com.kgps.result.AttendanceEngine
 import com.kgps.result.AttendanceEntryMode
 import com.kgps.result.AttendanceLocalStore
+import com.kgps.result.AttendanceMetricTriple
+import com.kgps.result.AttendanceModeConflictInfo
 import com.kgps.result.AttendanceMonthReportSummary
 import com.kgps.result.AttendancePdfPayload
+import com.kgps.result.AttendanceSyncCodec
 import com.kgps.result.DailyClassAttendanceRecord
+import com.kgps.result.LocalDataArea
+import com.kgps.result.LocalDataChangeBus
+import com.kgps.result.LocalDataEvent
 import com.kgps.result.MonthlyAttendanceFile
 import com.kgps.result.MonthlyReturnLocalStore
 import com.kgps.result.PrePrimaryAgeTier
@@ -107,13 +120,16 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentGender
 import com.kgps.result.StudentProfileHelper
+import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.bn
 import com.kgps.result.daysInGregorianMonth
 import com.kgps.result.fromBn
 import com.kgps.result.prePrimaryClassIdFor
 import com.kgps.result.returnIsoDateKey
+import com.kgps.result.returnMonthKey
 import com.kgps.result.returnMonthNameBn
 import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.EmeraldGrade
@@ -131,7 +147,10 @@ import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import com.kgps.result.ui.theme.appFilterChipBorder
 import com.kgps.result.ui.theme.appFilterChipColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.util.Calendar
 
 private val ATTENDANCE_TAB_TITLES = listOf(
@@ -149,6 +168,11 @@ fun AttendanceScreen(
     onPrintPdf: (payload: AttendancePdfPayload, jobName: String) -> Unit,
     onEmailPdf: (payload: AttendancePdfPayload, fileName: String) -> Unit = { _, _ -> },
     onOpenMonthlyReturn: () -> Unit = {},
+    backupStatus: AutoBackupStatus = AutoBackupStatus(),
+    onSyncDriveNow: () -> Unit = {},
+    onRestoreDriveNow: () -> Unit = {},
+    onBackupLocalNow: () -> Unit = {},
+    onBackupCsvNow: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -196,6 +220,165 @@ fun AttendanceScreen(
     var showSyncConfirmDialog by remember { mutableStateOf(false) }
     var showSummaryEntryDialog by remember { mutableStateOf(false) }
     var summaryEntryInitialBucketId by remember { mutableStateOf(selectedBucket.id) }
+    var showDailyBreakdownDialog by remember { mutableStateOf(false) }
+    var dailyBreakdownDateIso by remember { mutableStateOf(activeDateIso) }
+    var showSyncAndExportDialog by remember { mutableStateOf(false) }
+
+    var pendingCsvContent by remember { mutableStateOf<String?>(null) }
+    var pendingXlsxBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingJsonContent by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(activeYear, activeMonth, backupStatus.lastDriveSyncMs) {
+        monthFile = AttendanceLocalStore.loadMonth(ctx, activeYear, activeMonth)
+    }
+
+    LaunchedEffect(activeYear, activeMonth) {
+        LocalDataChangeBus.events.collect { event ->
+            if (event is LocalDataEvent.AreaChanged && event.area == LocalDataArea.ATTENDANCE) {
+                monthFile = AttendanceLocalStore.loadMonth(ctx, activeYear, activeMonth)
+            }
+        }
+    }
+
+    val attendanceCsvExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val content = pendingCsvContent
+        if (uri != null && content != null) {
+            scope.launch {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(content.toByteArray(Charsets.UTF_8))
+                        }
+                    }
+                }
+                res.onSuccess {
+                    onShowMessage("হাজিরা CSV ফাইল সংরক্ষিত হয়েছে")
+                }.onFailure { e ->
+                    onShowMessage("CSV সংরক্ষণ করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
+
+    val attendanceXlsxExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        val bytes = pendingXlsxBytes
+        if (uri != null && bytes != null) {
+            scope.launch {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(bytes)
+                        }
+                    }
+                }
+                res.onSuccess {
+                    onShowMessage("হাজিরা Excel (.xlsx) ফাইল সংরক্ষিত হয়েছে")
+                }.onFailure { e ->
+                    onShowMessage("Excel সংরক্ষণ করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
+
+    val attendanceJsonExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val content = pendingJsonContent
+        if (uri != null && content != null) {
+            scope.launch {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(content.toByteArray(Charsets.UTF_8))
+                        }
+                    }
+                }
+                res.onSuccess {
+                    onShowMessage("হাজিরা JSON ব্যাকআপ সংরক্ষিত হয়েছে")
+                }.onFailure { e ->
+                    onShowMessage("JSON সংরক্ষণ করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
+
+    val attendanceSpreadsheetImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: error("ফাইল পড়া যায়নি")
+                        val existingByKey = AttendanceLocalStore.loadAllSavedMonths(ctx).associateBy { it.monthKey }
+                        val (updatedMap, outcome) = AttendanceSyncCodec.importSpreadsheetBytes(
+                            bytes = bytes,
+                            existingMonthsByKey = existingByKey,
+                            students = students,
+                            settings = settings
+                        )
+                        if (outcome.importedRecordsCount > 0) {
+                            updatedMap.values.forEach { mf ->
+                                AttendanceLocalStore.saveMonth(ctx, mf, emitSignal = false)
+                            }
+                        }
+                        outcome
+                    }
+                }
+                res.onSuccess { outcome ->
+                    if (outcome.importedRecordsCount > 0) {
+                        LocalDataChangeBus.emitAreaChanged(LocalDataArea.ATTENDANCE)
+                        monthFile = AttendanceLocalStore.loadMonth(ctx, activeYear, activeMonth)
+                        onShowMessage(
+                            "${bn(outcome.importedRecordsCount.toString())}টি হাজিরা এন্ট্রি (${bn(outcome.updatedMonthsCount.toString())} মাস) ইমপোর্ট হয়েছে"
+                        )
+                    } else {
+                        onShowMessage("ফাইলে কোনো বৈধ হাজিরা তথ্য পাওয়া যায়নি")
+                    }
+                }.onFailure { e ->
+                    onShowMessage("হাজিরা ইমপোর্ট করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
+
+    val attendanceJsonRestoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val raw = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)
+                            ?.use { it.readText() }
+                            ?.removePrefix("\uFEFF")
+                            ?: error("ফাইল পড়া যায়নি")
+                        val root = JSONObject(raw)
+                        val attObj = when {
+                            root.has("months") -> root
+                            root.optString("attendanceJson").isNotBlank() -> JSONObject(root.getString("attendanceJson"))
+                            else -> error("ফাইলে হাজিরার JSON তথ্য নেই")
+                        }
+                        val count = attObj.optJSONArray("months")?.length() ?: 0
+                        AttendanceLocalStore.restoreFromBackupJson(ctx, attObj, onlyIfNewer = false)
+                        count
+                    }
+                }
+                res.onSuccess { count ->
+                    LocalDataChangeBus.emitAreaChanged(LocalDataArea.ATTENDANCE)
+                    monthFile = AttendanceLocalStore.loadMonth(ctx, activeYear, activeMonth)
+                    onShowMessage("${bn(count.toString())} মাসের হাজিরা JSON রিস্টোর হয়েছে")
+                }.onFailure { e ->
+                    onShowMessage("JSON রিস্টোর করা যায়নি: ${e.message ?: "ত্রুটি"}")
+                }
+            }
+        }
+    }
 
     fun selectYearMonth(newY: Int, newM: Int) {
         val clampedY = newY.coerceIn(2020, 2050)
@@ -325,7 +508,7 @@ fun AttendanceScreen(
                             .testTag("attendance_top_sync_btn")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -336,7 +519,7 @@ fun AttendanceScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "সিঙ্ক",
+                                text = "রিটার্ন",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = IndigoOffice
@@ -344,7 +527,17 @@ fun AttendanceScreen(
                         }
                     }
 
-                    Spacer(Modifier.width(4.dp))
+                    // Drive / Offline / CSV / Excel Sync & Export Button
+                    IconButton(
+                        onClick = { showSyncAndExportDialog = true },
+                        modifier = Modifier.testTag("attendance_top_sync_export_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudSync,
+                            contentDescription = "ড্রাইভ, অফলাইন ও CSV/Excel সিঙ্ক",
+                            tint = if (backupStatus.driveSyncBusy) TealPrimary else IndigoOffice
+                        )
+                    }
 
                     // B&W Official PDF Preview Button
                     IconButton(
@@ -429,15 +622,14 @@ fun AttendanceScreen(
                         onSelectToday = { selectTodayDate() },
                         onOpenCalendar = { showDatePickerDialog = true },
                         onSelectDate = { selectIsoDate(it) },
+                        onOpenBreakdown = { targetIso ->
+                            selectIsoDate(targetIso)
+                            dailyBreakdownDateIso = targetIso
+                            showDailyBreakdownDialog = true
+                        },
                         onOpenSummaryModal = { bucketId ->
                             summaryEntryInitialBucketId = bucketId ?: buckets.firstOrNull()?.id ?: "pre4"
                             showSummaryEntryDialog = true
-                        },
-                        onDeleteDayBucket = { dIso, bId ->
-                            AttendanceLocalStore.deleteDailyRecord(ctx, dIso, bId)?.let { updated ->
-                                monthFile = updated
-                            }
-                            onShowMessage("হাজিরা এন্ট্রি মুছে ফেলা হয়েছে")
                         },
                         modifier = Modifier
                             .fillMaxSize()
@@ -554,6 +746,97 @@ fun AttendanceScreen(
             onDismiss = { showPdfPreviewDialog = false }
         )
     }
+
+    if (showDailyBreakdownDialog) {
+        val bdParsed = AttendanceEngine.parseIsoDate(dailyBreakdownDateIso)
+        val bdMonthFile = if (bdParsed != null && (bdParsed.first != monthFile.year || bdParsed.second != monthFile.month)) {
+            AttendanceLocalStore.loadMonth(ctx, bdParsed.first, bdParsed.second)
+        } else {
+            monthFile
+        }
+        val bdSnapshot = AttendanceEngine.resolveDailySchoolSnapshot(
+            dateIso = dailyBreakdownDateIso,
+            monthFile = bdMonthFile,
+            students = students,
+            settings = settings,
+            buckets = buckets
+        )
+        AttendanceDailyClassBreakdownDialog(
+            snapshot = bdSnapshot,
+            onEditBucket = { bucketId ->
+                showDailyBreakdownDialog = false
+                selectIsoDate(dailyBreakdownDateIso)
+                summaryEntryInitialBucketId = bucketId
+                showSummaryEntryDialog = true
+            },
+            onDeleteBucket = { dIso, bId ->
+                AttendanceLocalStore.deleteDailyRecord(ctx, dIso, bId)?.let { updated ->
+                    if (updated.year == activeYear && updated.month == activeMonth) {
+                        monthFile = updated
+                    }
+                }
+                onShowMessage("হাজিরা এন্ট্রি মুছে ফেলা হয়েছে")
+            },
+            onDismiss = { showDailyBreakdownDialog = false }
+        )
+    }
+
+    if (showSyncAndExportDialog) {
+        val savedMonthSummaries = remember(monthFile, showSyncAndExportDialog) {
+            AttendanceLocalStore.listSavedMonthSummaries(ctx)
+        }
+        AttendanceSyncAndExportDialog(
+            currentMonthTitleBn = summary.monthTitleBn,
+            currentMonthEntriesCount = monthFile.records.values.sumOf { it.size },
+            savedMonthSummaries = savedMonthSummaries,
+            backupStatus = backupStatus,
+            onSyncDriveNow = onSyncDriveNow,
+            onRestoreDriveNow = onRestoreDriveNow,
+            onBackupLocalNow = onBackupLocalNow,
+            onBackupCsvNow = onBackupCsvNow,
+            onExportCsv = { allMonths ->
+                val list = if (allMonths) {
+                    AttendanceLocalStore.loadAllSavedMonths(ctx).ifEmpty { listOf(monthFile) }
+                } else {
+                    listOf(monthFile)
+                }
+                pendingCsvContent = AttendanceSyncCodec.exportMonthsToCsv(list, students, settings)
+                val suffix = if (allMonths) "All" else returnMonthKey(activeYear, activeMonth)
+                attendanceCsvExportLauncher.launch("Attendance_$suffix.csv")
+            },
+            onExportExcel = { allMonths ->
+                val list = if (allMonths) {
+                    AttendanceLocalStore.loadAllSavedMonths(ctx).ifEmpty { listOf(monthFile) }
+                } else {
+                    listOf(monthFile)
+                }
+                pendingXlsxBytes = AttendanceSyncCodec.exportAttendanceWorkbook(list, students, settings)
+                val suffix = if (allMonths) "All" else returnMonthKey(activeYear, activeMonth)
+                attendanceXlsxExportLauncher.launch("Attendance_$suffix.xlsx")
+            },
+            onImportSpreadsheet = {
+                attendanceSpreadsheetImportLauncher.launch(
+                    arrayOf(
+                        "text/csv",
+                        "text/comma-separated-values",
+                        "text/plain",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/octet-stream",
+                        "*/*"
+                    )
+                )
+            },
+            onExportAttendanceJson = {
+                val allMonths = AttendanceLocalStore.loadAllSavedMonths(ctx).ifEmpty { listOf(monthFile) }
+                pendingJsonContent = AttendanceSyncCodec.exportAttendanceOnlyJsonString(allMonths)
+                attendanceJsonExportLauncher.launch("Attendance_Backup_${returnMonthKey(activeYear, activeMonth)}.json")
+            },
+            onImportAttendanceJson = {
+                attendanceJsonRestoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            onDismiss = { showSyncAndExportDialog = false }
+        )
+    }
 }
 
 /* ============================================================================
@@ -572,355 +855,245 @@ private fun AttendanceDailyTotalDashboardTab(
     onSelectToday: () -> Unit,
     onOpenCalendar: () -> Unit,
     onSelectDate: (String) -> Unit,
+    onOpenBreakdown: (dateIso: String) -> Unit,
     onOpenSummaryModal: (bucketId: String?) -> Unit,
-    onDeleteDayBucket: (dateIso: String, bucketId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val parsed = AttendanceEngine.parseIsoDate(dateIso) ?: Triple(monthFile.year, monthFile.month, 1)
     val dateTitleBn = "${bn(parsed.third.toString())} ${returnMonthNameBn(parsed.second)}, ${bn(parsed.first.toString())}"
     val weekdayBn = AttendanceEngine.weekdayShortBn(parsed.first, parsed.second, parsed.third)
 
-    val dayRecords = monthFile.records[dateIso].orEmpty()
     val savedDatesInMonth = remember(monthFile) {
         monthFile.records.filterValues { it.isNotEmpty() }.keys.sorted()
     }
-
-    var pendingDeleteBucket by remember { mutableStateOf<AttendanceBucketDef?>(null) }
-
-    data class DailyBucketCardModel(
-        val bucket: AttendanceBucketDef,
-        val record: DailyClassAttendanceRecord?,
-        val enrolledBoys: Int,
-        val enrolledGirls: Int,
-        val presentBoys: Int,
-        val presentGirls: Int
-    ) {
-        val enrolledTotal: Int get() = enrolledBoys + enrolledGirls
-        val presentTotal: Int get() = presentBoys + presentGirls
-        val ratePct: Double
-            get() = if (enrolledTotal > 0 && record != null) {
-                ((presentTotal.toDouble() / enrolledTotal.toDouble()) * 100.0).coerceIn(0.0, 100.0)
-            } else 0.0
+    val daySnapshot = remember(dateIso, monthFile, students, settings, buckets) {
+        AttendanceEngine.resolveDailySchoolSnapshot(
+            dateIso = dateIso,
+            monthFile = monthFile,
+            students = students,
+            settings = settings,
+            buckets = buckets
+        )
     }
-
-    val dailyCards = remember(buckets, dayRecords, students, settings) {
-        buckets.map { b ->
-            val rec = dayRecords[b.id]
-            val bucketStudents = AttendanceEngine.studentsForBucket(b, students, settings)
-            val rosterSplit = AttendanceEngine.splitBoysGirls(bucketStudents, settings)
-            val effBoys = if (rosterSplit.boys > 0) rosterSplit.boys else (rec?.enrolledBoysOverride ?: 0)
-            val effGirls = if (rosterSplit.girls > 0) rosterSplit.girls else (rec?.enrolledGirlsOverride ?: 0)
-            val presentCounts = AttendanceEngine.resolveRecordPresentCounts(rec, bucketStudents, settings)
-            DailyBucketCardModel(
-                bucket = b,
-                record = rec,
-                enrolledBoys = effBoys,
-                enrolledGirls = effGirls,
-                presentBoys = presentCounts.boys,
-                presentGirls = presentCounts.girls
-            )
-        }
-    }
-
-    val enteredClassCount = dailyCards.count { it.record != null }
-    val dayEnrolledBoys = dailyCards.sumOf { it.enrolledBoys }
-    val dayEnrolledGirls = dailyCards.sumOf { it.enrolledGirls }
-    val dayEnrolledTotal = dayEnrolledBoys + dayEnrolledGirls
-    val dayPresentBoys = dailyCards.sumOf { it.presentBoys }
-    val dayPresentGirls = dailyCards.sumOf { it.presentGirls }
-    val dayPresentTotal = dayPresentBoys + dayPresentGirls
-    val dayRatePct = if (dayEnrolledTotal > 0 && enteredClassCount > 0) {
-        ((dayPresentTotal.toDouble() / dayEnrolledTotal.toDouble()) * 100.0).coerceIn(0.0, 100.0)
-    } else 0.0
 
     Box(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Compact Date Selector + Day Navigator Bar
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = onPrevDay,
-                                modifier = Modifier.testTag("attendance_daily_prev_day_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                    contentDescription = "আগের দিন",
-                                    tint = SlateText
-                                )
-                            }
-                            Surface(
-                                color = TealSoft,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onOpenCalendar)
-                                    .testTag("attendance_daily_calendar_btn")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CalendarMonth,
-                                        contentDescription = null,
-                                        tint = TealPrimary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "$dateTitleBn ($weekdayBn)",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = SlateText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = onNextDay,
-                                modifier = Modifier.testTag("attendance_daily_next_day_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = "পরের দিন",
-                                    tint = SlateText
-                                )
-                            }
-                            TextButton(
-                                onClick = onSelectToday,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                modifier = Modifier.testTag("attendance_daily_today_btn")
-                            ) {
-                                Text("আজ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        if (savedDatesInMonth.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                savedDatesInMonth.forEach { dIso ->
-                                    val dNum = AttendanceEngine.parseIsoDate(dIso)?.third ?: return@forEach
-                                    val sel = dIso == dateIso
-                                    FilterChip(
-                                        selected = sel,
-                                        onClick = { onSelectDate(dIso) },
-                                        label = { Text("${bn(dNum.toString())} তাং", fontSize = 11.sp) },
-                                        colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(selected = sel)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Compact Daily School Total Strip
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(TealSoft.copy(alpha = 0.65f))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "দৈনিক মোট উপস্থিতি",
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TealDark
-                                )
-                                Text(
-                                    text = "এন্ট্রি: ${bn(enteredClassCount.toString())}/${bn(buckets.size.toString())} শ্রেণি • ছাত্র ${bn(dayPresentBoys.toString())}, ছাত্রী ${bn(dayPresentGirls.toString())}",
-                                    fontSize = 11.5.sp,
-                                    color = SlateText
-                                )
-                            }
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, EmeraldGrade.copy(alpha = 0.35f))
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    horizontalAlignment = Alignment.End
-                                ) {
-                                    Text(
-                                        text = "${bn(dayPresentTotal.toString())}/${bn(dayEnrolledTotal.toString())}",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.5.sp,
-                                        color = SlateText
-                                    )
-                                    Text(
-                                        text = AttendanceEngine.formatPercentBn(dayRatePct),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp,
-                                        color = EmeraldGrade
-                                    )
-                                }
-                            }
-                        }
-
-                        LinearProgressIndicator(
-                            progress = { (dayRatePct / 100.0).toFloat().coerceIn(0f, 1f) },
-                            color = TealPrimary,
-                            trackColor = SlateOutline.copy(alpha = 0.4f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                        )
-                    }
-                }
-            }
-
-            // Class-wise Compact Dashboard List (tap any card to edit in Add Attendance modal)
-            items(dailyCards, key = { it.bucket.id }) { cardItem ->
-                val isEntered = cardItem.record != null
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isEntered) EmeraldGrade.copy(alpha = 0.45f) else SlateOutline
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onOpenSummaryModal(cardItem.bucket.id) }
-                        .testTag("attendance_daily_class_card_${cardItem.bucket.id}")
+            // Compact Date Selector + Quick Saved Date Chips
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left Status Dot / Check
-                        Surface(
-                            color = if (isEntered) EmeraldSoft else SlateBg,
-                            shape = CircleShape,
-                            modifier = Modifier.size(34.dp)
+                        IconButton(
+                            onClick = onPrevDay,
+                            modifier = Modifier.testTag("attendance_daily_prev_day_btn")
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isEntered) Icons.Rounded.CheckCircle else Icons.Rounded.Edit,
-                                    contentDescription = if (isEntered) "এন্ট্রি সম্পন্ন" else "এন্ট্রি করুন",
-                                    tint = if (isEntered) EmeraldGrade else SlateMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = "আগের দিন",
+                                tint = SlateText
+                            )
                         }
-
-                        Column(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            color = TealSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenCalendar)
+                                .testTag("attendance_daily_calendar_btn")
+                        ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.Center
                             ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = TealPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = cardItem.bucket.labelBn,
+                                    text = "$dateTitleBn ($weekdayBn)",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 13.sp,
                                     color = SlateText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (cardItem.record != null) {
-                                    Surface(
-                                        color = TealSoft,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = cardItem.record.mode.shortBn,
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TealDark,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                        )
-                                    }
-                                }
                             }
-                            Text(
-                                text = if (isEntered) {
-                                    "ছাত্র ${bn(cardItem.presentBoys.toString())}/${bn(cardItem.enrolledBoys.toString())} • ছাত্রী ${bn(cardItem.presentGirls.toString())}/${bn(cardItem.enrolledGirls.toString())}"
-                                } else {
-                                    "ভর্তি: ${bn(cardItem.enrolledTotal.toString())} জন (ট্যাপ করে এন্ট্রি করুন)"
-                                },
-                                fontSize = 11.5.sp,
-                                color = SlateMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        }
+                        IconButton(
+                            onClick = onNextDay,
+                            modifier = Modifier.testTag("attendance_daily_next_day_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "পরের দিন",
+                                tint = SlateText
                             )
                         }
-
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = if (isEntered) {
-                                    "${bn(cardItem.presentTotal.toString())}/${bn(cardItem.enrolledTotal.toString())}"
-                                } else "—",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = if (isEntered) SlateText else SlateMuted
-                            )
-                            Text(
-                                text = if (isEntered) AttendanceEngine.formatPercentBn(cardItem.ratePct) else "অপেক্ষমান",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                color = if (isEntered) EmeraldGrade else SlateMuted
-                            )
+                        TextButton(
+                            onClick = onSelectToday,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("attendance_daily_today_btn")
+                        ) {
+                            Text("আজ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
 
-                        if (isEntered) {
-                            IconButton(
-                                onClick = { pendingDeleteBucket = cardItem.bucket },
-                                modifier = Modifier.testTag("attendance_daily_delete_${cardItem.bucket.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "${cardItem.bucket.shortBn} এন্ট্রি মুছুন",
-                                    tint = RoseDanger,
-                                    modifier = Modifier.size(18.dp)
+                    if (savedDatesInMonth.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            savedDatesInMonth.forEach { dIso ->
+                                val dNum = AttendanceEngine.parseIsoDate(dIso)?.third ?: return@forEach
+                                val sel = dIso == dateIso
+                                FilterChip(
+                                    selected = sel,
+                                    onClick = { onSelectDate(dIso) },
+                                    label = { Text("${bn(dNum.toString())} তাং", fontSize = 11.sp) },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(selected = sel)
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Swipeable Whole-School Daily Dashboard Hero Card (swipe left/right for prev/next day, tap for class breakdown)
+            AttendanceDailyDashboardCardPager(
+                dateIso = dateIso,
+                activeMonthFile = monthFile,
+                buckets = buckets,
+                students = students,
+                settings = settings,
+                onSelectDate = onSelectDate,
+                onCardClick = onOpenBreakdown
+            )
+
+            // Compact Class Entry Status Strip (quick glance + tap any class pill to enter/edit)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, SlateOutline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "শ্রেণিভিত্তিক এন্ট্রি অবস্থা",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateText
+                        )
+                        Text(
+                            text = "সব বিস্তারিত দেখতে ওপরের কার্ডে ট্যাপ করুন",
+                            fontSize = 10.sp,
+                            color = SlateMuted
+                        )
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        daySnapshot.classDetails.forEach { detail ->
+                            val isEntered = detail.isEntered
+                            val conflict = detail.conflict
+                            val hasBothModes = conflict?.hasBothModes == true
+                            val hasErrorState = conflict?.let { it.hasBothModes && (it.isMismatch || it.isSummaryOverridingStudentWise) } == true
+                            Surface(
+                                color = when {
+                                    hasErrorState -> RoseBg
+                                    hasBothModes -> AmberBg
+                                    isEntered -> EmeraldSoft
+                                    else -> SlateBg
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = when {
+                                        hasErrorState -> RoseDanger.copy(alpha = 0.5f)
+                                        hasBothModes -> AmberNotice.copy(alpha = 0.5f)
+                                        isEntered -> EmeraldGrade.copy(alpha = 0.45f)
+                                        else -> SlateOutline
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onOpenSummaryModal(detail.bucket.id) }
+                                    .testTag("attendance_daily_class_chip_${detail.bucket.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = when {
+                                            hasErrorState -> Icons.Rounded.ErrorOutline
+                                            hasBothModes -> Icons.Rounded.WarningAmber
+                                            isEntered -> Icons.Rounded.CheckCircle
+                                            else -> Icons.Rounded.Edit
+                                        },
+                                        contentDescription = null,
+                                        tint = when {
+                                            hasErrorState -> RoseDanger
+                                            hasBothModes -> AmberNotice
+                                            isEntered -> EmeraldGrade
+                                            else -> SlateMuted
+                                        },
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (isEntered) {
+                                            "${detail.bucket.shortBn} (${bn(detail.present.total.toString())})"
+                                        } else {
+                                            detail.bucket.shortBn
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = when {
+                                            hasErrorState -> RoseDanger
+                                            hasBothModes -> AmberNotice
+                                            isEntered -> EmeraldGrade
+                                            else -> SlateMuted
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -939,7 +1112,7 @@ private fun AttendanceDailyTotalDashboardTab(
         ) {
             Button(
                 onClick = {
-                    val firstPending = dailyCards.firstOrNull { it.record == null }?.bucket?.id
+                    val firstPending = daySnapshot.classDetails.firstOrNull { !it.isEntered }?.bucket?.id
                     onOpenSummaryModal(firstPending)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
@@ -967,30 +1140,6 @@ private fun AttendanceDailyTotalDashboardTab(
                 )
             }
         }
-    }
-
-    pendingDeleteBucket?.let { b ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteBucket = null },
-            title = { Text("${b.labelBn} হাজিরা মুছবেন?", fontWeight = FontWeight.Bold) },
-            text = { Text("$dateTitleBn তারিখের ${b.labelBn} শ্রেণির সংরক্ষিত হাজিরা মুছে ফেলা হবে।") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteDayBucket(dateIso, b.id)
-                        pendingDeleteBucket = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger)
-                ) {
-                    Text("মুছে ফেলুন")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteBucket = null }) {
-                    Text("বাতিল")
-                }
-            }
-        )
     }
 }
 
@@ -1482,10 +1631,14 @@ private fun AttendanceStudentWiseTab(
     var isEditEnabled by remember(dateIso, selectedBucket.id) { mutableStateOf(false) }
     var classDropdownExpanded by remember { mutableStateOf(false) }
 
+    val savedConflict = remember(savedRecord, bucketStudents, settings) {
+        AttendanceEngine.resolveConflictInfo(savedRecord, bucketStudents, settings)
+    }
+
     var presentIds by remember(dateIso, selectedBucket.id, savedRecord, bucketStudents) {
         mutableStateOf(
             when {
-                savedRecord != null && savedRecord.mode == AttendanceEntryMode.STUDENT_WISE ->
+                savedRecord != null && savedRecord.hasStudentWiseData ->
                     savedRecord.presentStudentIds
                 else -> bucketStudents.map { it.id }.toSet()
             }
@@ -1744,6 +1897,51 @@ private fun AttendanceStudentWiseTab(
                                             color = if (isEditEnabled) EmeraldGrade else AmberNotice
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        // Dual-Mode Warning / Error Banner inside Student-Wise Header
+                        if (savedRecord != null && savedRecord.hasSummaryTotalData) {
+                            val sm = AttendanceEngine.resolveSummaryTotalCounts(savedRecord) ?: AttendanceMetricTriple()
+                            val hasSw = savedRecord.hasStudentWiseData
+                            val liveMismatch = hasSw && (livePresent.first != sm.boys || livePresent.second != sm.girls)
+                            val isErrState = liveMismatch || (savedConflict?.isSummaryOverridingStudentWise == true)
+                            Surface(
+                                color = if (isErrState) RoseBg else AmberBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isErrState) RoseDanger.copy(alpha = 0.5f) else AmberBorder
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("attendance_student_conflict_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isErrState) Icons.Rounded.ErrorOutline else Icons.Rounded.WarningAmber,
+                                        contentDescription = null,
+                                        tint = if (isErrState) RoseDanger else AmberNotice,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = when {
+                                            liveMismatch ->
+                                                "ত্রুটি (গরমিল): দৈনিক মোটে (ছাত্র ${bn(sm.boys.toString())}, ছাত্রী ${bn(sm.girls.toString())}) ও শিক্ষার্থীভিত্তিকে (ছাত্র ${bn(livePresent.first.toString())}, ছাত্রী ${bn(livePresent.second.toString())}) অমিল! বর্তমানে সর্বশেষ '${savedRecord.mode.labelBn}' ব্যবহৃত হচ্ছে।"
+                                            hasSw ->
+                                                "ত্রুটি/সতর্কতা: শিক্ষার্থীভিত্তিক তথ্য সংরক্ষিত রেখে সর্বশেষ 'দৈনিক মোট' (ছাত্র ${bn(sm.boys.toString())}, ছাত্রী ${bn(sm.girls.toString())}) ব্যবহৃত হচ্ছে। এডিট করে সেভ করলে শিক্ষার্থীভিত্তিক সর্বশেষ হবে।"
+                                            else ->
+                                                "সতর্কতা: এই তারিখে 'দৈনিক মোট' (ছাত্র ${bn(sm.boys.toString())}, ছাত্রী ${bn(sm.girls.toString())}) এন্ট্রি আছে। শিক্ষার্থীভিত্তিক সেভ করলে সর্বশেষ হিসেবে এটিই ব্যবহৃত হবে।"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = if (isErrState) RoseDanger else SlateText,
+                                        lineHeight = 14.5.sp
+                                    )
                                 }
                             }
                         }
@@ -2031,7 +2229,8 @@ private fun AttendanceStudentWiseTab(
                             bucketId = selectedBucket.id,
                             enrolledStudents = bucketStudents,
                             presentStudentIds = presentIds,
-                            settings = settings
+                            settings = settings,
+                            existingRecord = savedRecord
                         )
                         onSaveRecord(rec)
                         isEditEnabled = false

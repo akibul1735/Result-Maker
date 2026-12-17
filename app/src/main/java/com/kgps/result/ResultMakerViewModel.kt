@@ -1673,6 +1673,16 @@ class ResultMakerViewModel(
                         currentAcademicYear = multiYearState.value.currentAcademicYear.ifBlank { st.year },
                         academicSessions = multiYearState.value.sessions
                     )
+                    val csvCur = autoBackupManager.status.value
+                    if (csvCur.csvEnabled && csvCur.csvSchedule.mode == BackupScheduleMode.ON_CHANGE) {
+                        autoBackupManager.runCsvBackupIfNeeded(
+                            schoolId = school.id,
+                            schoolCode = school.joinCode,
+                            students = studentList,
+                            settings = st,
+                            force = false
+                        )
+                    }
                     scheduleModularDriveSyncAfterIdle(
                         alreadySettledMs = 1_800L,
                         showPendingBadge = true

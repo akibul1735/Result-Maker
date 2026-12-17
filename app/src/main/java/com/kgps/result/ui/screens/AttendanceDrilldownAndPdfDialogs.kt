@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PersonOff
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -100,6 +102,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kgps.result.AttendanceBucketDef
 import com.kgps.result.AttendanceEngine
 import com.kgps.result.AttendanceEntryMode
+import com.kgps.result.AttendanceMetricTriple
 import com.kgps.result.AttendanceMonthReportSummary
 import com.kgps.result.AttendancePdfGen
 import com.kgps.result.AttendancePdfPayload
@@ -433,6 +436,43 @@ internal fun AttendanceDrilldownDialog(
                                                     contentDescription = "এন্ট্রি মুছুন",
                                                     tint = RoseDanger
                                                 )
+                                            }
+                                        }
+
+                                        if (item.conflict?.hasBothModes == true) {
+                                            val isErr = item.conflict.isMismatch || item.conflict.isSummaryOverridingStudentWise
+                                            val sw = item.conflict.studentWiseCounts ?: AttendanceMetricTriple()
+                                            val sm = item.conflict.summaryCounts ?: AttendanceMetricTriple()
+                                            Surface(
+                                                color = if (isErr) RoseBg else AmberBg,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isErr) RoseDanger.copy(alpha = 0.4f) else AmberBorder
+                                                ),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(8.dp),
+                                                    verticalAlignment = Alignment.Top
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (item.conflict.isMismatch) Icons.Rounded.ErrorOutline else Icons.Rounded.WarningAmber,
+                                                        contentDescription = "দ্বৈত এন্ট্রি সতর্কতা",
+                                                        tint = if (isErr) RoseDanger else AmberNotice,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        text = if (item.conflict.isMismatch) {
+                                                            "ত্রুটি (গরমিল): শিক্ষার্থীভিত্তিক (ছাত্র ${AttendanceEngine.formatCountBn(sw.boys)}, ছাত্রী ${AttendanceEngine.formatCountBn(sw.girls)}) ও দৈনিক মোট (ছাত্র ${AttendanceEngine.formatCountBn(sm.boys)}, ছাত্রী ${AttendanceEngine.formatCountBn(sm.girls)}) মিলছে না। শিক্ষার্থীভিত্তিক তথ্য সংরক্ষিত আছে এবং সর্বশেষ '${item.mode.labelBn}' ব্যবহৃত হচ্ছে।"
+                                                        } else {
+                                                            "সতর্কতা: শিক্ষার্থীভিত্তিক ও দৈনিক মোট উভয় তথ্যই সংরক্ষিত (ছাত্র ${AttendanceEngine.formatCountBn(sm.boys)}, ছাত্রী ${AttendanceEngine.formatCountBn(sm.girls)}); সর্বশেষ '${item.mode.labelBn}' ব্যবহৃত হচ্ছে।"
+                                                        },
+                                                        fontSize = 11.5.sp,
+                                                        color = if (isErr) RoseDanger else AmberNotice
+                                                    )
+                                                }
                                             }
                                         }
 
@@ -871,21 +911,21 @@ internal fun AttendanceSummaryEntryDialog(
         AttendanceEngine.splitBoysGirls(bucketStudents, settings)
     }
 
+    val initialBoysStr = remember(dateIso, currentBucket.id, savedRecord, bucketStudents) {
+        savedRecord?.let { rec ->
+            AttendanceEngine.resolveRecordPresentCounts(rec, bucketStudents, settings).boys.toString()
+        } ?: ""
+    }
+    val initialGirlsStr = remember(dateIso, currentBucket.id, savedRecord, bucketStudents) {
+        savedRecord?.let { rec ->
+            AttendanceEngine.resolveRecordPresentCounts(rec, bucketStudents, settings).girls.toString()
+        } ?: ""
+    }
     var boysText by remember(dateIso, currentBucket.id, savedRecord) {
-        mutableStateOf(
-            savedRecord?.let { rec ->
-                val resolved = AttendanceEngine.resolveRecordPresentCounts(rec, bucketStudents, settings)
-                resolved.boys.toString()
-            } ?: ""
-        )
+        mutableStateOf(initialBoysStr)
     }
     var girlsText by remember(dateIso, currentBucket.id, savedRecord) {
-        mutableStateOf(
-            savedRecord?.let { rec ->
-                val resolved = AttendanceEngine.resolveRecordPresentCounts(rec, bucketStudents, settings)
-                resolved.girls.toString()
-            } ?: ""
-        )
+        mutableStateOf(initialGirlsStr)
     }
     var overrideEnrolledBoysText by remember(dateIso, currentBucket.id, savedRecord) {
         mutableStateOf(savedRecord?.enrolledBoysOverride?.toString().orEmpty())
@@ -908,19 +948,36 @@ internal fun AttendanceSummaryEntryDialog(
         ((totalPresent.toDouble() / effTotal.toDouble()) * 100.0).coerceIn(0.0, 100.0)
     } else 0.0
 
+    val studentWiseCounts = remember(savedRecord, bucketStudents, settings) {
+        AttendanceEngine.resolveStudentWiseCounts(savedRecord, bucketStudents, settings)
+    }
     val hasAnyTypedInput = boysText.isNotBlank() || girlsText.isNotBlank()
+    val isDirty = boysText != initialBoysStr ||
+        girlsText != initialGirlsStr ||
+        overrideEnrolledBoysText != savedRecord?.enrolledBoysOverride?.toString().orEmpty() ||
+        overrideEnrolledGirlsText != savedRecord?.enrolledGirlsOverride?.toString().orEmpty()
 
-    fun commitCurrentClass(): Boolean {
-        if (!hasAnyTypedInput && savedRecord == null) return false
+    fun buildAndSaveCurrentSummary() {
         val rec = AttendanceEngine.buildSummaryTotalRecord(
             dateIso = dateIso,
             bucketId = currentBucket.id,
             presentBoys = pBoys,
             presentGirls = pGirls,
             enrolledBoysOverride = if (rosterCounts.total == 0) ovBoys else null,
-            enrolledGirlsOverride = if (rosterCounts.total == 0) ovGirls else null
+            enrolledGirlsOverride = if (rosterCounts.total == 0) ovGirls else null,
+            existingRecord = savedRecord
         )
         onSaveRecord(rec)
+    }
+
+    fun commitCurrentClassIfChanged(): Boolean {
+        if (savedRecord == null) {
+            if (!hasAnyTypedInput) return false
+            buildAndSaveCurrentSummary()
+            return true
+        }
+        if (!isDirty) return false
+        buildAndSaveCurrentSummary()
         return true
     }
 
@@ -1017,10 +1074,17 @@ internal fun AttendanceSummaryEntryDialog(
                 ) {
                     buckets.forEach { b ->
                         val isSel = b.id == currentBucket.id
-                        val isSaved = b.id in dayRecords
+                        val rec = dayRecords[b.id]
+                        val isSaved = rec != null
+                        val bStudents = remember(b.id, students, settings) {
+                            AttendanceEngine.studentsForBucket(b, students, settings)
+                        }
+                        val bConflict = AttendanceEngine.resolveConflictInfo(rec, bStudents, settings)
+                        val hasConflict = bConflict?.let { it.isMismatch || it.isSummaryOverridingStudentWise } == true
                         Surface(
                             color = when {
                                 isSel -> TealPrimary
+                                hasConflict -> RoseBg
                                 isSaved -> EmeraldSoft
                                 else -> SlateBg
                             },
@@ -1029,6 +1093,7 @@ internal fun AttendanceSummaryEntryDialog(
                                 width = 1.dp,
                                 color = when {
                                     isSel -> TealPrimary
+                                    hasConflict -> RoseDanger.copy(alpha = 0.55f)
                                     isSaved -> EmeraldGrade.copy(alpha = 0.45f)
                                     else -> SlateOutline
                                 }
@@ -1044,7 +1109,14 @@ internal fun AttendanceSummaryEntryDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                if (isSaved && !isSel) {
+                                if (hasConflict && !isSel) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = "দ্বৈত এন্ট্রি ত্রুটি",
+                                        tint = RoseDanger,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                } else if (isSaved && !isSel) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = "সংরক্ষিত",
@@ -1058,6 +1130,7 @@ internal fun AttendanceSummaryEntryDialog(
                                     fontWeight = if (isSel || isSaved) FontWeight.Bold else FontWeight.Medium,
                                     color = when {
                                         isSel -> Color.White
+                                        hasConflict -> RoseDanger
                                         isSaved -> EmeraldGrade
                                         else -> SlateText
                                     }
@@ -1123,17 +1196,7 @@ internal fun AttendanceSummaryEntryDialog(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        val rec = AttendanceEngine.buildSummaryTotalRecord(
-                                            dateIso = dateIso,
-                                            bucketId = currentBucket.id,
-                                            presentBoys = pBoys,
-                                            presentGirls = pGirls,
-                                            enrolledBoysOverride = if (rosterCounts.total == 0) ovBoys else null,
-                                            enrolledGirlsOverride = if (rosterCounts.total == 0) ovGirls else null
-                                        )
-                                        onSaveRecord(rec)
-                                    }
+                                    .clickable { buildAndSaveCurrentSummary() }
                                     .testTag("attendance_modal_inline_save_btn")
                             ) {
                                 Row(
@@ -1173,6 +1236,58 @@ internal fun AttendanceSummaryEntryDialog(
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (absentCount > 0) RoseDanger else EmeraldGrade
                             )
+                        }
+                    }
+                }
+
+                // Warning / Error Box when Student-wise Attendance already exists for this class
+                if (studentWiseCounts != null && savedRecord != null) {
+                    val liveMismatch = (pBoys != studentWiseCounts.boys || pGirls != studentWiseCounts.girls) &&
+                        (hasAnyTypedInput || savedRecord.hasSummaryTotalData)
+                    val isErrorState = liveMismatch || savedRecord.mode == AttendanceEntryMode.SUMMARY_TOTAL
+                    Surface(
+                        color = if (isErrorState) RoseBg else AmberBg,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isErrorState) RoseDanger.copy(alpha = 0.5f) else AmberBorder
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("attendance_modal_conflict_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isErrorState) Icons.Rounded.ErrorOutline else Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = if (isErrorState) RoseDanger else AmberNotice,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = when {
+                                        liveMismatch ->
+                                            "ত্রুটি: শিক্ষার্থীভিত্তিক হাজিরার সাথে গরমিল!"
+                                        savedRecord.mode == AttendanceEntryMode.SUMMARY_TOTAL ->
+                                            "ত্রুটি: শিক্ষার্থীভিত্তিকের পর দৈনিক মোট সংরক্ষিত"
+                                        else ->
+                                            "সতর্কতা: শিক্ষার্থীভিত্তিক হাজিরা ইতিমধ্যে রয়েছে"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isErrorState) RoseDanger else AmberNotice
+                                )
+                                Text(
+                                    text = "সংরক্ষিত শিক্ষার্থীভিত্তিক: ছাত্র ${bn(studentWiseCounts.boys.toString())}, ছাত্রী ${bn(studentWiseCounts.girls.toString())} জন। দৈনিক মোট সেভ করলে সর্বশেষ এন্ট্রি হিসেবে দৈনিক মোট ব্যবহৃত হবে এবং শিক্ষার্থীভিত্তিক তথ্য সংরক্ষিত থাকবে।",
+                                    fontSize = 11.sp,
+                                    color = SlateText,
+                                    lineHeight = 15.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -1354,7 +1469,7 @@ internal fun AttendanceSummaryEntryDialog(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            commitCurrentClass()
+                            commitCurrentClassIfChanged()
                             if (currentIndex > 0) {
                                 currentBucketId = buckets[currentIndex - 1].id
                             }
@@ -1377,17 +1492,7 @@ internal fun AttendanceSummaryEntryDialog(
                     }
 
                     Button(
-                        onClick = {
-                            val rec = AttendanceEngine.buildSummaryTotalRecord(
-                                dateIso = dateIso,
-                                bucketId = currentBucket.id,
-                                presentBoys = pBoys,
-                                presentGirls = pGirls,
-                                enrolledBoysOverride = if (rosterCounts.total == 0) ovBoys else null,
-                                enrolledGirlsOverride = if (rosterCounts.total == 0) ovGirls else null
-                            )
-                            onSaveRecord(rec)
-                        },
+                        onClick = { buildAndSaveCurrentSummary() },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AmberBg,
                             contentColor = SlateText
@@ -1412,7 +1517,7 @@ internal fun AttendanceSummaryEntryDialog(
                     val isLastClass = currentIndex >= buckets.lastIndex
                     Button(
                         onClick = {
-                            commitCurrentClass()
+                            commitCurrentClassIfChanged()
                             if (!isLastClass) {
                                 currentBucketId = buckets[currentIndex + 1].id
                             } else {

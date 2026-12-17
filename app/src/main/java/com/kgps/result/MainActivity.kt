@@ -1972,6 +1972,7 @@ fun ResultMakerWorkspace(
                                     settings = settings,
                                     activeSchool = activeSchool,
                                     permissions = permissions,
+                                    backupStatus = backupStatus,
                                     cls = cls,
                                     studioStudentId = studioStudentId,
                                     includeClassHighest = includeClassHighest,
@@ -3490,7 +3491,8 @@ private fun WorkspaceSecondaryToolSection(
     onLaunchChildSurveyCsv: (String, String) -> Unit = { _, _ -> },
     onOpenChildSurveyBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onLaunchAttendancePdf: (AttendancePdfPayload, String) -> Unit = { _, _ -> },
-    onEmailAttendancePdf: (AttendancePdfPayload, String) -> Unit = { _, _ -> }
+    onEmailAttendancePdf: (AttendancePdfPayload, String) -> Unit = { _, _ -> },
+    backupStatus: com.kgps.result.backup.AutoBackupStatus = com.kgps.result.backup.AutoBackupStatus()
 ) {
     when (section) {
         NavSection.STUDIO -> if (!permissions.canExportPdf) {
@@ -4050,6 +4052,11 @@ private fun WorkspaceSecondaryToolSection(
                         }
                     },
                     onOpenMonthlyReturn = vm::openMonthlyReturnPdf,
+                    backupStatus = backupStatus,
+                    onSyncDriveNow = vm::syncDriveNow,
+                    onRestoreDriveNow = vm::restoreAllFromDriveNow,
+                    onBackupLocalNow = vm::backupLocalNow,
+                    onBackupCsvNow = { vm.backupCsvNow(null) },
                     onShowMessage = vm::showMessage,
                     onBack = vm::navigateBackFromTool
                 )

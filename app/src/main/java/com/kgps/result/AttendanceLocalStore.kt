@@ -101,10 +101,13 @@ object AttendanceLocalStore {
         val parsed = AttendanceEngine.parseIsoDate(record.dateIso)
             ?: return MonthlyAttendanceFile(2026, 1)
         val current = loadMonth(ctx, parsed.first, parsed.second)
-        val stamped = record.copy(
-            updatedAtMs = if (record.updatedAtMs > 0L) record.updatedAtMs else System.currentTimeMillis()
+        val existing = current.recordFor(record.dateIso, record.bucketId)
+        val now = if (record.updatedAtMs > 0L) record.updatedAtMs else System.currentTimeMillis()
+        val merged = AttendanceEngine.mergeWithExistingRecord(
+            incoming = record.copy(updatedAtMs = now),
+            existing = existing
         )
-        val updated = current.withRecord(stamped)
+        val updated = current.withRecord(merged)
         saveMonth(ctx, updated, emitSignal = emitSignal)
         return updated
     }
@@ -268,6 +271,10 @@ object AttendanceLocalStore {
             if (rec.enrolledGirlsOverride != null) put("enrolledGirlsOverride", rec.enrolledGirlsOverride)
             if (rec.note.isNotBlank()) put("note", rec.note)
             put("updatedAtMs", rec.updatedAtMs)
+            if (rec.summaryBoys != null) put("summaryBoys", rec.summaryBoys)
+            if (rec.summaryGirls != null) put("summaryGirls", rec.summaryGirls)
+            if (rec.summaryUpdatedAtMs > 0L) put("summaryUpdatedAtMs", rec.summaryUpdatedAtMs)
+            if (rec.studentWiseUpdatedAtMs > 0L) put("studentWiseUpdatedAtMs", rec.studentWiseUpdatedAtMs)
         }
     }
 
@@ -290,11 +297,21 @@ object AttendanceLocalStore {
         val eGirls = if (obj.has("enrolledGirlsOverride") && !obj.isNull("enrolledGirlsOverride")) {
             obj.optInt("enrolledGirlsOverride", 0).coerceAtLeast(0)
         } else null
+        val sBoys = if (obj.has("summaryBoys") && !obj.isNull("summaryBoys")) {
+            obj.optInt("summaryBoys", 0).coerceAtLeast(0)
+        } else null
+        val sGirls = if (obj.has("summaryGirls") && !obj.isNull("summaryGirls")) {
+            obj.optInt("summaryGirls", 0).coerceAtLeast(0)
+        } else null
+        val mode = AttendanceEntryMode.fromId(obj.optString("mode"))
+        val updatedAtMs = obj.optLong("updatedAtMs", 0L)
+        val summaryUpdatedAtMs = obj.optLong("summaryUpdatedAtMs", 0L)
+        val studentWiseUpdatedAtMs = obj.optLong("studentWiseUpdatedAtMs", 0L)
 
         return DailyClassAttendanceRecord(
             dateIso = obj.optString("dateIso", dateIso).ifBlank { dateIso },
             bucketId = obj.optString("bucketId", bucketId).ifBlank { bucketId },
-            mode = AttendanceEntryMode.fromId(obj.optString("mode")),
+            mode = mode,
             presentStudentIds = presSet,
             absentStudentIds = absSet,
             presentBoys = obj.optInt("presentBoys", 0).coerceAtLeast(0),
@@ -302,7 +319,11 @@ object AttendanceLocalStore {
             enrolledBoysOverride = eBoys,
             enrolledGirlsOverride = eGirls,
             note = obj.optString("note", ""),
-            updatedAtMs = obj.optLong("updatedAtMs", 0L)
+            updatedAtMs = updatedAtMs,
+            summaryBoys = sBoys ?: if (mode == AttendanceEntryMode.SUMMARY_TOTAL) obj.optInt("presentBoys", 0).coerceAtLeast(0) else null,
+            summaryGirls = sGirls ?: if (mode == AttendanceEntryMode.SUMMARY_TOTAL) obj.optInt("presentGirls", 0).coerceAtLeast(0) else null,
+            summaryUpdatedAtMs = if (summaryUpdatedAtMs > 0L) summaryUpdatedAtMs else if (mode == AttendanceEntryMode.SUMMARY_TOTAL) updatedAtMs else 0L,
+            studentWiseUpdatedAtMs = if (studentWiseUpdatedAtMs > 0L) studentWiseUpdatedAtMs else if (mode == AttendanceEntryMode.STUDENT_WISE && (presSet.isNotEmpty() || absSet.isNotEmpty() || updatedAtMs > 0L)) updatedAtMs else 0L
         )
     }
 }

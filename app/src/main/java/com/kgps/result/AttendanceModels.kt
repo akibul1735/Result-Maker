@@ -30,9 +30,41 @@ data class DailyClassAttendanceRecord(
     val enrolledBoysOverride: Int? = null,
     val enrolledGirlsOverride: Int? = null,
     val note: String = "",
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val summaryBoys: Int? = null,
+    val summaryGirls: Int? = null,
+    val summaryUpdatedAtMs: Long = 0L,
+    val studentWiseUpdatedAtMs: Long = 0L
 ) {
     val totalPresentInput: Int get() = presentBoys + presentGirls
+
+    val hasStudentWiseData: Boolean
+        get() = studentWiseUpdatedAtMs > 0L ||
+            (mode == AttendanceEntryMode.STUDENT_WISE && (presentStudentIds.isNotEmpty() || absentStudentIds.isNotEmpty() || updatedAtMs > 0L))
+
+    val hasSummaryTotalData: Boolean
+        get() = summaryUpdatedAtMs > 0L ||
+            (mode == AttendanceEntryMode.SUMMARY_TOTAL) ||
+            (summaryBoys != null || summaryGirls != null)
+}
+
+data class AttendanceModeConflictInfo(
+    val activeMode: AttendanceEntryMode,
+    val hasStudentWiseData: Boolean,
+    val hasSummaryTotalData: Boolean,
+    val studentWiseCounts: AttendanceMetricTriple? = null,
+    val summaryCounts: AttendanceMetricTriple? = null
+) {
+    val hasBothModes: Boolean get() = hasStudentWiseData && hasSummaryTotalData
+
+    val isMismatch: Boolean
+        get() = hasBothModes &&
+            studentWiseCounts != null &&
+            summaryCounts != null &&
+            (studentWiseCounts.boys != summaryCounts.boys || studentWiseCounts.girls != summaryCounts.girls)
+
+    val isSummaryOverridingStudentWise: Boolean
+        get() = hasBothModes && activeMode == AttendanceEntryMode.SUMMARY_TOTAL
 }
 
 data class MonthlyAttendanceFile(
@@ -97,7 +129,8 @@ data class AttendanceDailyDrilldownItem(
     val enrolled: AttendanceMetricTriple,
     val present: AttendanceMetricTriple,
     val absentStudentNames: List<String> = emptyList(),
-    val note: String = ""
+    val note: String = "",
+    val conflict: AttendanceModeConflictInfo? = null
 ) {
     val ratePct: Double
         get() = if (enrolled.total > 0) ((present.total.toDouble() / enrolled.total.toDouble()) * 100.0).coerceIn(0.0, 100.0) else 0.0
@@ -145,3 +178,33 @@ data class SavedAttendanceMonthSummary(
     val entryCount: Int,
     val updatedAtMs: Long
 )
+
+data class AttendanceDailyBucketDetail(
+    val bucket: AttendanceBucketDef,
+    val record: DailyClassAttendanceRecord?,
+    val enrolled: AttendanceMetricTriple,
+    val present: AttendanceMetricTriple,
+    val absent: AttendanceMetricTriple,
+    val ratePct: AttendanceRateTriple,
+    val conflict: AttendanceModeConflictInfo? = null,
+    val absentStudentNames: List<String> = emptyList()
+) {
+    val isEntered: Boolean get() = record != null
+}
+
+data class AttendanceDailySchoolSnapshot(
+    val dateIso: String,
+    val dateLabelBn: String,
+    val weekdayBn: String,
+    val enteredClassCount: Int,
+    val totalClassCount: Int,
+    val enrolled: AttendanceMetricTriple,
+    val present: AttendanceMetricTriple,
+    val absent: AttendanceMetricTriple,
+    val ratePct: AttendanceRateTriple,
+    val conflictErrorCount: Int,
+    val classDetails: List<AttendanceDailyBucketDetail>
+) {
+    val hasAnyEntry: Boolean get() = enteredClassCount > 0
+}
+

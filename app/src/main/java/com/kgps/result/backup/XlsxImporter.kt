@@ -2,6 +2,7 @@ package com.kgps.result.backup
 
 import android.content.ContentResolver
 import android.net.Uri
+import com.kgps.result.AttendanceSyncCodec
 import com.kgps.result.ClassResolver
 import com.kgps.result.Repo
 import org.w3c.dom.Element
@@ -20,7 +21,9 @@ object XlsxImporter {
     private val SUMMARY_SHEET_KEYS = setOf(
         XlsxExporter.SHEET_SCHOOL_SUMMARY,
         XlsxExporter.SHEET_RESULT_STATS,
-        XlsxExporter.SHEET_MONTHLY_RETURN
+        XlsxExporter.SHEET_MONTHLY_RETURN,
+        AttendanceSyncCodec.SHEET_ATTENDANCE_SUMMARY,
+        AttendanceSyncCodec.SHEET_ATTENDANCE_DAILY
     ).map(::normalizeSheetTitleKey).toSet()
 
     private fun normalizeSheetTitleKey(raw: String): String =

@@ -1,8 +1,10 @@
 package com.kgps.result.backup
 
+import com.kgps.result.AttendanceSyncCodec
 import com.kgps.result.CsvHeaderStyle
 import com.kgps.result.CustomFieldDef
 import com.kgps.result.DEFAULT_FISCAL_YEAR_START_MONTH
+import com.kgps.result.MonthlyAttendanceFile
 import com.kgps.result.MonthlyReturnPlanner
 import com.kgps.result.MonthlyReturnReport
 import com.kgps.result.Repo
@@ -41,7 +43,8 @@ object XlsxExporter {
         classes: List<Int> = activeClassIds(),
         settings: Settings? = null,
         monthlyReturns: List<MonthlyReturnReport> = emptyList(),
-        fiscalStartMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH
+        fiscalStartMonth: Int = DEFAULT_FISCAL_YEAR_START_MONTH,
+        attendanceMonths: List<MonthlyAttendanceFile> = emptyList()
     ): ByteArray {
         val sheets = classes.map { cls ->
             val tabName = when (style) {
@@ -69,7 +72,16 @@ object XlsxExporter {
         if (monthlyReturns.isNotEmpty() || settings != null) {
             sheets.add(buildMonthlyReturnSheet(monthlyReturns, fiscalStartMonth))
         }
+        if (attendanceMonths.any { it.records.isNotEmpty() } && settings != null) {
+            sheets.add(AttendanceSyncCodec.buildSummarySheetData(attendanceMonths, students, settings))
+            sheets.add(AttendanceSyncCodec.buildDailySheetData(attendanceMonths, students, settings))
+        }
         return buildWorkbook(sheets)
+    }
+
+    fun buildWorkbookFromSheets(sheets: List<SheetData>): ByteArray {
+        val cleanSheets = sheets.map { it.copy(name = sanitizeSheetName(it.name)) }
+        return buildWorkbook(cleanSheets)
     }
 
     private fun buildSchoolTeacherSheet(

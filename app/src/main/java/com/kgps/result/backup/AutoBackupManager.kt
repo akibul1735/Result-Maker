@@ -95,6 +95,18 @@ object BackupFileNaming {
             BackupFileRetentionMode.DAILY_HISTORY -> "ResultMaker_${safeCode}_full_${formatDateTag(nowMs)}.json"
         }
     }
+
+    fun resolveAttendanceCsvFileName(
+        schoolCode: String,
+        mode: BackupFileRetentionMode,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
+        val safeCode = sanitizeSchoolCode(schoolCode)
+        return when (mode) {
+            BackupFileRetentionMode.SINGLE_LATEST -> "ResultMaker_${safeCode}_attendance_latest.csv"
+            BackupFileRetentionMode.DAILY_HISTORY -> "ResultMaker_${safeCode}_attendance_${formatDateTag(nowMs)}.csv"
+        }
+    }
 }
 
 
@@ -886,10 +898,15 @@ class AutoBackupManager(
             val monthlyReturns = if (activeFormat == CsvBackupFormat.EXCEL) {
                 com.kgps.result.MonthlyReturnLocalStore.loadAllSavedReports(appContext)
             } else emptyList()
+            val attendanceMonths = com.kgps.result.AttendanceLocalStore.loadAllSavedMonths(appContext)
+            val attendanceCsv = if (attendanceMonths.any { it.records.isNotEmpty() }) {
+                com.kgps.result.AttendanceSyncCodec.exportMonthsToCsv(attendanceMonths, students, settings)
+            } else ""
+            val attStamp = attendanceMonths.joinToString("|") { "${it.monthKey}:${it.updatedAtMs}:${it.records.size}" }
             val extraExcelFingerprint = if (activeFormat == CsvBackupFormat.EXCEL) {
                 val returnsStamp = monthlyReturns.joinToString("|") { "${it.monthKey}:${it.updatedAtMs}" }
-                "|${settings.school}|${settings.year}|${settings.teachers.size}|$fyStart|$returnsStamp"
-            } else ""
+                "|${settings.school}|${settings.year}|${settings.teachers.size}|$fyStart|$returnsStamp|$attStamp"
+            } else "|$attStamp"
             val hash = sha256("${activeFormat.id}:${st.csvHeaderStyle.id}:$combinedCsv$extraExcelFingerprint")
             val nowMs = System.currentTimeMillis()
             if (!force) {
@@ -943,6 +960,28 @@ class AutoBackupManager(
                         if (!folderUriStr.isNullOrBlank()) {
                             writeToSafFolder(Uri.parse(folderUriStr), targetFileName, "text/csv", csvBytes)
                         }
+                        if (attendanceCsv.isNotBlank()) {
+                            val attBytes = attendanceCsv.toByteArray(Charsets.UTF_8)
+                            val attFileName = BackupFileNaming.resolveAttendanceCsvFileName(
+                                schoolCode = schoolCode,
+                                mode = retentionMode,
+                                nowMs = nowMs
+                            )
+                            writeBytesAtomically(dir, "latest_attendance.csv", attBytes)
+                            if (retentionMode == BackupFileRetentionMode.DAILY_HISTORY) {
+                                writeBytesAtomically(dir, attFileName, attBytes)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                writeToMediaStoreDownloads(
+                                    fileName = attFileName,
+                                    mimeType = "text/csv",
+                                    bytes = attBytes
+                                )
+                            }
+                            if (!folderUriStr.isNullOrBlank()) {
+                                writeToSafFolder(Uri.parse(folderUriStr), attFileName, "text/csv", attBytes)
+                            }
+                        }
                         outputName = targetFileName
                     }
                     CsvBackupFormat.EXCEL -> {
@@ -957,7 +996,8 @@ class AutoBackupManager(
                             classes = activeClasses,
                             settings = settings,
                             monthlyReturns = monthlyReturns,
-                            fiscalStartMonth = fyStart
+                            fiscalStartMonth = fyStart,
+                            attendanceMonths = attendanceMonths
                         )
                         val targetFileName = BackupFileNaming.resolveBackupFileName(
                             schoolCode = schoolCode,

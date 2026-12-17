@@ -34,6 +34,44 @@ object AttendanceEngine {
         return Triple(y, m, d)
     }
 
+    private fun civilToEpochDay(y: Int, m: Int, d: Int): Int {
+        val yr = y - if (m <= 2) 1 else 0
+        val era = (if (yr >= 0) yr else yr - 399) / 400
+        val yoe = yr - era * 400
+        val doy = (153 * (m + if (m > 2) -3 else 9) + 2) / 5 + d - 1
+        val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
+    }
+
+    private fun epochDayToCivil(z: Int): Triple<Int, Int, Int> {
+        val zShifted = z + 719468
+        val era = (if (zShifted >= 0) zShifted else zShifted - 146096) / 146097
+        val doe = zShifted - era * 146097
+        val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+        val y = yoe + era * 400
+        val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        val mp = (5 * doy + 2) / 153
+        val d = doy - (153 * mp + 2) / 5 + 1
+        val m = mp + if (mp < 10) 3 else -9
+        return Triple(y + if (m <= 2) 1 else 0, m, d)
+    }
+
+    private val EPOCH_DAY_MIN = civilToEpochDay(2020, 1, 1)
+    private val EPOCH_DAY_MAX = civilToEpochDay(2050, 12, 31)
+    val DAY_PAGER_TOTAL_DAYS: Int = (EPOCH_DAY_MAX - EPOCH_DAY_MIN) + 1
+
+    fun dayIndexForIsoDate(dateIso: String): Int {
+        val parsed = parseIsoDate(dateIso) ?: return 0
+        val idx = civilToEpochDay(parsed.first, parsed.second, parsed.third) - EPOCH_DAY_MIN
+        return idx.coerceIn(0, DAY_PAGER_TOTAL_DAYS - 1)
+    }
+
+    fun isoDateForDayIndex(index: Int): String {
+        val clamped = index.coerceIn(0, DAY_PAGER_TOTAL_DAYS - 1)
+        val (y, m, d) = epochDayToCivil(EPOCH_DAY_MIN + clamped)
+        return returnIsoDateKey(y, m, d)
+    }
+
     fun formatPercentBn(value: Double): String {
         val clamped = if (value.isFinite()) value.coerceIn(0.0, 100.0) else 0.0
         val rounded = (clamped * 10.0).roundToInt() / 10.0
@@ -122,6 +160,53 @@ object AttendanceEngine {
         return AttendanceMetricTriple(boys = boys, girls = girls)
     }
 
+    fun resolveStudentWiseCounts(
+        record: DailyClassAttendanceRecord?,
+        enrolledStudents: List<Student>,
+        settings: Settings
+    ): AttendanceMetricTriple? {
+        if (record == null || !record.hasStudentWiseData) return null
+        val byId = enrolledStudents.associateBy { it.id }
+        var boys = 0
+        var girls = 0
+        record.presentStudentIds.forEach { sid ->
+            val st = byId[sid]
+            if (st != null) {
+                if (StudentProfileHelper.isStudentGirl(st, settings)) girls++ else boys++
+            }
+        }
+        return if (enrolledStudents.isEmpty() && record.mode == AttendanceEntryMode.STUDENT_WISE && (record.presentBoys > 0 || record.presentGirls > 0)) {
+            AttendanceMetricTriple(boys = record.presentBoys.coerceAtLeast(0), girls = record.presentGirls.coerceAtLeast(0))
+        } else {
+            AttendanceMetricTriple(boys = boys, girls = girls)
+        }
+    }
+
+    fun resolveSummaryTotalCounts(record: DailyClassAttendanceRecord?): AttendanceMetricTriple? {
+        if (record == null || !record.hasSummaryTotalData) return null
+        val b = (record.summaryBoys ?: if (record.mode == AttendanceEntryMode.SUMMARY_TOTAL) record.presentBoys else 0).coerceAtLeast(0)
+        val g = (record.summaryGirls ?: if (record.mode == AttendanceEntryMode.SUMMARY_TOTAL) record.presentGirls else 0).coerceAtLeast(0)
+        return AttendanceMetricTriple(boys = b, girls = g)
+    }
+
+    fun resolveConflictInfo(
+        record: DailyClassAttendanceRecord?,
+        enrolledStudents: List<Student>,
+        settings: Settings
+    ): AttendanceModeConflictInfo? {
+        if (record == null) return null
+        val hasSw = record.hasStudentWiseData
+        val hasSum = record.hasSummaryTotalData
+        if (!hasSw && !hasSum) return null
+        return AttendanceModeConflictInfo(
+            activeMode = record.mode,
+            hasStudentWiseData = hasSw,
+            hasSummaryTotalData = hasSum,
+            studentWiseCounts = resolveStudentWiseCounts(record, enrolledStudents, settings),
+            summaryCounts = resolveSummaryTotalCounts(record)
+        )
+    }
+
     fun resolveRecordPresentCounts(
         record: DailyClassAttendanceRecord?,
         enrolledStudents: List<Student>,
@@ -129,28 +214,57 @@ object AttendanceEngine {
     ): AttendanceMetricTriple {
         if (record == null) return AttendanceMetricTriple()
         return when (record.mode) {
-            AttendanceEntryMode.STUDENT_WISE -> {
-                val byId = enrolledStudents.associateBy { it.id }
-                var boys = 0
-                var girls = 0
-                record.presentStudentIds.forEach { sid ->
-                    val st = byId[sid]
-                    if (st != null) {
-                        if (StudentProfileHelper.isStudentGirl(st, settings)) girls++ else boys++
-                    }
-                }
-                // যদি রোস্টার থেকে শিক্ষার্থী বাদ পড়ে থাকে কিন্তু সংরক্ষিত স্ন্যাপশট থাকে, তবে তা যোগ করা হবে না যাতে বর্তমান রোস্টারের সাথে অসামঞ্জস্য না হয়;
-                // তবে রোস্টার একদম খালি থাকলে সংরক্ষিত স্ন্যাপশট fallback হিসেবে ব্যবহার করা যাবে।
-                if (enrolledStudents.isEmpty() && (record.presentBoys > 0 || record.presentGirls > 0)) {
-                    AttendanceMetricTriple(boys = record.presentBoys.coerceAtLeast(0), girls = record.presentGirls.coerceAtLeast(0))
-                } else {
-                    AttendanceMetricTriple(boys = boys, girls = girls)
-                }
-            }
-            AttendanceEntryMode.SUMMARY_TOTAL -> {
-                AttendanceMetricTriple(
+            AttendanceEntryMode.STUDENT_WISE ->
+                resolveStudentWiseCounts(record, enrolledStudents, settings) ?: AttendanceMetricTriple()
+            AttendanceEntryMode.SUMMARY_TOTAL ->
+                resolveSummaryTotalCounts(record) ?: AttendanceMetricTriple(
                     boys = record.presentBoys.coerceAtLeast(0),
                     girls = record.presentGirls.coerceAtLeast(0)
+                )
+        }
+    }
+
+    fun mergeWithExistingRecord(
+        incoming: DailyClassAttendanceRecord,
+        existing: DailyClassAttendanceRecord?
+    ): DailyClassAttendanceRecord {
+        if (existing == null) return incoming
+        return when (incoming.mode) {
+            AttendanceEntryMode.SUMMARY_TOTAL -> {
+                val keepStudentIds = if (incoming.presentStudentIds.isNotEmpty() || incoming.absentStudentIds.isNotEmpty()) {
+                    incoming.presentStudentIds to incoming.absentStudentIds
+                } else {
+                    existing.presentStudentIds to existing.absentStudentIds
+                }
+                val keepSwTs = maxOf(incoming.studentWiseUpdatedAtMs, existing.studentWiseUpdatedAtMs).let {
+                    if (it > 0L) it else if (existing.hasStudentWiseData) existing.updatedAtMs else 0L
+                }
+                val sBoys = (incoming.summaryBoys ?: incoming.presentBoys).coerceAtLeast(0)
+                val sGirls = (incoming.summaryGirls ?: incoming.presentGirls).coerceAtLeast(0)
+                val sumTs = if (incoming.summaryUpdatedAtMs > 0L) incoming.summaryUpdatedAtMs else incoming.updatedAtMs
+                incoming.copy(
+                    presentStudentIds = keepStudentIds.first,
+                    absentStudentIds = keepStudentIds.second,
+                    presentBoys = sBoys,
+                    presentGirls = sGirls,
+                    summaryBoys = sBoys,
+                    summaryGirls = sGirls,
+                    summaryUpdatedAtMs = sumTs,
+                    studentWiseUpdatedAtMs = keepSwTs
+                )
+            }
+            AttendanceEntryMode.STUDENT_WISE -> {
+                val keepSumBoys = incoming.summaryBoys ?: existing.summaryBoys ?: if (existing.mode == AttendanceEntryMode.SUMMARY_TOTAL) existing.presentBoys else null
+                val keepSumGirls = incoming.summaryGirls ?: existing.summaryGirls ?: if (existing.mode == AttendanceEntryMode.SUMMARY_TOTAL) existing.presentGirls else null
+                val keepSumTs = maxOf(incoming.summaryUpdatedAtMs, existing.summaryUpdatedAtMs).let {
+                    if (it > 0L) it else if (existing.mode == AttendanceEntryMode.SUMMARY_TOTAL) existing.updatedAtMs else 0L
+                }
+                val swTs = if (incoming.studentWiseUpdatedAtMs > 0L) incoming.studentWiseUpdatedAtMs else incoming.updatedAtMs
+                incoming.copy(
+                    summaryBoys = keepSumBoys,
+                    summaryGirls = keepSumGirls,
+                    summaryUpdatedAtMs = keepSumTs,
+                    studentWiseUpdatedAtMs = swTs
                 )
             }
         }
@@ -163,7 +277,8 @@ object AttendanceEngine {
         presentStudentIds: Set<String>,
         settings: Settings,
         note: String = "",
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        existingRecord: DailyClassAttendanceRecord? = null
     ): DailyClassAttendanceRecord {
         val validIds = enrolledStudents.map { it.id }.toSet()
         val normalizedPresent = presentStudentIds.intersect(validIds)
@@ -175,7 +290,7 @@ object AttendanceEngine {
                 if (StudentProfileHelper.isStudentGirl(st, settings)) girls++ else boys++
             }
         }
-        return DailyClassAttendanceRecord(
+        val built = DailyClassAttendanceRecord(
             dateIso = dateIso,
             bucketId = bucketId,
             mode = AttendanceEntryMode.STUDENT_WISE,
@@ -184,8 +299,10 @@ object AttendanceEngine {
             presentBoys = boys,
             presentGirls = girls,
             note = note.trim(),
-            updatedAtMs = nowMs
+            updatedAtMs = nowMs,
+            studentWiseUpdatedAtMs = nowMs
         )
+        return mergeWithExistingRecord(built, existingRecord)
     }
 
     fun buildSummaryTotalRecord(
@@ -196,21 +313,28 @@ object AttendanceEngine {
         enrolledBoysOverride: Int? = null,
         enrolledGirlsOverride: Int? = null,
         note: String = "",
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        existingRecord: DailyClassAttendanceRecord? = null
     ): DailyClassAttendanceRecord {
-        return DailyClassAttendanceRecord(
+        val safeBoys = presentBoys.coerceAtLeast(0)
+        val safeGirls = presentGirls.coerceAtLeast(0)
+        val built = DailyClassAttendanceRecord(
             dateIso = dateIso,
             bucketId = bucketId,
             mode = AttendanceEntryMode.SUMMARY_TOTAL,
             presentStudentIds = emptySet(),
             absentStudentIds = emptySet(),
-            presentBoys = presentBoys.coerceAtLeast(0),
-            presentGirls = presentGirls.coerceAtLeast(0),
+            presentBoys = safeBoys,
+            presentGirls = safeGirls,
             enrolledBoysOverride = enrolledBoysOverride?.coerceAtLeast(0),
             enrolledGirlsOverride = enrolledGirlsOverride?.coerceAtLeast(0),
             note = note.trim(),
-            updatedAtMs = nowMs
+            updatedAtMs = nowMs,
+            summaryBoys = safeBoys,
+            summaryGirls = safeGirls,
+            summaryUpdatedAtMs = nowMs
         )
+        return mergeWithExistingRecord(built, existingRecord)
     }
 
     fun resolveMonthlySummary(
@@ -283,7 +407,7 @@ object AttendanceEngine {
                 sumBoys += presentCounts.boys
                 sumGirls += presentCounts.girls
 
-                val absentNames = if (rec.mode == AttendanceEntryMode.STUDENT_WISE) {
+                val absentNames = if (rec.hasStudentWiseData) {
                     bucketStudents
                         .filter { it.id !in rec.presentStudentIds }
                         .map { st ->
@@ -293,6 +417,7 @@ object AttendanceEngine {
                 } else {
                     emptyList()
                 }
+                val conflictInfo = resolveConflictInfo(rec, bucketStudents, settings)
 
                 dailyItems += AttendanceDailyDrilldownItem(
                     dateIso = dateIso,
@@ -303,7 +428,8 @@ object AttendanceEngine {
                     enrolled = dayEnrolled,
                     present = presentCounts,
                     absentStudentNames = absentNames,
-                    note = rec.note
+                    note = rec.note,
+                    conflict = conflictInfo
                 )
             }
 
@@ -451,6 +577,102 @@ object AttendanceEngine {
             studentRows = nextRows,
             manualTeachingDays = summary.workingDays.takeIf { it > 0 } ?: report.manualTeachingDays,
             updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    fun resolveDailySchoolSnapshot(
+        dateIso: String,
+        monthFile: MonthlyAttendanceFile,
+        students: List<Student>,
+        settings: Settings,
+        buckets: List<AttendanceBucketDef> = bucketsFor(settings)
+    ): AttendanceDailySchoolSnapshot {
+        val parsed = parseIsoDate(dateIso) ?: Triple(monthFile.year, monthFile.month, 1)
+        val dayRecords = monthFile.records[dateIso].orEmpty()
+        val classDetails = buckets.map { b ->
+            val rec = dayRecords[b.id]
+            val bucketStudents = studentsForBucket(b, students, settings)
+            val rosterSplit = splitBoysGirls(bucketStudents, settings)
+            val effBoys = if (rosterSplit.boys > 0) rosterSplit.boys else (rec?.enrolledBoysOverride ?: 0)
+            val effGirls = if (rosterSplit.girls > 0) rosterSplit.girls else (rec?.enrolledGirlsOverride ?: 0)
+            val enrolled = AttendanceMetricTriple(boys = effBoys, girls = effGirls)
+            val present = resolveRecordPresentCounts(rec, bucketStudents, settings)
+            val absent = if (rec != null) {
+                AttendanceMetricTriple(
+                    boys = (enrolled.boys - present.boys).coerceAtLeast(0),
+                    girls = (enrolled.girls - present.girls).coerceAtLeast(0)
+                )
+            } else {
+                AttendanceMetricTriple()
+            }
+            val bRate = if (rec != null && enrolled.boys > 0) ((present.boys * 100.0) / enrolled.boys).coerceIn(0.0, 100.0) else 0.0
+            val gRate = if (rec != null && enrolled.girls > 0) ((present.girls * 100.0) / enrolled.girls).coerceIn(0.0, 100.0) else 0.0
+            val tRate = if (rec != null && enrolled.total > 0) ((present.total * 100.0) / enrolled.total).coerceIn(0.0, 100.0) else 0.0
+            val conflictInfo = resolveConflictInfo(rec, bucketStudents, settings)
+            val absentNames = if (rec?.hasStudentWiseData == true) {
+                bucketStudents
+                    .filter { it.id !in rec.presentStudentIds }
+                    .map { st ->
+                        val r = if (st.roll > 0) "${bn(st.roll.toString())}. " else ""
+                        "$r${st.name.ifBlank { "অজ্ঞাত" }}"
+                    }
+            } else {
+                emptyList()
+            }
+            AttendanceDailyBucketDetail(
+                bucket = b,
+                record = rec,
+                enrolled = enrolled,
+                present = present,
+                absent = absent,
+                ratePct = AttendanceRateTriple(boysPct = bRate, girlsPct = gRate, totalPct = tRate),
+                conflict = conflictInfo,
+                absentStudentNames = absentNames
+            )
+        }
+
+        val enteredClassCount = classDetails.count { it.isEntered }
+        val conflictErrorCount = classDetails.count { detail ->
+            detail.conflict?.let { it.hasBothModes && (it.isMismatch || it.isSummaryOverridingStudentWise) } == true
+        }
+        val totalEnrolled = AttendanceMetricTriple(
+            boys = classDetails.sumOf { it.enrolled.boys },
+            girls = classDetails.sumOf { it.enrolled.girls }
+        )
+        val totalPresent = AttendanceMetricTriple(
+            boys = classDetails.sumOf { it.present.boys },
+            girls = classDetails.sumOf { it.present.girls }
+        )
+        val totalAbsent = if (enteredClassCount > 0) {
+            AttendanceMetricTriple(
+                boys = (totalEnrolled.boys - totalPresent.boys).coerceAtLeast(0),
+                girls = (totalEnrolled.girls - totalPresent.girls).coerceAtLeast(0)
+            )
+        } else {
+            AttendanceMetricTriple()
+        }
+        val schoolBoyRate = if (enteredClassCount > 0 && totalEnrolled.boys > 0) {
+            ((totalPresent.boys * 100.0) / totalEnrolled.boys).coerceIn(0.0, 100.0)
+        } else 0.0
+        val schoolGirlRate = if (enteredClassCount > 0 && totalEnrolled.girls > 0) {
+            ((totalPresent.girls * 100.0) / totalEnrolled.girls).coerceIn(0.0, 100.0)
+        } else 0.0
+        val schoolTotalRate = if (enteredClassCount > 0 && totalEnrolled.total > 0) {
+            ((totalPresent.total * 100.0) / totalEnrolled.total).coerceIn(0.0, 100.0)
+        } else 0.0
+
+        return AttendanceDailySchoolSnapshot(
+            dateIso = dateIso,
+            dateLabelBn = formatIsoDateBn(parsed.first, parsed.second, parsed.third),
+            weekdayBn = weekdayShortBn(parsed.first, parsed.second, parsed.third),
+            enteredClassCount = enteredClassCount,
+            totalClassCount = classDetails.size,
+            enrolled = totalEnrolled,
+            present = totalPresent,
+            absent = totalAbsent,
+            ratePct = AttendanceRateTriple(boysPct = schoolBoyRate, girlsPct = schoolGirlRate, totalPct = schoolTotalRate),
+            conflictErrorCount = conflictErrorCount,
+            classDetails = classDetails
         )
     }
 }
