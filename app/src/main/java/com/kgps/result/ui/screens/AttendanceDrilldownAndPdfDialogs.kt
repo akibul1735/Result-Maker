@@ -22,21 +22,34 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -51,11 +64,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,25 +87,38 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kgps.result.AttendanceBucketDef
 import com.kgps.result.AttendanceEngine
 import com.kgps.result.AttendanceEntryMode
 import com.kgps.result.AttendanceMonthReportSummary
 import com.kgps.result.AttendancePdfGen
 import com.kgps.result.AttendancePdfPayload
+import com.kgps.result.DailyClassAttendanceRecord
 import com.kgps.result.MonthlyAttendanceFile
 import com.kgps.result.MonthlyReturnPlanner
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.bn
 import com.kgps.result.daysInGregorianMonth
+import com.kgps.result.fromBn
 import com.kgps.result.returnIsoDateKey
 import com.kgps.result.returnMonthNameBn
+import com.kgps.result.security.BiometricAvailability
+import com.kgps.result.security.BiometricResetAuthenticator
+import com.kgps.result.security.BiometricVerificationResult
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.EmeraldSoft
@@ -101,6 +130,7 @@ import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
+import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import com.kgps.result.ui.theme.appFilterChipBorder
@@ -803,4 +833,997 @@ internal fun AttendancePdfPreviewDialog(
             }
         }
     }
+}
+
+@Composable
+internal fun AttendanceSummaryEntryDialog(
+    dateIso: String,
+    monthFile: MonthlyAttendanceFile,
+    buckets: List<AttendanceBucketDef>,
+    initialBucketId: String,
+    students: List<Student>,
+    settings: Settings,
+    onOpenDatePicker: () -> Unit,
+    onSaveRecord: (DailyClassAttendanceRecord) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val parsed = AttendanceEngine.parseIsoDate(dateIso) ?: Triple(monthFile.year, monthFile.month, 1)
+    val datePillBn = "${bn(parsed.third.toString())} ${returnMonthNameBn(parsed.second)}, ${bn(parsed.first.toString())}"
+
+    var currentBucketId by remember(initialBucketId, buckets) {
+        mutableStateOf(
+            buckets.firstOrNull { it.id == initialBucketId }?.id
+                ?: buckets.firstOrNull()?.id
+                ?: "pre4"
+        )
+    }
+    val currentIndex = remember(buckets, currentBucketId) {
+        buckets.indexOfFirst { it.id == currentBucketId }.coerceAtLeast(0)
+    }
+    val currentBucket = buckets.getOrElse(currentIndex) { buckets.first() }
+    val dayRecords = monthFile.records[dateIso].orEmpty()
+    val savedRecord = dayRecords[currentBucket.id]
+
+    val bucketStudents = remember(currentBucket, students, settings) {
+        AttendanceEngine.studentsForBucket(currentBucket, students, settings)
+    }
+    val rosterCounts = remember(bucketStudents, settings) {
+        AttendanceEngine.splitBoysGirls(bucketStudents, settings)
+    }
+
+    var boysText by remember(dateIso, currentBucket.id, savedRecord) {
+        mutableStateOf(
+            savedRecord?.let { rec ->
+                val resolved = AttendanceEngine.resolveRecordPresentCounts(rec, bucketStudents, settings)
+                resolved.boys.toString()
+            } ?: ""
+        )
+    }
+    var girlsText by remember(dateIso, currentBucket.id, savedRecord) {
+        mutableStateOf(
+            savedRecord?.let { rec ->
+                val resolved = AttendanceEngine.resolveRecordPresentCounts(rec, bucketStudents, settings)
+                resolved.girls.toString()
+            } ?: ""
+        )
+    }
+    var overrideEnrolledBoysText by remember(dateIso, currentBucket.id, savedRecord) {
+        mutableStateOf(savedRecord?.enrolledBoysOverride?.toString().orEmpty())
+    }
+    var overrideEnrolledGirlsText by remember(dateIso, currentBucket.id, savedRecord) {
+        mutableStateOf(savedRecord?.enrolledGirlsOverride?.toString().orEmpty())
+    }
+
+    val pBoys = fromBn(boysText).filter { it in '0'..'9' }.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    val pGirls = fromBn(girlsText).filter { it in '0'..'9' }.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    val ovBoys = fromBn(overrideEnrolledBoysText).filter { it in '0'..'9' }.toIntOrNull()?.coerceAtLeast(0)
+    val ovGirls = fromBn(overrideEnrolledGirlsText).filter { it in '0'..'9' }.toIntOrNull()?.coerceAtLeast(0)
+
+    val effBoys = if (rosterCounts.boys > 0) rosterCounts.boys else (ovBoys ?: 0)
+    val effGirls = if (rosterCounts.girls > 0) rosterCounts.girls else (ovGirls ?: 0)
+    val effTotal = effBoys + effGirls
+    val totalPresent = pBoys + pGirls
+    val absentCount = (effTotal - totalPresent).coerceAtLeast(0)
+    val ratePct = if (effTotal > 0) {
+        ((totalPresent.toDouble() / effTotal.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+    } else 0.0
+
+    val hasAnyTypedInput = boysText.isNotBlank() || girlsText.isNotBlank()
+
+    fun commitCurrentClass(): Boolean {
+        if (!hasAnyTypedInput && savedRecord == null) return false
+        val rec = AttendanceEngine.buildSummaryTotalRecord(
+            dateIso = dateIso,
+            bucketId = currentBucket.id,
+            presentBoys = pBoys,
+            presentGirls = pGirls,
+            enrolledBoysOverride = if (rosterCounts.total == 0) ovBoys else null,
+            enrolledGirlsOverride = if (rosterCounts.total == 0) ovGirls else null
+        )
+        onSaveRecord(rec)
+        return true
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 560.dp)
+                .heightIn(max = 720.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Header: Title + Date chip on left, Close on right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "হাজিরা এন্ট্রি",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateText
+                        )
+                        Surface(
+                            color = TealSoft,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenDatePicker)
+                                .testTag("attendance_modal_date_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = "তারিখ পরিবর্তন করুন",
+                                    tint = TealDark,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = datePillBn,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    tint = TealPrimary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("attendance_modal_close_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "বন্ধ করুন",
+                            tint = SlateText
+                        )
+                    }
+                }
+
+                // Horizontal Class Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    buckets.forEach { b ->
+                        val isSel = b.id == currentBucket.id
+                        val isSaved = b.id in dayRecords
+                        Surface(
+                            color = when {
+                                isSel -> TealPrimary
+                                isSaved -> EmeraldSoft
+                                else -> SlateBg
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = when {
+                                    isSel -> TealPrimary
+                                    isSaved -> EmeraldGrade.copy(alpha = 0.45f)
+                                    else -> SlateOutline
+                                }
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { currentBucketId = b.id }
+                                .testTag("attendance_modal_chip_${b.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isSaved && !isSel) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "সংরক্ষিত",
+                                        tint = EmeraldGrade,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Text(
+                                    text = b.shortBn,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSel || isSaved) FontWeight.Bold else FontWeight.Medium,
+                                    color = when {
+                                        isSel -> Color.White
+                                        isSaved -> EmeraldGrade
+                                        else -> SlateText
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Selected Class Info Card (Matches attached screenshot)
+                Surface(
+                    color = TealSoft,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = currentBucket.labelBn,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "(${bn((currentIndex + 1).toString())}/${bn(buckets.size.toString())})",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = SlateMuted
+                                )
+                            }
+                            Surface(
+                                color = AmberBg,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "হার: ${AttendanceEngine.formatPercentBn(ratePct)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberNotice,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                color = TealPrimary,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val rec = AttendanceEngine.buildSummaryTotalRecord(
+                                            dateIso = dateIso,
+                                            bucketId = currentBucket.id,
+                                            presentBoys = pBoys,
+                                            presentGirls = pGirls,
+                                            enrolledBoysOverride = if (rosterCounts.total == 0) ovBoys else null,
+                                            enrolledGirlsOverride = if (rosterCounts.total == 0) ovGirls else null
+                                        )
+                                        onSaveRecord(rec)
+                                    }
+                                    .testTag("attendance_modal_inline_save_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Save,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "সেভ",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "ভর্তি: ${bn(effTotal.toString())} জন (ছাত্র ${bn(effBoys.toString())}, ছাত্রী ${bn(effGirls.toString())})",
+                                fontSize = 12.sp,
+                                color = SlateText
+                            )
+                            Text(
+                                text = "অনুপস্থিত: ${bn(absentCount.toString())} জন",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (absentCount > 0) RoseDanger else EmeraldGrade
+                            )
+                        }
+                    }
+                }
+
+                // Side-by-side Boys / Girls Numeric Input Fields
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = boysText,
+                            onValueChange = { boysText = it },
+                            label = { Text("উপস্থিত ছাত্র", fontSize = 13.sp) },
+                            placeholder = {
+                                Text(
+                                    text = if (effBoys > 0) "সর্বোচ্চ ${bn(effBoys.toString())}" else "ছাত্র সংখ্যা",
+                                    fontSize = 13.sp,
+                                    color = SlateMuted
+                                )
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = TealPrimary,
+                                unfocusedBorderColor = SlateOutline
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("attendance_modal_boys_input")
+                        )
+                        Text(
+                            text = "ভর্তি: ${bn(effBoys.toString())}",
+                            fontSize = 11.5.sp,
+                            color = SlateMuted,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = girlsText,
+                            onValueChange = { girlsText = it },
+                            label = { Text("উপস্থিত ছাত্রী", fontSize = 13.sp) },
+                            placeholder = {
+                                Text(
+                                    text = if (effGirls > 0) "সর্বোচ্চ ${bn(effGirls.toString())}" else "ছাত্রী সংখ্যা",
+                                    fontSize = 13.sp,
+                                    color = SlateMuted
+                                )
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = TealPrimary,
+                                unfocusedBorderColor = SlateOutline
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("attendance_modal_girls_input")
+                        )
+                        Text(
+                            text = "ভর্তি: ${bn(effGirls.toString())}",
+                            fontSize = 11.5.sp,
+                            color = SlateMuted,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                    }
+                }
+
+                // Optional Enrolled Override if student roster is empty for this bucket
+                if (rosterCounts.total == 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = overrideEnrolledBoysText,
+                            onValueChange = { overrideEnrolledBoysText = it },
+                            label = { Text("ভর্তি ছাত্র (ঐচ্ছিক)", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("attendance_modal_ov_boys")
+                        )
+                        OutlinedTextField(
+                            value = overrideEnrolledGirlsText,
+                            onValueChange = { overrideEnrolledGirlsText = it },
+                            label = { Text("ভর্তি ছাত্রী (ঐচ্ছিক)", fontSize = 11.5.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("attendance_modal_ov_girls")
+                        )
+                    }
+                }
+
+                if ((effBoys > 0 && pBoys > effBoys) || (effGirls > 0 && pGirls > effGirls)) {
+                    Surface(
+                        color = AmberBg,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "সতর্কতা: প্রবেশকৃত সংখ্যা ভর্তিকৃত শিক্ষার্থীর চেয়ে বেশি।",
+                            fontSize = 11.5.sp,
+                            color = AmberNotice,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                // Quick Fill Row: "✓✓ সকলকে উপস্থিত ধরুন" | "সব শূন্য করুন"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = effTotal > 0) {
+                                boysText = effBoys.toString()
+                                girlsText = effGirls.toString()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .testTag("attendance_modal_fill_all_btn"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = null,
+                            tint = if (effTotal > 0) TealPrimary else SlateMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "সকলকে উপস্থিত ধরুন",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (effTotal > 0) TealPrimary else SlateMuted
+                        )
+                    }
+
+                    Text(
+                        text = "সব শূন্য করুন",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RoseDanger,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                boysText = "0"
+                                girlsText = "0"
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("attendance_modal_clear_all_btn")
+                    )
+                }
+
+                // Bottom 3-button Action Row: ← পূর্ববর্তী | সেভ | পরবর্তী →
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            commitCurrentClass()
+                            if (currentIndex > 0) {
+                                currentBucketId = buckets[currentIndex - 1].id
+                            }
+                        },
+                        enabled = currentIndex > 0,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("attendance_modal_prev_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("পূর্ববর্তী", fontSize = 13.sp, maxLines = 1)
+                    }
+
+                    Button(
+                        onClick = {
+                            val rec = AttendanceEngine.buildSummaryTotalRecord(
+                                dateIso = dateIso,
+                                bucketId = currentBucket.id,
+                                presentBoys = pBoys,
+                                presentGirls = pGirls,
+                                enrolledBoysOverride = if (rosterCounts.total == 0) ovBoys else null,
+                                enrolledGirlsOverride = if (rosterCounts.total == 0) ovGirls else null
+                            )
+                            onSaveRecord(rec)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberBg,
+                            contentColor = SlateText
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .heightIn(min = 48.dp)
+                            .testTag("attendance_modal_save_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Save,
+                            contentDescription = null,
+                            tint = SlateText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("সেভ", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+
+                    val isLastClass = currentIndex >= buckets.lastIndex
+                    Button(
+                        onClick = {
+                            commitCurrentClass()
+                            if (!isLastClass) {
+                                currentBucketId = buckets[currentIndex + 1].id
+                            } else {
+                                onDismiss()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .heightIn(min = 48.dp)
+                            .testTag("attendance_modal_next_btn")
+                    ) {
+                        Text(
+                            text = if (isLastClass) "সম্পন্ন" else "পরবর্তী",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (isLastClass) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AttendanceMonthlyReturnSyncConfirmDialog(
+    summary: AttendanceMonthReportSummary,
+    onOpenMonthlyReturn: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+    onConfirmedSync: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var biometricAvailability by remember {
+        mutableStateOf(BiometricResetAuthenticator.checkFingerprintAvailability(ctx))
+    }
+    var hasDeviceLockFallback by remember {
+        mutableStateOf(BiometricResetAuthenticator.canUseDeviceCredentialFallback(ctx))
+    }
+    var authStatusMsg by remember { mutableStateOf<String?>(null) }
+    var authStatusIsError by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, ctx) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                biometricAvailability = BiometricResetAuthenticator.checkFingerprintAvailability(ctx)
+                hasDeviceLockFallback = BiometricResetAuthenticator.canUseDeviceCredentialFallback(ctx)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val payloadWarningText =
+        "${summary.monthTitleBn} মাসের মাসিক রিটার্নে মোট ${AttendanceEngine.formatCountBn(summary.workingDays)} কার্যদিবস, সর্বমোট ভর্তি ${AttendanceEngine.formatCountBn(summary.totalEnrolled.total)} জন এবং মাসিক উপস্থিতি যোগফল ${AttendanceEngine.formatCountBn(summary.totalPresentSum.total)} পাঠানো হবে।"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.95f)
+            .widthIn(max = 640.dp),
+        icon = {
+            Surface(
+                shape = CircleShape,
+                color = IndigoSoft,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Fingerprint,
+                        contentDescription = "ফিঙ্গারপ্রিন্ট যাচাই",
+                        tint = IndigoOffice,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+        },
+        title = {
+            Text(
+                text = "মাসিক রিটার্নে সিঙ্ক নিশ্চিত করুন",
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                color = SlateText
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 430.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Detailed breakdown of WHAT data is being sent
+                Surface(
+                    color = IndigoSoft,
+                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = null,
+                                tint = IndigoOffice,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "মাসিক রিটার্নে যা পাঠানো হচ্ছে (${summary.monthTitleBn})",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                color = SlateText
+                            )
+                        }
+                        Text(
+                            text = "• মোট কার্যদিবস: ${AttendanceEngine.formatCountBn(summary.workingDays)} দিন\n" +
+                                "• সর্বমোট ভর্তি: ছাত্র ${AttendanceEngine.formatCountBn(summary.totalEnrolled.boys)} জন, ছাত্রী ${AttendanceEngine.formatCountBn(summary.totalEnrolled.girls)} জন (মোট ${AttendanceEngine.formatCountBn(summary.totalEnrolled.total)} জন)\n" +
+                                "• মাসিক উপস্থিতি যোগফল: ছাত্র ${AttendanceEngine.formatCountBn(summary.totalPresentSum.boys)}, ছাত্রী ${AttendanceEngine.formatCountBn(summary.totalPresentSum.girls)} (মোট ${AttendanceEngine.formatCountBn(summary.totalPresentSum.total)})\n" +
+                                "• শ্রেণিভিত্তিক হিন্দু ও বিশেষ চাহিদাসম্পন্ন শিক্ষার্থীর সংখ্যা রোস্টার থেকে হালনাগাদ হবে",
+                            fontSize = 11.5.sp,
+                            color = SlateText,
+                            lineHeight = 16.5.sp
+                        )
+                    }
+                }
+
+                // Class-by-class compact summary
+                Surface(
+                    color = SlateBg,
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "শ্রেণিভিত্তিক সংক্ষিপ্ত তালিকা",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = SlateText
+                        )
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text("শ্রেণি", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SlateMuted, modifier = Modifier.weight(1.3f))
+                            Text("ভর্তি (ব/মে)", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SlateMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                            Text("উপস্থিতি যোগ", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SlateMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1.1f))
+                            Text("দিন", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = SlateMuted, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
+                        }
+                        HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
+                        summary.classRows.forEach { cr ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = cr.bucket.shortBn,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText,
+                                    modifier = Modifier.weight(1.3f)
+                                )
+                                Text(
+                                    text = "${bn(cr.enrolled.boys.toString())}/${bn(cr.enrolled.girls.toString())}",
+                                    fontSize = 11.5.sp,
+                                    color = SlateText,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${bn(cr.totalPresent.boys.toString())}/${bn(cr.totalPresent.girls.toString())}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealPrimary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.weight(1.1f)
+                                )
+                                Text(
+                                    text = bn(cr.workingDays.toString()),
+                                    fontSize = 11.5.sp,
+                                    color = SlateMuted,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(0.55f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Fingerprint Authentication Gate
+                Surface(
+                    color = SlateBg,
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fingerprint,
+                                contentDescription = null,
+                                tint = TealPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "ফিঙ্গারপ্রিন্ট নিরাপত্তা যাচাই",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                color = SlateText
+                            )
+                        }
+                        Text(
+                            text = when (biometricAvailability) {
+                                BiometricAvailability.READY ->
+                                    "মাসিক রিটার্নে তথ্য পাঠানোর আগে আপনার ফিঙ্গারপ্রিন্ট যাচাই করুন।"
+                                else ->
+                                    BiometricResetAuthenticator.availabilityHintBn(biometricAvailability)
+                            },
+                            fontSize = 11.5.sp,
+                            color = SlateMuted,
+                            lineHeight = 15.sp
+                        )
+
+                        authStatusMsg?.let { msg ->
+                            Surface(
+                                color = if (authStatusIsError) RoseBg else AmberBg,
+                                border = BorderStroke(1.dp, if (authStatusIsError) RoseDanger.copy(alpha = 0.45f) else AmberBorder),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = msg,
+                                    fontSize = 11.5.sp,
+                                    color = if (authStatusIsError) RoseDanger else AmberNotice,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+
+                        if (biometricAvailability == BiometricAvailability.READY) {
+                            Button(
+                                onClick = {
+                                    authStatusMsg = null
+                                    BiometricResetAuthenticator.authenticateWithFingerprint(
+                                        context = ctx,
+                                        titleBn = "ফিঙ্গারপ্রিন্ট যাচাই",
+                                        subtitleBn = "${summary.monthTitleBn}-এর মাসিক রিটার্ন সিঙ্ক",
+                                        warningDescriptionBn = payloadWarningText,
+                                        useDeviceCredentialFallback = false
+                                    ) { res ->
+                                        when (res) {
+                                            BiometricVerificationResult.Verified -> {
+                                                onConfirmedSync()
+                                                onDismiss()
+                                            }
+                                            BiometricVerificationResult.Cancelled -> {
+                                                authStatusIsError = false
+                                                authStatusMsg = "ফিঙ্গারপ্রিন্ট যাচাই বাতিল করা হয়েছে। সিঙ্ক করা হয়নি।"
+                                            }
+                                            is BiometricVerificationResult.FailedAttempt -> {
+                                                authStatusIsError = true
+                                                authStatusMsg = res.messageBn
+                                            }
+                                            is BiometricVerificationResult.Error -> {
+                                                authStatusIsError = true
+                                                authStatusMsg = res.messageBn
+                                            }
+                                            is BiometricVerificationResult.Unavailable -> {
+                                                biometricAvailability = res.availability
+                                                authStatusIsError = true
+                                                authStatusMsg = res.messageBn
+                                            }
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("attendance_sync_biometric_btn")
+                            ) {
+                                Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(7.dp))
+                                Text("ফিঙ্গারপ্রিন্ট দিয়ে সিঙ্ক করুন", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        } else {
+                            if (biometricAvailability == BiometricAvailability.NONE_ENROLLED) {
+                                OutlinedButton(
+                                    onClick = { BiometricResetAuthenticator.openBiometricEnrollSettings(ctx) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("সেটিংস থেকে ফিঙ্গারপ্রিন্ট যোগ করুন", fontSize = 12.sp)
+                                }
+                            }
+                            if (hasDeviceLockFallback) {
+                                Button(
+                                    onClick = {
+                                        authStatusMsg = null
+                                        BiometricResetAuthenticator.authenticateWithFingerprint(
+                                            context = ctx,
+                                            titleBn = "নিরাপত্তা যাচাই",
+                                            subtitleBn = "${summary.monthTitleBn}-এর মাসিক রিটার্ন সিঙ্ক",
+                                            warningDescriptionBn = payloadWarningText,
+                                            useDeviceCredentialFallback = true
+                                        ) { res ->
+                                            when (res) {
+                                                BiometricVerificationResult.Verified -> {
+                                                    onConfirmedSync()
+                                                    onDismiss()
+                                                }
+                                                BiometricVerificationResult.Cancelled -> {
+                                                    authStatusIsError = false
+                                                    authStatusMsg = "যাচাই বাতিল করা হয়েছে।"
+                                                }
+                                                is BiometricVerificationResult.FailedAttempt -> {
+                                                    authStatusIsError = true
+                                                    authStatusMsg = res.messageBn
+                                                }
+                                                is BiometricVerificationResult.Error -> {
+                                                    authStatusIsError = true
+                                                    authStatusMsg = res.messageBn
+                                                }
+                                                is BiometricVerificationResult.Unavailable -> {
+                                                    authStatusIsError = true
+                                                    authStatusMsg = res.messageBn
+                                                }
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("attendance_sync_credential_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("ডিভাইস লক দিয়ে যাচাই ও সিঙ্ক", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        onConfirmedSync()
+                                        onDismiss()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("attendance_sync_confirm_fallback_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("নিশ্চিত করে মাসিক রিটার্নে সিঙ্ক করুন", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (onOpenMonthlyReturn != null) {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenMonthlyReturn()
+                    }
+                ) {
+                    Text("রিটার্ন খুলুন")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("বাতিল")
+            }
+        }
+    )
 }

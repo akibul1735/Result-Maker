@@ -51,39 +51,68 @@ object AttendancePdfGen {
     )
 
     private fun styleFor(darkPreview: Boolean): DrawStyle {
-        val pal = DocPreviewTheme.palette(darkPreview)
-        val mintFill = if (darkPreview) 0xFF17302C.toInt() else 0xFFF0FDF4.toInt()
-        val grandFill = if (darkPreview) 0xFF28191E.toInt() else 0xFFFDF2F2.toInt()
-        val grandRowFill = if (darkPreview) 0xFF361F27.toInt() else 0xFFFCE7E7.toInt()
+        if (!darkPreview) {
+            return DrawStyle(
+                ink = 0xFF000000.toInt(),
+                mutedInk = 0xFF262626.toInt(),
+                boyInk = 0xFF171717.toInt(),
+                girlInk = 0xFF171717.toInt(),
+                emeraldInk = 0xFF000000.toInt(),
+                roseInk = 0xFF000000.toInt(),
+                tealInk = 0xFF000000.toInt(),
+                headerBg = Paint().apply { color = 0xFFE5E5E5.toInt(); style = Paint.Style.FILL },
+                subHeaderBg = Paint().apply { color = 0xFFF2F2F2.toInt(); style = Paint.Style.FILL },
+                kpiBg = Paint().apply { color = 0xFFFAFAFA.toInt(); style = Paint.Style.FILL },
+                mintHeaderBg = Paint().apply { color = 0xFFE5E5E5.toInt(); style = Paint.Style.FILL },
+                grandBg = Paint().apply { color = 0xFFEAEAEA.toInt(); style = Paint.Style.FILL },
+                grandTotalRowBg = Paint().apply { color = 0xFFD4D4D4.toInt(); style = Paint.Style.FILL },
+                zebraBg = Paint().apply { color = 0xFFF3F3F3.toInt(); style = Paint.Style.FILL },
+                borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF262626.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 0.75f
+                },
+                hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF737373.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 0.55f
+                },
+                thickBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF000000.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.25f
+                }
+            )
+        }
         return DrawStyle(
-            ink = pal.inkPrimary,
-            mutedInk = pal.inkMuted,
-            boyInk = pal.indigoText,
-            girlInk = if (darkPreview) 0xFFF472B6.toInt() else 0xFFBE185D.toInt(),
-            emeraldInk = pal.emeraldText,
-            roseInk = pal.failText,
-            tealInk = pal.tealAccent,
-            headerBg = Paint().apply { color = pal.headerFill; style = Paint.Style.FILL },
-            subHeaderBg = Paint().apply { color = pal.subHeaderFill; style = Paint.Style.FILL },
-            kpiBg = Paint().apply { color = pal.paperBg; style = Paint.Style.FILL },
-            mintHeaderBg = Paint().apply { color = mintFill; style = Paint.Style.FILL },
-            grandBg = Paint().apply { color = grandFill; style = Paint.Style.FILL },
-            grandTotalRowBg = Paint().apply { color = grandRowFill; style = Paint.Style.FILL },
-            zebraBg = Paint().apply { color = pal.zebraFill; style = Paint.Style.FILL },
+            ink = 0xFFF5F5F5.toInt(),
+            mutedInk = 0xFFD4D4D4.toInt(),
+            boyInk = 0xFFE5E5E5.toInt(),
+            girlInk = 0xFFE5E5E5.toInt(),
+            emeraldInk = 0xFFFFFFFF.toInt(),
+            roseInk = 0xFFFFFFFF.toInt(),
+            tealInk = 0xFFFFFFFF.toInt(),
+            headerBg = Paint().apply { color = 0xFF262626.toInt(); style = Paint.Style.FILL },
+            subHeaderBg = Paint().apply { color = 0xFF1F1F1F.toInt(); style = Paint.Style.FILL },
+            kpiBg = Paint().apply { color = 0xFF171717.toInt(); style = Paint.Style.FILL },
+            mintHeaderBg = Paint().apply { color = 0xFF2A2A2A.toInt(); style = Paint.Style.FILL },
+            grandBg = Paint().apply { color = 0xFF262626.toInt(); style = Paint.Style.FILL },
+            grandTotalRowBg = Paint().apply { color = 0xFF383838.toInt(); style = Paint.Style.FILL },
+            zebraBg = Paint().apply { color = 0xFF202020.toInt(); style = Paint.Style.FILL },
             borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = pal.borderMedium
+                color = 0xFFA3A3A3.toInt()
                 style = Paint.Style.STROKE
-                strokeWidth = 0.65f
+                strokeWidth = 0.75f
             },
             hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = pal.borderHairline
+                color = 0xFF525252.toInt()
                 style = Paint.Style.STROKE
-                strokeWidth = 0.50f
+                strokeWidth = 0.55f
             },
             thickBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = pal.borderStrong
+                color = 0xFFE5E5E5.toInt()
                 style = Paint.Style.STROKE
-                strokeWidth = 1.0f
+                strokeWidth = 1.15f
             }
         )
     }
