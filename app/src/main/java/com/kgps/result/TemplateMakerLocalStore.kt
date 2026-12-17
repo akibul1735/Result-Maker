@@ -9,6 +9,7 @@ object TemplateMakerLocalStore {
     private const val PREFS_NAME = "template_maker_store_v1"
     private const val KEY_TEMPLATES_JSON = "templates_json"
     private const val KEY_ACTIVE_ID = "active_template_id"
+    private const val KEY_PREFERRED_AI_MODEL = "preferred_ai_model_id"
     private const val MAX_TEMPLATES = 40
 
     fun loadTemplates(ctx: Context, defaultBnFont: String = "", defaultEnFont: String = ""): List<SavedTemplate> {
@@ -70,6 +71,19 @@ object TemplateMakerLocalStore {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_ACTIVE_ID, id)
+            .apply()
+    }
+
+    fun loadPreferredAiModel(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PREFERRED_AI_MODEL, "")
+            .orEmpty()
+            .trim()
+
+    fun savePreferredAiModel(ctx: Context, modelId: String) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PREFERRED_AI_MODEL, modelId.trim().removePrefix("models/").trim())
             .apply()
     }
 
@@ -137,6 +151,8 @@ object TemplateMakerLocalStore {
                     put("bold", c.bold)
                     put("totalMode", c.totalMode.name)
                     put("totalCustomText", c.totalCustomText)
+                    put("visible", c.visible)
+                    put("defaultValue", c.defaultValue)
                 })
             }
         })
@@ -192,6 +208,20 @@ object TemplateMakerLocalStore {
         put("cellOverrides", JSONObject().apply {
             t.cellOverrides.forEach { (k, v) -> put(k, v) }
         })
+        put("excludedRowKeys", JSONArray().apply {
+            t.excludedRowKeys.forEach { put(it) }
+        })
+        put("customRows", JSONArray().apply {
+            t.customRows.forEach { cr ->
+                put(JSONObject().apply {
+                    put("id", cr.id)
+                    if (cr.insertAfterRowKey != null) put("insertAfterRowKey", cr.insertAfterRowKey)
+                    put("cells", JSONObject().apply {
+                        cr.cells.forEach { (k, v) -> put(k, v) }
+                    })
+                })
+            }
+        })
     }
 
     fun templateFromJson(o: JSONObject): SavedTemplate {
@@ -201,6 +231,32 @@ object TemplateMakerLocalStore {
             while (keys.hasNext()) {
                 val k = keys.next()
                 overrides[k] = co.optString(k, "")
+            }
+        }
+        val excluded = linkedSetOf<String>()
+        o.optJSONArray("excludedRowKeys")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val key = arr.optString(i).trim()
+                if (key.isNotEmpty()) excluded.add(key)
+            }
+        }
+        val customRows = buildList {
+            val arr = o.optJSONArray("customRows") ?: return@buildList
+            for (i in 0 until arr.length()) {
+                val ro = arr.optJSONObject(i) ?: continue
+                val id = ro.optString("id").trim().ifBlank { "r_${UUID.randomUUID().toString().take(6)}" }
+                val after = if (ro.has("insertAfterRowKey") && !ro.isNull("insertAfterRowKey")) {
+                    ro.optString("insertAfterRowKey").ifBlank { null }
+                } else null
+                val cells = linkedMapOf<String, String>()
+                ro.optJSONObject("cells")?.let { co ->
+                    val keys = co.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        cells[k] = co.optString(k, "")
+                    }
+                }
+                add(TemplateCustomRow(id = id, insertAfterRowKey = after, cells = cells))
             }
         }
         return SavedTemplate(
@@ -277,7 +333,9 @@ object TemplateMakerLocalStore {
                             align = TemplateAlign.fromName(co.optString("align")),
                             bold = co.optBoolean("bold", false),
                             totalMode = TemplateTotalMode.fromName(co.optString("totalMode")),
-                            totalCustomText = co.optString("totalCustomText")
+                            totalCustomText = co.optString("totalCustomText"),
+                            visible = co.optBoolean("visible", true),
+                            defaultValue = co.optString("defaultValue")
                         )
                     )
                 }
@@ -345,7 +403,9 @@ object TemplateMakerLocalStore {
             selectedYearKey = o.optString("selectedYearKey"),
             attendanceYear = o.optInt("attendanceYear", 0),
             attendanceMonth = o.optInt("attendanceMonth", 0),
-            cellOverrides = overrides
+            cellOverrides = overrides,
+            excludedRowKeys = excluded,
+            customRows = customRows
         )
     }
 

@@ -237,4 +237,121 @@ class TemplateMakerPlannerTest {
         assertEquals(original.aiSummaryNote, restored.aiSummaryNote)
         assertEquals(original.cellOverrides, restored.cellOverrides)
     }
+
+    @Test
+    fun rowExcludeRestoreCustomInsertAndSerialRenumberingWork() {
+        val settings = Settings(school = "টেস্ট স্কুল", year = "2026")
+        val students = (1..3).map { i ->
+            Student(
+                id = "s_$i",
+                cls = 1,
+                roll = i,
+                name = "ছাত্র $i",
+                x = mapOf(X_KEY_FATHER to "পিতা $i", X_KEY_GENDER to "BOY")
+            )
+        }
+        val template = TemplateStarterCatalog.studentRosterStarter().copy(
+            selectedClassId = 1,
+            numeralMode = TabulationNumeralMode.ENGLISH,
+            excludedRowKeys = setOf("stu:s_2"),
+            customRows = listOf(
+                TemplateCustomRow(id = "cr1", insertAfterRowKey = "stu:s_1", cells = mapOf("c3" to "অতিরিক্ত ১", "c8" to "বিশেষ")),
+                TemplateCustomRow(id = "cr2", insertAfterRowKey = null, cells = mapOf("c3" to "শেষ সারি"))
+            ),
+            cellOverrides = mapOf(
+                TemplateMakerPlanner.cellOverrideKey("stu:s_3", "c8") to "ঠিক আছে",
+                TemplateMakerPlanner.cellOverrideKey("stu:s_1", "c4") to ""
+            )
+        )
+        val runtime = TemplateRuntimeContext(
+            settings = settings,
+            resolvedYearText = "2026",
+            students = students,
+            allowedClassIds = listOf(1)
+        )
+
+        val doc = TemplateMakerPlanner.buildDocumentSpec(template, runtime)
+        assertEquals(5, doc.allRows.size)
+        assertEquals(4, doc.rows.size)
+        assertEquals(1, doc.excludedRowCount)
+        assertEquals(listOf("stu:s_1", "custom:cr1", "stu:s_3", "custom:cr2"), doc.rows.map { it.rowKey })
+        assertEquals(listOf("1", "2", "3", "4"), doc.rows.map { it.cells[0] })
+        assertEquals("", doc.rows[0].cells[3])
+        assertTrue(doc.rows[0].hasManualOverride)
+        assertTrue(doc.rows[1].isCustom)
+        assertEquals("অতিরিক্ত ১", doc.rows[1].cells[2])
+        assertEquals("ঠিক আছে", doc.rows[2].cells[7])
+        assertEquals("শেষ সারি", doc.rows[3].cells[2])
+
+        val restoredDoc = TemplateMakerPlanner.buildDocumentSpec(template.copy(excludedRowKeys = emptySet()), runtime)
+        assertEquals(5, restoredDoc.rows.size)
+        assertEquals(listOf("stu:s_1", "custom:cr1", "stu:s_2", "stu:s_3", "custom:cr2"), restoredDoc.rows.map { it.rowKey })
+        assertEquals("ঠিক আছে", restoredDoc.rows[3].cells[7])
+    }
+
+    @Test
+    fun hiddenColumnRemapsHeaderGroupsAndDefaultValueResolves() {
+        val settings = Settings(school = "টেস্ট স্কুল", year = "2026")
+        val students = listOf(makePassingStudent("a1", 1, 1, 3))
+        val base = TemplateStarterCatalog.classSummaryStarter()
+        val updatedCols = base.columns.mapIndexed { idx, col ->
+            when (idx) {
+                0, 3 -> col.copy(visible = false)
+                else -> col
+            }
+        } + TemplateColumnDef(id = "c10", header = "টীকা", fieldKey = "", defaultValue = "সাল {{year}}")
+        val template = base.copy(
+            columns = updatedCols,
+            numeralMode = TabulationNumeralMode.ENGLISH
+        )
+        val runtime = TemplateRuntimeContext(
+            settings = settings,
+            resolvedYearText = "2026",
+            students = students,
+            allowedClassIds = listOf(1)
+        )
+
+        val doc = TemplateMakerPlanner.buildDocumentSpec(template, runtime)
+        assertEquals(8, doc.columns.size)
+        assertEquals(2, doc.hiddenColumnCount)
+        assertEquals(1, doc.effectiveTotalLabelSpan)
+        assertEquals(
+            listOf(
+                TemplateColumnGroup("শিক্ষার্থী সংখ্যা", startCol = 1, span = 2),
+                TemplateColumnGroup("ফলাফল বিবরণী", startCol = 3, span = 4)
+            ),
+            doc.headerGroups
+        )
+        assertEquals("সাল 2026", doc.rows.first().cells[7])
+
+        val allHidden = TemplateMakerPlanner.buildDocumentSpec(
+            template.copy(columns = updatedCols.map { it.copy(visible = false) }),
+            runtime
+        )
+        assertEquals(1, allHidden.columns.size)
+    }
+
+    @Test
+    fun roundTripPreservesVisibilityExcludedRowsAndCustomRows() {
+        val base = TemplateStarterCatalog.studentRosterStarter("noto_serif", "times_new_roman")
+        val original = base.copy(
+            id = "tpl_roundtrip_v2",
+            columns = base.columns.mapIndexed { idx, col ->
+                if (idx == base.columns.lastIndex) col.copy(visible = false, defaultValue = "{{year}}") else col
+            },
+            excludedRowKeys = setOf("stu:s_2", "stu:s_5"),
+            customRows = listOf(
+                TemplateCustomRow(id = "cr1", insertAfterRowKey = "stu:s_1", cells = mapOf("c3" to "নতুন", "c8" to "")),
+                TemplateCustomRow(id = "cr2", insertAfterRowKey = null, cells = mapOf("c3" to "অন্যান্য"))
+            )
+        )
+
+        val json = TemplateMakerLocalStore.templateToJson(original)
+        val restored = TemplateMakerLocalStore.templateFromJson(json)
+
+        assertFalse(restored.columns.last().visible)
+        assertEquals("{{year}}", restored.columns.last().defaultValue)
+        assertEquals(original.excludedRowKeys, restored.excludedRowKeys)
+        assertEquals(original.customRows, restored.customRows)
+    }
 }

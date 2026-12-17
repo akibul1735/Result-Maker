@@ -20,7 +20,12 @@ data class TemplateRuntimeContext(
 
 data class TemplateResolvedRow(
     val index: Int,
-    val cells: List<String>
+    val cells: List<String>,
+    val rowKey: String = "row_$index",
+    val isCustom: Boolean = false,
+    val isExcluded: Boolean = false,
+    val hasManualOverride: Boolean = false,
+    val previewLabel: String = ""
 )
 
 data class TemplatePageSlice(
@@ -55,10 +60,20 @@ data class TemplateDocumentSpec(
     val enFontId: String,
     val pages: List<TemplatePageSlice>,
     val mappedColumnCount: Int,
-    val unmappedColumnCount: Int
+    val unmappedColumnCount: Int,
+    val allRows: List<TemplateResolvedRow> = rows,
+    val hiddenColumnCount: Int = 0,
+    val excludedRowCount: Int = 0,
+    val effectiveTotalLabelSpan: Int = template.totalLabelSpan.coerceIn(1, columns.size.coerceAtLeast(1))
 )
 
 object TemplateMakerPlanner {
+
+    const val START_ROW_ANCHOR = "__START__"
+
+    fun cellOverrideKey(rowKey: String, colId: String): String = "$rowKey::$colId"
+
+    fun customRowKey(customRowId: String): String = "custom:$customRowId"
 
     fun termDisplayName(term: Int): String = when (term) {
         1 -> "প্রথম প্রান্তিক মূল্যায়ন"
@@ -162,16 +177,32 @@ object TemplateMakerPlanner {
             "working_days" to workingDaysText
         )
 
-        val safeColumns = template.columns.take(18).ifEmpty {
+        val allSafeColumns = template.columns.take(24).ifEmpty {
             listOf(
                 TemplateColumnDef("c1", "ক্রমিক", 0.6f, "serial"),
                 TemplateColumnDef("c2", "বিবরণ", 2.0f, "", TemplateAlign.LEFT),
                 TemplateColumnDef("c3", "মন্তব্য", 1.2f, "")
             )
         }
-        val safeGroups = sanitizeHeaderGroups(template.headerGroups, safeColumns.size)
+        val rawVisibleIndices = allSafeColumns.indices.filter { allSafeColumns[it].visible }
+        val visibleIndices = rawVisibleIndices.ifEmpty { listOf(0) }
+        val hiddenColCount = (allSafeColumns.size - visibleIndices.size).coerceAtLeast(0)
+        val safeColumns = visibleIndices.map { allSafeColumns[it] }
+        val origToVisible = HashMap<Int, Int>(visibleIndices.size).apply {
+            visibleIndices.forEachIndexed { visIdx, origIdx -> put(origIdx, visIdx) }
+        }
+        val remappedGroups = template.headerGroups.mapNotNull { g ->
+            if (g.label.isBlank() || g.span < 2) return@mapNotNull null
+            val mapped = (g.startCol until (g.startCol + g.span)).mapNotNull { origToVisible[it] }
+            if (mapped.size < 2) return@mapNotNull null
+            TemplateColumnGroup(g.label, mapped.first(), mapped.size)
+        }
+        val safeGroups = sanitizeHeaderGroups(remappedGroups, safeColumns.size)
+        val origSpan = template.totalLabelSpan.coerceIn(1, allSafeColumns.size)
+        val effectiveSpan = (0 until origSpan).count { origToVisible.containsKey(it) }
+            .coerceIn(1, safeColumns.size.coerceAtLeast(1))
 
-        val rawRows = buildDataRows(
+        val baseRows = buildDataRows(
             template = template,
             columns = safeColumns,
             settings = settings,
@@ -186,14 +217,99 @@ object TemplateMakerPlanner {
             mode = mode
         )
 
-        val resolvedRows = rawRows.mapIndexed { rIdx, cells ->
-            val withOverrides = cells.mapIndexed { cIdx, autoVal ->
-                val overrideKey = "${rIdx}_${safeColumns[cIdx].id}"
-                val ov = template.cellOverrides[overrideKey]
-                if (ov != null) ov else autoVal
+        val combined = baseRows.toMutableList()
+        if (template.showTable && template.customRows.isNotEmpty()) {
+            var startInsertIdx = 0
+            template.customRows.forEach { cr ->
+                val item = InternalRow(
+                    rowKey = customRowKey(cr.id),
+                    isCustom = true,
+                    baseCells = List(safeColumns.size) { "" },
+                    customCells = cr.cells
+                )
+                val anchor = cr.insertAfterRowKey
+                when {
+                    anchor == START_ROW_ANCHOR -> {
+                        combined.add(startInsertIdx.coerceIn(0, combined.size), item)
+                        startInsertIdx++
+                    }
+                    anchor != null -> {
+                        val pos = combined.indexOfFirst { it.rowKey == anchor }
+                        if (pos >= 0) combined.add(pos + 1, item) else combined.add(item)
+                    }
+                    else -> combined.add(item)
+                }
             }
-            TemplateResolvedRow(rIdx, withOverrides)
         }
+
+        val allowLegacyIndexKey = template.excludedRowKeys.isEmpty() && template.customRows.isEmpty()
+        val allResolvedRows = ArrayList<TemplateResolvedRow>(combined.size)
+        val resolvedRows = ArrayList<TemplateResolvedRow>(combined.size)
+        var visibleSerial = 0
+
+        combined.forEachIndexed { rawIdx, ir ->
+            val excluded = ir.rowKey in template.excludedRowKeys
+            if (!excluded) visibleSerial++
+            val visIdx = if (!excluded) visibleSerial - 1 else -1
+            var anyOverride = false
+
+            val finalCells = safeColumns.mapIndexed { cIdx, col ->
+                val isSerial = col.fieldKey == "serial"
+                val isBlankField = col.fieldKey.isBlank() || col.fieldKey == "blank"
+                val resolvedDefault = if (col.defaultValue.isNotBlank()) {
+                    resolvePlaceholders(col.defaultValue, placeholders)
+                } else ""
+
+                if (ir.isCustom) {
+                    val customVal = ir.customCells[col.id]
+                    when {
+                        customVal != null -> customVal
+                        isSerial && !excluded -> ResultSummaryPlanner.formatDigits(visibleSerial.toString(), mode)
+                        isSerial -> ""
+                        else -> resolvedDefault
+                    }
+                } else {
+                    val rawBase = ir.baseCells.getOrNull(cIdx).orEmpty()
+                    val autoVal = when {
+                        isSerial && !excluded -> ResultSummaryPlanner.formatDigits(visibleSerial.toString(), mode)
+                        isSerial -> ""
+                        isBlankField && rawBase.isBlank() && resolvedDefault.isNotEmpty() -> resolvedDefault
+                        else -> rawBase
+                    }
+                    val stableKey = cellOverrideKey(ir.rowKey, col.id)
+                    val stableOv = template.cellOverrides[stableKey]
+                    val legacyOv = if (stableOv == null && allowLegacyIndexKey && visIdx >= 0) {
+                        template.cellOverrides["${visIdx}_${col.id}"]
+                    } else null
+                    val ov = stableOv ?: legacyOv
+                    if (ov != null) {
+                        anyOverride = true
+                        ov
+                    } else autoVal
+                }
+            }
+
+            val previewParts = safeColumns.mapIndexedNotNull { cIdx, col ->
+                if (col.fieldKey == "serial") return@mapIndexedNotNull null
+                finalCells.getOrNull(cIdx)?.trim()?.takeIf { it.isNotEmpty() }
+            }.take(2)
+            val previewLabel = previewParts.joinToString(" · ").ifBlank {
+                if (ir.isCustom) "নতুন সারি" else "সারি ${ResultSummaryPlanner.formatDigits((rawIdx + 1).toString(), mode)}"
+            }
+
+            val rowObj = TemplateResolvedRow(
+                index = if (!excluded) visIdx else rawIdx,
+                cells = finalCells,
+                rowKey = ir.rowKey,
+                isCustom = ir.isCustom,
+                isExcluded = excluded,
+                hasManualOverride = anyOverride,
+                previewLabel = previewLabel
+            )
+            allResolvedRows.add(rowObj)
+            if (!excluded) resolvedRows.add(rowObj)
+        }
+        val excludedRowCount = allResolvedRows.size - resolvedRows.size
 
         val totalCells = if (template.showTable && template.showTotalRow) {
             computeTotalRow(template, safeColumns, resolvedRows, summaryTotals, mode)
@@ -261,7 +377,11 @@ object TemplateMakerPlanner {
             enFontId = template.enFontId.ifBlank { settings.pdfEnglishFont.ifBlank { "times_new_roman" } },
             pages = pages,
             mappedColumnCount = mappedCount,
-            unmappedColumnCount = unmappedCount
+            unmappedColumnCount = unmappedCount,
+            allRows = allResolvedRows,
+            hiddenColumnCount = hiddenColCount,
+            excludedRowCount = excludedRowCount,
+            effectiveTotalLabelSpan = effectiveSpan
         )
     }
 
@@ -291,6 +411,13 @@ object TemplateMakerPlanner {
         return out
     }
 
+    private data class InternalRow(
+        val rowKey: String,
+        val isCustom: Boolean,
+        val baseCells: List<String>,
+        val customCells: Map<String, String> = emptyMap()
+    )
+
     private fun buildDataRows(
         template: SavedTemplate,
         columns: List<TemplateColumnDef>,
@@ -304,17 +431,23 @@ object TemplateMakerPlanner {
         surveyChildren: List<SurveyChildRecord>,
         surveyHouseholds: List<SurveyHousehold>,
         mode: TabulationNumeralMode
-    ): List<List<String>> {
+    ): List<InternalRow> {
         if (!template.showTable) return emptyList()
-        val rows = mutableListOf<List<String>>()
+        val rows = mutableListOf<InternalRow>()
         when (template.dataSource) {
             TemplateDataSource.STUDENTS -> {
                 val term = template.selectedTerm.coerceIn(0, 3)
                 scopedStudents.forEachIndexed { idx, student ->
                     val ranked = rankedByStudentId[student.id]
-                    rows.add(columns.map { col ->
-                        resolveStudentField(idx + 1, student, ranked, col.fieldKey, term, settings, mode)
-                    })
+                    rows.add(
+                        InternalRow(
+                            rowKey = "stu:${student.id}",
+                            isCustom = false,
+                            baseCells = columns.map { col ->
+                                resolveStudentField(idx + 1, student, ranked, col.fieldKey, term, settings, mode)
+                            }
+                        )
+                    )
                 }
             }
 
@@ -323,18 +456,30 @@ object TemplateMakerPlanner {
                 orderedClasses.forEachIndexed { idx, cls ->
                     val clsStudents = allStudents.filter { it.cls == cls }
                     val sr = summaryByClass[cls]
-                    rows.add(columns.map { col ->
-                        resolveClassSummaryField(idx + 1, cls, clsStudents, sr, col.fieldKey, settings, mode)
-                    })
+                    rows.add(
+                        InternalRow(
+                            rowKey = "cls:$cls",
+                            isCustom = false,
+                            baseCells = columns.map { col ->
+                                resolveClassSummaryField(idx + 1, cls, clsStudents, sr, col.fieldKey, settings, mode)
+                            }
+                        )
+                    )
                 }
             }
 
             TemplateDataSource.ATTENDANCE_CLASS -> {
                 val attRows = attendanceSummary?.classRows.orEmpty()
                 attRows.forEachIndexed { idx, ar ->
-                    rows.add(columns.map { col ->
-                        resolveAttendanceField(idx + 1, ar, col.fieldKey, mode)
-                    })
+                    rows.add(
+                        InternalRow(
+                            rowKey = "att:${ar.bucket.id}",
+                            isCustom = false,
+                            baseCells = columns.map { col ->
+                                resolveAttendanceField(idx + 1, ar, col.fieldKey, mode)
+                            }
+                        )
+                    )
                 }
             }
 
@@ -345,30 +490,48 @@ object TemplateMakerPlanner {
                 )
                 sortedChildren.forEachIndexed { idx, child ->
                     val hh = hhById[child.householdId]
-                    rows.add(columns.map { col ->
-                        resolveSurveyField(idx + 1, child, hh, col.fieldKey, mode)
-                    })
+                    rows.add(
+                        InternalRow(
+                            rowKey = "srv:${child.id}",
+                            isCustom = false,
+                            baseCells = columns.map { col ->
+                                resolveSurveyField(idx + 1, child, hh, col.fieldKey, mode)
+                            }
+                        )
+                    )
                 }
             }
 
             TemplateDataSource.CUSTOM_BLANK -> {
                 template.fixedRows.forEachIndexed { idx, fixed ->
-                    rows.add(columns.mapIndexed { cIdx, col ->
-                        val v = fixed.getOrNull(cIdx).orEmpty()
-                        if (v.isNotEmpty()) v
-                        else if (col.fieldKey == "serial") ResultSummaryPlanner.formatDigits((idx + 1).toString(), mode)
-                        else ""
-                    })
+                    rows.add(
+                        InternalRow(
+                            rowKey = "blank:$idx",
+                            isCustom = false,
+                            baseCells = columns.mapIndexed { cIdx, col ->
+                                val v = fixed.getOrNull(cIdx).orEmpty()
+                                if (v.isNotEmpty()) v
+                                else if (col.fieldKey == "serial") ResultSummaryPlanner.formatDigits((idx + 1).toString(), mode)
+                                else ""
+                            }
+                        )
+                    )
                 }
             }
         }
 
         val targetMin = if (template.dataSource == TemplateDataSource.CUSTOM_BLANK) template.safeMinBlankRows else 0
         while (rows.size < targetMin) {
-            val idx = rows.size + 1
-            rows.add(columns.map { col ->
-                if (col.fieldKey == "serial") ResultSummaryPlanner.formatDigits(idx.toString(), mode) else ""
-            })
+            val idx = rows.size
+            rows.add(
+                InternalRow(
+                    rowKey = "blank:$idx",
+                    isCustom = false,
+                    baseCells = columns.map { col ->
+                        if (col.fieldKey == "serial") ResultSummaryPlanner.formatDigits((idx + 1).toString(), mode) else ""
+                    }
+                )
+            )
         }
         return rows
     }

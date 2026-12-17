@@ -1690,7 +1690,8 @@ class DirectGeminiAiRepository(
     private suspend fun callGenerateContentResilient(
         apiKey: String,
         @Suppress("UNUSED_PARAMETER") primaryModelId: String,
-        body: JSONObject
+        body: JSONObject,
+        overridePrimaryModelId: String? = null
     ): Pair<String, String> {
         if (!hasNetworkTransport(appContext)) {
             throw GeminiNetworkException(
@@ -1701,7 +1702,13 @@ class DirectGeminiAiRepository(
         }
 
         syncApiKeyChange(apiKey)
-        val userOrdered = requireOrderedModels()
+        val cleanOverride = overridePrimaryModelId?.trim()?.removePrefix("models/")?.trim().orEmpty()
+        val userOrdered = if (cleanOverride.isNotEmpty()) {
+            listOf(cleanOverride) + GeminiApiConfig.getOrderedModels(appContext)
+                .filter { !it.equals(cleanOverride, ignoreCase = true) }
+        } else {
+            requireOrderedModels()
+        }
         val cachedIds = GeminiApiConfig.getCachedModels(appContext).map { it.id }.toSet() +
             userOrdered.map { stripModelPrefix(it) }.toSet()
         var nowMs = System.currentTimeMillis()
@@ -1944,15 +1951,22 @@ class DirectGeminiAiRepository(
         bitmap: Bitmap,
         prompt: String,
         maxOutputTokens: Int = 4096,
-        documentEnhance: Boolean = true
+        documentEnhance: Boolean = true,
+        preferredModelId: String? = null
     ): Pair<String, String> {
         val apiKey = requireApiKey()
-        val modelId = resolveModelId(null)
+        val cleanOverride = preferredModelId?.trim()?.removePrefix("models/")?.trim().orEmpty()
+        val modelId = cleanOverride.ifEmpty { resolveModelId(null) }
         val encoded = withContext(Dispatchers.Default) {
             VisionImageOptimizer.prepareForVisionUpload(bitmap, documentEnhance)
         }
         val payload = buildVisionJsonPayload(encoded.base64, prompt, maxOutputTokens = maxOutputTokens)
-        return callGenerateContentResilient(apiKey, modelId, payload)
+        return callGenerateContentResilient(
+            apiKey = apiKey,
+            primaryModelId = modelId,
+            body = payload,
+            overridePrimaryModelId = cleanOverride.ifEmpty { null }
+        )
     }
 
     override suspend fun analyzeMarksheetImage(

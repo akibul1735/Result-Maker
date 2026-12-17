@@ -9,10 +9,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CropFree
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.TableRows
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +42,8 @@ import com.kgps.result.TemplateOrientation
 import com.kgps.result.TemplatePageSize
 import com.kgps.result.bn
 import com.kgps.result.ui.components.CompactOptionDropdown
+import com.kgps.result.ui.theme.SlateBg
+import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
@@ -57,12 +69,60 @@ internal fun TemplateMakerDesignTab(
     activeEnFontName: String,
     onUpdateTemplate: (SavedTemplate) -> Unit
 ) {
+    var expandPage by rememberSaveable { mutableStateOf(true) }
+    var expandMargin by rememberSaveable { mutableStateOf(false) }
+    var expandHeader by rememberSaveable { mutableStateOf(false) }
+    var expandTable by rememberSaveable { mutableStateOf(false) }
+    var expandFont by rememberSaveable { mutableStateOf(false) }
+
+    val allExpanded = expandPage && expandMargin && expandHeader && (!template.showTable || expandTable) && expandFont
+
+    val colorLabel = if (template.colorMode == ResultSummaryColorMode.COLOR) "রঙিন" else "সাদা-কালো"
+    val pageSummary = "${template.pageSize.shortBn} ${template.orientation.shortBn} · $colorLabel"
+    val marginSummary = if (template.linkMargins) {
+        "${fmtTmMargin(template.marginLeftIn)} সমান"
+    } else {
+        "উ ${fmtTmMargin(template.marginTopIn)} · নি ${fmtTmMargin(template.marginBottomIn)} · বা ${fmtTmMargin(template.marginLeftIn)} · ডা ${fmtTmMargin(template.marginRightIn)}"
+    }
+    val headerSummary = if (!template.showHeader) {
+        "হেডার লুকানো আছে"
+    } else {
+        val logoCount = (if (template.showLeftLogo) 1 else 0) + (if (template.showRightLogo) 1 else 0)
+        val dividerText = if (template.showPadDivider) "দাগ চালু" else "দাগ বন্ধ"
+        "${bn(logoCount.toString())}টি সিল/লোগো · $dividerText"
+    }
+    val tableSummary = buildString {
+        append("${bn(String.format(Locale.US, "%.1f", template.safeTableFontPt))} pt")
+        append(" · সারি ${bn(template.safeRowHeightPt.roundToInt().toString())} pt")
+        if (template.showTotalRow) append(" · মোট সারি")
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Page Setup
-        SummarySectionCard(title = "পৃষ্ঠা ও রঙ") {
+        TmTabExpandBar(
+            hint = "যেকোনো গ্রুপে ট্যাপ করে খুলুন বা গুটান",
+            allExpanded = allExpanded,
+            onToggleAll = {
+                val next = !allExpanded
+                expandPage = next
+                expandMargin = next
+                expandHeader = next
+                if (template.showTable) expandTable = next
+                expandFont = next
+            }
+        )
+
+        // 1. Page Setup & Color
+        TmCollapsibleGroupCard(
+            title = "পৃষ্ঠা ও রঙ",
+            summary = pageSummary,
+            icon = Icons.Rounded.Description,
+            expanded = expandPage,
+            onToggle = { expandPage = !expandPage },
+            testTag = "template_maker_group_page"
+        ) {
             SummarySegmentedRow(
                 label = "পৃষ্ঠার মাপ",
                 options = TemplatePageSize.entries,
@@ -97,7 +157,14 @@ internal fun TemplateMakerDesignTab(
         }
 
         // 2. Margins
-        SummarySectionCard(title = "পৃষ্ঠার মার্জিন") {
+        TmCollapsibleGroupCard(
+            title = "পৃষ্ঠার মার্জিন",
+            summary = marginSummary,
+            icon = Icons.Rounded.CropFree,
+            expanded = expandMargin,
+            onToggle = { expandMargin = !expandMargin },
+            testTag = "template_maker_group_margin"
+        ) {
             val presets = listOf("কম ০.৩৫″" to 0.35f, "মাঝারি ০.৪৫″" to 0.45f, "বেশি ০.৭০″" to 0.70f)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 presets.forEach { (label, v) ->
@@ -118,7 +185,7 @@ internal fun TemplateMakerDesignTab(
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                             Text(
-                                label,
+                                text = label,
                                 fontSize = 11.5.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 color = if (active) Color.White else TealDark,
@@ -166,7 +233,17 @@ internal fun TemplateMakerDesignTab(
         }
 
         // 3. Header Logos & Pad Divider
-        SummarySectionCard(title = "প্যাড হেডার, সিল ও কালো দাগ") {
+        TmCollapsibleGroupCard(
+            title = "প্যাড হেডার, সিল ও দাগ",
+            summary = headerSummary,
+            badgeText = if (template.showHeader) "চালু" else "বন্ধ",
+            badgeBg = if (template.showHeader) TealSoft else SlateBg,
+            badgeFg = if (template.showHeader) TealDark else SlateMuted,
+            icon = Icons.Rounded.Verified,
+            expanded = expandHeader,
+            onToggle = { expandHeader = !expandHeader },
+            testTag = "template_maker_group_pad_header"
+        ) {
             SummarySwitchRow(
                 title = "উপরের হেডার অংশ দেখান",
                 checked = template.showHeader,
@@ -246,9 +323,16 @@ internal fun TemplateMakerDesignTab(
             }
         }
 
-        // 4. Table Sizing & Spacing
+        // 4. Table Sizing & Total Row
         if (template.showTable) {
-            SummarySectionCard(title = "টেবিলের স্পেসিং ও স্টাইল") {
+            TmCollapsibleGroupCard(
+                title = "টেবিল, বর্ডার ও মোট সারি",
+                summary = tableSummary,
+                icon = Icons.Rounded.TableRows,
+                expanded = expandTable,
+                onToggle = { expandTable = !expandTable },
+                testTag = "template_maker_group_table_style"
+            ) {
                 SummaryStepperRow(
                     label = "হেডার ফন্ট সাইজ",
                     valueText = "${bn(String.format(Locale.US, "%.1f", template.safeHeaderFontPt))} pt",
@@ -344,7 +428,14 @@ internal fun TemplateMakerDesignTab(
         }
 
         // 5. Fonts
-        SummarySectionCard(title = "ফন্ট") {
+        TmCollapsibleGroupCard(
+            title = "ফন্ট (বাংলা ও ইংরেজি)",
+            summary = activeBnFontName,
+            icon = Icons.Rounded.TextFields,
+            expanded = expandFont,
+            onToggle = { expandFont = !expandFont },
+            testTag = "template_maker_group_fonts"
+        ) {
             CompactOptionDropdown(
                 label = "বাংলা ফন্ট",
                 valueText = activeBnFontName,

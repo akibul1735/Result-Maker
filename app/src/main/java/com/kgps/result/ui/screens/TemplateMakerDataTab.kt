@@ -16,9 +16,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.ViewColumn
+import androidx.compose.material.icons.rounded.ViewWeek
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -26,15 +33,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +74,9 @@ import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
+import com.kgps.result.ui.theme.TealPrimary
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -83,27 +96,65 @@ internal fun TemplateMakerDataTab(
     yearOptions: List<ResultSummaryYearOption>,
     availableClassIds: List<Int>,
     attendanceMonths: List<MonthlyAttendanceFile>,
-    onUpdateTemplate: (SavedTemplate) -> Unit
+    focusRowsRequest: Int,
+    onRequestFetchData: () -> Unit,
+    onUpdateTemplate: (SavedTemplate) -> Unit,
+    onShowMessage: (String) -> Unit
 ) {
     val fieldOptions = remember(template.dataSource, settings, template.selectedClassId) {
         TemplateFieldCatalog.optionsFor(template.dataSource, settings, template.selectedClassId)
     }
+    var expandSource by rememberSaveable { mutableStateOf(true) }
+    var expandRows by rememberSaveable { mutableStateOf(false) }
+    var expandCols by rememberSaveable { mutableStateOf(false) }
+    var expandGroups by rememberSaveable { mutableStateOf(false) }
+
     var expandedColId by remember(template.id) { mutableStateOf<String?>(null) }
-    var editingRowIndex by remember(template.id, docSpec.rows.size) {
-        mutableIntStateOf(0)
-    }
     var newGroupLabel by remember { mutableStateOf("") }
     var newGroupStart by remember { mutableIntStateOf(0) }
     var newGroupSpan by remember { mutableIntStateOf(2) }
 
+    LaunchedEffect(focusRowsRequest) {
+        if (focusRowsRequest > 0) {
+            expandRows = true
+            expandSource = false
+            expandCols = false
+            expandGroups = false
+        }
+    }
+
+    val allExpanded = expandSource && (!template.showTable || (expandRows && expandCols && expandGroups))
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Data Source & Filters
-        SummarySectionCard(
-            title = "ডেটা উৎস ও ফিল্টার",
-            subtitle = "কোন ডেটা দিয়ে টেমপ্লেট অটো-ফিল হবে তা নির্বাচন করুন।"
+        TmTabExpandBar(
+            hint = "${template.dataSource.shortBn} · ${bn(docSpec.rows.size.toString())} সারি · ${bn(docSpec.columns.size.toString())} কলাম",
+            allExpanded = allExpanded,
+            onToggleAll = {
+                val target = !allExpanded
+                expandSource = target
+                expandRows = target
+                expandCols = target
+                expandGroups = target
+            }
+        )
+
+        // 1. Source & Filters
+        val sourceSummary = buildString {
+            append(template.dataSource.shortBn)
+            append(" · ${docSpec.resolvedYearDisplay}")
+            if (template.dataSource == TemplateDataSource.STUDENTS) {
+                append(" · ${template.selectedClassId?.let { classNameBn(it, settings) } ?: "সকল"}")
+            }
+        }
+        TmCollapsibleGroupCard(
+            title = "তথ্যের উৎস ও ফিল্টার",
+            summary = sourceSummary,
+            icon = Icons.Rounded.FilterList,
+            expanded = expandSource,
+            onToggle = { expandSource = !expandSource }
         ) {
             CompactOptionDropdown(
                 label = "ডেটা উৎস",
@@ -111,7 +162,18 @@ internal fun TemplateMakerDataTab(
                 options = TemplateDataSource.entries,
                 isSelected = { it == template.dataSource },
                 optionLabel = { it.labelBn },
-                onSelect = { src -> onUpdateTemplate(template.copy(dataSource = src, cellOverrides = emptyMap())) },
+                onSelect = { src ->
+                    if (src != template.dataSource) {
+                        onUpdateTemplate(
+                            template.copy(
+                                dataSource = src,
+                                cellOverrides = emptyMap(),
+                                excludedRowKeys = emptySet(),
+                                customRows = emptyList()
+                            )
+                        )
+                    }
+                },
                 testTag = "template_maker_datasource_dropdown"
             )
 
@@ -137,7 +199,7 @@ internal fun TemplateMakerDataTab(
                     options = classChoices,
                     isSelected = { it == template.selectedClassId },
                     optionLabel = { cls -> cls?.let { classNameBn(it, settings) } ?: "সকল শ্রেণি" },
-                    onSelect = { cls -> onUpdateTemplate(template.copy(selectedClassId = cls, cellOverrides = emptyMap())) }
+                    onSelect = { cls -> onUpdateTemplate(template.copy(selectedClassId = cls)) }
                 )
             }
 
@@ -156,7 +218,7 @@ internal fun TemplateMakerDataTab(
             if (template.dataSource == TemplateDataSource.ATTENDANCE_CLASS) {
                 if (attendanceMonths.isEmpty()) {
                     Text(
-                        text = "এখনো কোনো মাসের হাজিরা সংরক্ষিত নেই। হাজিরা মডিউলে ডেটা দিলে এখানে দেখাবে।",
+                        text = "এখনো কোনো মাসের হাজিরা সংরক্ষিত নেই।",
                         fontSize = 11.sp,
                         color = SlateMuted
                     )
@@ -177,6 +239,17 @@ internal fun TemplateMakerDataTab(
                 }
             }
 
+            if (template.dataSource == TemplateDataSource.CUSTOM_BLANK) {
+                SummaryStepperRow(
+                    label = "ন্যূনতম ফাঁকা সারি",
+                    valueText = bn(template.safeMinBlankRows.toString()),
+                    onDecrement = { onUpdateTemplate(template.copy(minBlankRows = (template.safeMinBlankRows - 1).coerceAtLeast(1))) },
+                    onIncrement = { onUpdateTemplate(template.copy(minBlankRows = (template.safeMinBlankRows + 1).coerceAtMost(60))) },
+                    canDecrement = template.safeMinBlankRows > 1,
+                    canIncrement = template.safeMinBlankRows < 60
+                )
+            }
+
             SummarySegmentedRow(
                 label = "সংখ্যার ভাষা",
                 options = TabulationNumeralMode.entries,
@@ -184,22 +257,73 @@ internal fun TemplateMakerDataTab(
                 optionLabel = { if (it == TabulationNumeralMode.BENGALI) "বাংলা (১২৩)" else "English (123)" },
                 onSelect = { onUpdateTemplate(template.copy(numeralMode = it)) }
             )
+
+            OutlinedButton(
+                onClick = onRequestFetchData,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("অ্যাপের ডেটা পুনরায় ফেচ করুন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TealDark)
+            }
         }
 
-        // 2. Columns & Field Mapping
         if (template.showTable) {
-            SummarySectionCard(
-                title = "কলাম ও ডেটা ম্যাপিং (${bn(template.columns.size.toString())})",
-                subtitle = "${bn(docSpec.mappedColumnCount.toString())}টি অটো-ম্যাপড · ${bn(docSpec.unmappedColumnCount.toString())}টি ফাঁকা/ম্যানুয়াল"
+            // 2. Rows & Cell Data Editor
+            val rowSummary = buildList {
+                add("${bn(docSpec.rows.size.toString())} চালু")
+                if (docSpec.excludedRowCount > 0) add("${bn(docSpec.excludedRowCount.toString())} বাদ")
+                if (template.customRows.isNotEmpty()) add("${bn(template.customRows.size.toString())} নতুন")
+            }.joinToString(" · ")
+            TmCollapsibleGroupCard(
+                title = "সারি ও ডেটা এডিট",
+                summary = rowSummary.ifBlank { "কোনো সারি নেই" },
+                icon = Icons.Rounded.EditNote,
+                badgeText = bn(docSpec.rows.size.toString()),
+                expanded = expandRows,
+                onToggle = { expandRows = !expandRows },
+                testTag = "template_maker_rows_group"
             ) {
-                val cols = template.columns
+                TemplateMakerRowsEditor(
+                    template = template,
+                    docSpec = docSpec,
+                    onUpdateTemplate = onUpdateTemplate,
+                    onShowMessage = onShowMessage
+                )
+            }
+
+            // 3. Columns (show/hide, add, duplicate, reorder, default value, delete)
+            val cols = template.columns
+            val visibleCount = cols.count { it.visible }
+            val colSummary = buildList {
+                add("${bn(docSpec.mappedColumnCount.toString())} অটো")
+                if (docSpec.unmappedColumnCount > 0) add("${bn(docSpec.unmappedColumnCount.toString())} ফাঁকা")
+                if (docSpec.hiddenColumnCount > 0) add("${bn(docSpec.hiddenColumnCount.toString())} বাদ")
+            }.joinToString(" · ")
+            TmCollapsibleGroupCard(
+                title = "কলাম ব্যবস্থাপনা",
+                summary = colSummary,
+                icon = Icons.Rounded.ViewColumn,
+                badgeText = "${bn(visibleCount.toString())}/${bn(cols.size.toString())}",
+                expanded = expandCols,
+                onToggle = { expandCols = !expandCols },
+                testTag = "template_maker_cols_group"
+            ) {
                 cols.forEachIndexed { idx, col ->
                     val expanded = expandedColId == col.id
                     val isMapped = TemplateFieldCatalog.isKnownAutoMappedKey(col.fieldKey)
                     val fieldLabel = TemplateFieldCatalog.labelFor(col.fieldKey, template.dataSource, settings)
+                    val canHide = !col.visible || visibleCount > 1
+
+                    fun updateCol(transform: (TemplateColumnDef) -> TemplateColumnDef) {
+                        onUpdateTemplate(
+                            template.copy(columns = cols.mapIndexed { i, c -> if (i == idx) transform(c) else c })
+                        )
+                    }
+
                     Surface(
-                        color = SlateBg,
-                        border = BorderStroke(1.dp, SlateOutline),
+                        color = if (col.visible) SlateBg else AmberBg.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, if (col.visible) SlateOutline else AmberNotice.copy(alpha = 0.45f)),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -209,38 +333,60 @@ internal fun TemplateMakerDataTab(
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .clickable { expandedColId = if (expanded) null else col.id }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(start = 10.dp, end = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(Modifier.weight(1f)) {
+                                Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
                                     Text(
                                         text = "${bn((idx + 1).toString())}. ${col.header.ifBlank { "কলাম ${idx + 1}" }}",
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.5.sp,
-                                        color = SlateText,
+                                        fontSize = 12.sp,
+                                        color = if (col.visible) SlateText else SlateMuted,
+                                        textDecoration = if (col.visible) TextDecoration.None else TextDecoration.LineThrough,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Surface(
-                                        color = if (isMapped) EmeraldSoft else AmberBg,
+                                        color = when {
+                                            !col.visible -> AmberBg
+                                            isMapped -> EmeraldSoft
+                                            else -> AmberBg
+                                        },
                                         shape = RoundedCornerShape(50)
                                     ) {
                                         Text(
-                                            text = if (isMapped) "অটো: $fieldLabel" else "ফাঁকা (হাতে পূরণ)",
-                                            fontSize = 10.sp,
+                                            text = when {
+                                                !col.visible -> "লুকানো (বাদ দেওয়া)"
+                                                isMapped -> "অটো: $fieldLabel"
+                                                col.defaultValue.isNotBlank() -> "স্থির: ${col.defaultValue}"
+                                                else -> "ফাঁকা (হাতে পূরণ)"
+                                            },
+                                            fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = if (isMapped) EmeraldGrade else AmberNotice,
+                                            color = if (col.visible && isMapped) EmeraldGrade else AmberNotice,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                         )
                                     }
+                                }
+                                IconButton(
+                                    enabled = canHide,
+                                    onClick = { updateCol { it.copy(visible = !it.visible) } },
+                                    modifier = Modifier.testTag("template_maker_toggle_col_${col.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (col.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                        contentDescription = if (col.visible) "কলাম বাদ দিন" else "কলাম দেখান",
+                                        tint = if (!canHide) SlateOutline else if (col.visible) TealDark else AmberNotice,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                                 Icon(
                                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                     contentDescription = if (expanded) "সংকুচিত করুন" else "সম্পাদনা করুন",
-                                    tint = SlateMuted
+                                    tint = SlateMuted,
+                                    modifier = Modifier.padding(end = 6.dp).size(19.dp)
                                 )
                             }
 
@@ -248,14 +394,9 @@ internal fun TemplateMakerDataTab(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                        .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    fun updateCol(transform: (TemplateColumnDef) -> TemplateColumnDef) {
-                                        onUpdateTemplate(
-                                            template.copy(columns = cols.mapIndexed { i, c -> if (i == idx) transform(c) else c })
-                                        )
-                                    }
                                     OutlinedTextField(
                                         value = col.header,
                                         onValueChange = { txt -> updateCol { it.copy(header = txt) } },
@@ -271,6 +412,16 @@ internal fun TemplateMakerDataTab(
                                         optionLabel = { it.labelBn },
                                         onSelect = { opt -> updateCol { it.copy(fieldKey = opt.key) } }
                                     )
+                                    if (col.fieldKey.isBlank() || col.fieldKey == "blank") {
+                                        OutlinedTextField(
+                                            value = col.defaultValue,
+                                            onValueChange = { txt -> updateCol { it.copy(defaultValue = txt) } },
+                                            label = { Text("ডিফল্ট মান / টোকেন (ঐচ্ছিক)", fontSize = 11.sp) },
+                                            placeholder = { Text("যেমন: ১০০ বা {{year}} বা ফাঁকা", fontSize = 11.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                     SummarySegmentedRow(
                                         label = "অ্যালাইনমেন্ট",
                                         options = TemplateAlign.entries,
@@ -279,7 +430,7 @@ internal fun TemplateMakerDataTab(
                                         onSelect = { a -> updateCol { it.copy(align = a) } }
                                     )
                                     SummaryStepperRow(
-                                        label = "কলামের আপেক্ষিক প্রস্থ",
+                                        label = "আপেক্ষিক প্রস্থ",
                                         valueText = bn(String.format(Locale.US, "%.1f", col.widthWeight)),
                                         onDecrement = {
                                             val next = (((col.widthWeight - 0.2f) * 10f).roundToInt() / 10f).coerceAtLeast(0.4f)
@@ -316,16 +467,12 @@ internal fun TemplateMakerDataTab(
                                             )
                                         }
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                         IconButton(
                                             enabled = idx > 0,
                                             onClick = {
                                                 val mutable = cols.toMutableList()
-                                                val item = mutable.removeAt(idx)
-                                                mutable.add(idx - 1, item)
+                                                mutable.add(idx - 1, mutable.removeAt(idx))
                                                 onUpdateTemplate(template.copy(columns = mutable, headerGroups = emptyList()))
                                             }
                                         ) {
@@ -335,22 +482,37 @@ internal fun TemplateMakerDataTab(
                                             enabled = idx < cols.lastIndex,
                                             onClick = {
                                                 val mutable = cols.toMutableList()
-                                                val item = mutable.removeAt(idx)
-                                                mutable.add(idx + 1, item)
+                                                mutable.add(idx + 1, mutable.removeAt(idx))
                                                 onUpdateTemplate(template.copy(columns = mutable, headerGroups = emptyList()))
                                             }
                                         ) {
                                             Icon(Icons.Rounded.ArrowDownward, contentDescription = "ডানে নিন", tint = if (idx < cols.lastIndex) TealDark else SlateMuted)
                                         }
+                                        if (cols.size < 24) {
+                                            IconButton(
+                                                onClick = {
+                                                    val copy = col.copy(
+                                                        id = "c_${UUID.randomUUID().toString().take(6)}",
+                                                        header = "${col.header} ২",
+                                                        visible = true
+                                                    )
+                                                    val mutable = cols.toMutableList()
+                                                    mutable.add(idx + 1, copy)
+                                                    onUpdateTemplate(template.copy(columns = mutable, headerGroups = emptyList()))
+                                                    expandedColId = copy.id
+                                                }
+                                            ) {
+                                                Icon(Icons.Rounded.ContentCopy, contentDescription = "কলাম কপি করুন", tint = TealDark, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
                                         if (cols.size > 1) {
                                             IconButton(
                                                 onClick = {
-                                                    onUpdateTemplate(
-                                                        template.copy(
-                                                            columns = cols.filterIndexed { i, _ -> i != idx },
-                                                            headerGroups = emptyList()
-                                                        )
-                                                    )
+                                                    val remaining = cols.filterIndexed { i, _ -> i != idx }
+                                                    val ensured = if (remaining.none { it.visible }) {
+                                                        remaining.mapIndexed { i, c -> if (i == 0) c.copy(visible = true) else c }
+                                                    } else remaining
+                                                    onUpdateTemplate(template.copy(columns = ensured, headerGroups = emptyList()))
                                                 }
                                             ) {
                                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "কলাম মুছুন", tint = RoseDanger)
@@ -363,7 +525,7 @@ internal fun TemplateMakerDataTab(
                     }
                 }
 
-                if (cols.size < 18) {
+                if (cols.size < 24) {
                     OutlinedButton(
                         onClick = {
                             val newCol = TemplateColumnDef(
@@ -373,22 +535,39 @@ internal fun TemplateMakerDataTab(
                             onUpdateTemplate(template.copy(columns = cols + newCol))
                             expandedColId = newCol.id
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_add_col_btn")
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(5.dp))
                         Text("নতুন কলাম যোগ করুন", fontSize = 12.sp)
                     }
                 }
+                if (docSpec.hiddenColumnCount > 0) {
+                    OutlinedButton(
+                        onClick = {
+                            onUpdateTemplate(template.copy(columns = cols.map { it.copy(visible = true) }))
+                            onShowMessage("সব লুকানো কলাম ফিরিয়ে আনা হয়েছে")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("সব লুকানো কলাম দেখান (${bn(docSpec.hiddenColumnCount.toString())})", fontSize = 11.5.sp)
+                    }
+                }
             }
 
-            // 3. Grouped / Merged Headers
-            if (template.columns.size >= 2) {
-                SummarySectionCard(
-                    title = "যুক্ত হেডার (Merged Header)",
-                    subtitle = "যেমন: ছাত্র, ছাত্রী, মোট কলামের উপরে একসাথে 'শিক্ষার্থী সংখ্যা' শিরোনাম।"
+            // 4. Merged / Grouped Headers
+            if (cols.size >= 2) {
+                TmCollapsibleGroupCard(
+                    title = "যুক্ত হেডার (Merged)",
+                    summary = if (template.headerGroups.isEmpty()) "কোনো গ্রুপ নেই" else "${bn(template.headerGroups.size.toString())}টি গ্রুপ",
+                    icon = Icons.Rounded.ViewWeek,
+                    badgeText = if (template.headerGroups.isEmpty()) null else bn(template.headerGroups.size.toString()),
+                    expanded = expandGroups,
+                    onToggle = { expandGroups = !expandGroups }
                 ) {
-                    docSpec.headerGroups.forEach { g ->
+                    template.headerGroups.forEachIndexed { gIdx, g ->
                         Row(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -401,7 +580,7 @@ internal fun TemplateMakerDataTab(
                             )
                             IconButton(
                                 onClick = {
-                                    onUpdateTemplate(template.copy(headerGroups = template.headerGroups.filterNot { it == g }))
+                                    onUpdateTemplate(template.copy(headerGroups = template.headerGroups.filterIndexed { i, _ -> i != gIdx }))
                                 }
                             ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "গ্রুপ মুছুন", tint = RoseDanger, modifier = Modifier.size(18.dp))
@@ -415,16 +594,16 @@ internal fun TemplateMakerDataTab(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    val safeStart = newGroupStart.coerceIn(0, (template.columns.size - 2).coerceAtLeast(0))
-                    val maxSpan = (template.columns.size - safeStart).coerceAtLeast(2)
+                    val safeStart = newGroupStart.coerceIn(0, (cols.size - 2).coerceAtLeast(0))
+                    val maxSpan = (cols.size - safeStart).coerceAtLeast(2)
                     val safeSpan = newGroupSpan.coerceIn(2, maxSpan)
                     SummaryStepperRow(
                         label = "শুরুর কলাম",
                         valueText = bn((safeStart + 1).toString()),
                         onDecrement = { newGroupStart = (safeStart - 1).coerceAtLeast(0) },
-                        onIncrement = { newGroupStart = (safeStart + 1).coerceAtMost(template.columns.size - 2) },
+                        onIncrement = { newGroupStart = (safeStart + 1).coerceAtMost(cols.size - 2) },
                         canDecrement = safeStart > 0,
-                        canIncrement = safeStart < template.columns.size - 2
+                        canIncrement = safeStart < cols.size - 2
                     )
                     SummaryStepperRow(
                         label = "কয়টি কলাম যুক্ত হবে",
@@ -444,54 +623,6 @@ internal fun TemplateMakerDataTab(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text("+ যুক্ত হেডার যোগ করুন", fontSize = 12.sp)
-                    }
-                }
-            }
-
-            // 4. Quick Single-Row Cell Override Editor
-            if (docSpec.rows.isNotEmpty()) {
-                val safeRowIdx = editingRowIndex.coerceIn(0, docSpec.rows.lastIndex)
-                val rowOptions = (0 until docSpec.rows.size).toList()
-                SummarySectionCard(
-                    title = "যেকোনো ঘর হাতে এডিট করুন",
-                    subtitle = "অটো-ফিলের পর কোনো ঘর বদলাতে চাইলে সারি বেছে লিখে দিন।"
-                ) {
-                    CompactOptionDropdown(
-                        label = "সারি নির্বাচন",
-                        valueText = "সারি ${bn((safeRowIdx + 1).toString())}",
-                        options = rowOptions,
-                        isSelected = { it == safeRowIdx },
-                        optionLabel = { i ->
-                            val preview = docSpec.rows[i].cells.firstOrNull { it.isNotBlank() && it != bn((i + 1).toString()) }
-                                ?.take(18).orEmpty()
-                            if (preview.isNotEmpty()) "সারি ${bn((i + 1).toString())} — $preview"
-                            else "সারি ${bn((i + 1).toString())}"
-                        },
-                        onSelect = { editingRowIndex = it }
-                    )
-                    docSpec.columns.forEachIndexed { cIdx, col ->
-                        val key = "${safeRowIdx}_${col.id}"
-                        val currentVal = docSpec.rows[safeRowIdx].cells.getOrNull(cIdx).orEmpty()
-                        OutlinedTextField(
-                            value = currentVal,
-                            onValueChange = { txt ->
-                                val nextMap = template.cellOverrides.toMutableMap()
-                                nextMap[key] = txt
-                                onUpdateTemplate(template.copy(cellOverrides = nextMap))
-                            },
-                            label = { Text(col.header.ifBlank { "কলাম ${cIdx + 1}" }, fontSize = 11.sp) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (template.cellOverrides.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = { onUpdateTemplate(template.copy(cellOverrides = emptyMap())) },
-                            border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) {
-                            Text("সব ম্যানুয়াল ঘর এডিট মুছুন", color = RoseDanger, fontSize = 12.sp)
-                        }
                     }
                 }
             }

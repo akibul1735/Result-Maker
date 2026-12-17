@@ -48,14 +48,16 @@ object TemplateMakerAiAnalyzer {
         defaultBnFont: String,
         defaultEnFont: String,
         extraNote: String = "",
-        documentEnhance: Boolean = true
+        documentEnhance: Boolean = true,
+        preferredModelId: String? = null
     ): AnalyzedTemplateResult {
         val prompt = buildPrompt(settings, extraNote)
         val (rawText, usedModel) = repository.requestVisionJson(
             bitmap = bitmap,
             prompt = prompt,
             maxOutputTokens = 6144,
-            documentEnhance = documentEnhance
+            documentEnhance = documentEnhance,
+            preferredModelId = preferredModelId
         )
         val template = parseTemplateJson(
             rawText = rawText,

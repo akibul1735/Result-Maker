@@ -508,7 +508,7 @@ object TemplateMakerPdfGen {
                     if (t.headerShading) {
                         c.drawRect(left, totTop, right, totBottom, makeFillPaint(headerBgColor))
                     }
-                    val span = t.totalLabelSpan.coerceIn(1, cols.size)
+                    val span = doc.effectiveTotalLabelSpan.coerceIn(1, cols.size)
                     val labelText = t.totalLabel.ifBlank { "মোট" }
                     val hasExplicitLabel = cols.take(span).any { it.totalMode == TemplateTotalMode.LABEL || it.totalMode == TemplateTotalMode.NONE }
                     if (hasExplicitLabel && cols[0].totalMode in setOf(TemplateTotalMode.NONE, TemplateTotalMode.LABEL)) {
@@ -641,7 +641,7 @@ object TemplateMakerPdfGen {
                 count == 1 -> right - slotW / 2f // standard single right-aligned head signature
                 else -> left + slotW * idx + slotW / 2f
             }
-            val maxTextW = (slotW - 14f).coerceAtLeast(60f)
+            val maxTextW = (slotW - 10f).coerceAtLeast(44f)
             var sy = baseTop
             if (imgAreaH > 0f) {
                 if (slot.useHeadSignatureImage && sigBmp != null) {

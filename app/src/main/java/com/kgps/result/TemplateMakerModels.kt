@@ -109,7 +109,15 @@ data class TemplateColumnDef(
     val align: TemplateAlign = TemplateAlign.CENTER,
     val bold: Boolean = false,
     val totalMode: TemplateTotalMode = TemplateTotalMode.NONE,
-    val totalCustomText: String = ""
+    val totalCustomText: String = "",
+    val visible: Boolean = true,
+    val defaultValue: String = ""
+)
+
+data class TemplateCustomRow(
+    val id: String = "r_${UUID.randomUUID().toString().take(6)}",
+    val insertAfterRowKey: String? = null,
+    val cells: Map<String, String> = emptyMap()
 )
 
 data class TemplateSignatureSlot(
@@ -185,7 +193,9 @@ data class SavedTemplate(
     val selectedYearKey: String = "",
     val attendanceYear: Int = 0,
     val attendanceMonth: Int = 0,
-    val cellOverrides: Map<String, String> = emptyMap()
+    val cellOverrides: Map<String, String> = emptyMap(),
+    val excludedRowKeys: Set<String> = emptySet(),
+    val customRows: List<TemplateCustomRow> = emptyList()
 ) {
     val pageWidthPt: Int
         get() = if (orientation == TemplateOrientation.PORTRAIT) pageSize.widthPt else pageSize.heightPt
@@ -216,12 +226,22 @@ object TemplateFieldCatalog {
         "ঠিকানা" to "{{school_address}}",
         "শিক্ষাবর্ষ" to "{{year}}",
         "শ্রেণি" to "{{class_name}}",
+        "শ্রেণি (সংক্ষিপ্ত)" to "{{class_short}}",
         "পরীক্ষা" to "{{exam_name}}",
         "তারিখ" to "{{today}}",
         "মাস" to "{{month_name}}",
+        "কার্যদিবস" to "{{working_days}}",
         "শ্রেণি শিক্ষক" to "{{class_teacher}}",
+        "শিক্ষক মোবাইল" to "{{class_teacher_mobile}}",
         "প্রধান শিক্ষক" to "{{head_name}}",
+        "প্রধান শিক্ষক পদবি" to "{{head_title}}",
         "মোট শিক্ষার্থী" to "{{total_students}}",
+        "মোট ছাত্র" to "{{total_boys}}",
+        "মোট ছাত্রী" to "{{total_girls}}",
+        "অংশগ্রহণকারী" to "{{total_appeared}}",
+        "কৃতকার্য" to "{{total_passed}}",
+        "অকৃতকার্য" to "{{total_failed}}",
+        "পাশের হার" to "{{overall_pass_rate}}",
         "পৃষ্ঠা নং" to "{{page_num}}/{{page_count}}"
     )
 

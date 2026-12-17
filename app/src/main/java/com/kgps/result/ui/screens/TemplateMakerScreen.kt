@@ -33,20 +33,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -118,6 +123,9 @@ import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.ai.TemplateMakerAiAnalyzer
 import com.kgps.result.bn
 import com.kgps.result.cloud.TeacherPermissions
+import com.kgps.result.ui.theme.AmberBg
+import com.kgps.result.ui.theme.AmberBorder
+import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseDanger
@@ -184,10 +192,14 @@ fun TemplateMakerScreen(
 
     val directAiRepository = remember(ctx) { DirectGeminiAiRepository(ctx.applicationContext) }
     var isApiKeyConfigured by remember { mutableStateOf(GeminiApiConfig.isConfigured(ctx)) }
+    var preferredAiModel by remember { mutableStateOf(TemplateMakerLocalStore.loadPreferredAiModel(ctx)) }
+    var globalSelectedModel by remember { mutableStateOf(GeminiApiConfig.getSelectedModel(ctx)) }
+    val effectiveAiModel = preferredAiModel.ifBlank { globalSelectedModel }
     DisposableEffect(lifecycleOwner, ctx) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isApiKeyConfigured = GeminiApiConfig.isConfigured(ctx)
+                globalSelectedModel = GeminiApiConfig.getSelectedModel(ctx)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -200,6 +212,11 @@ fun TemplateMakerScreen(
     var extraNote by rememberSaveable { mutableStateOf("") }
     var documentEnhance by rememberSaveable { mutableStateOf(true) }
     var pendingDeleteTemplate by remember { mutableStateOf<SavedTemplate?>(null) }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var showFetchDialog by remember { mutableStateOf(false) }
+    var dataRefreshVersion by remember { mutableIntStateOf(0) }
+    var focusScanRequest by remember { mutableIntStateOf(0) }
+    var focusRowsRequest by remember { mutableIntStateOf(0) }
 
     var panelExpanded by rememberSaveable { mutableStateOf(false) }
     var activeTab by rememberSaveable { mutableStateOf(TemplateMakerPanelTab.TEMPLATES) }
@@ -231,6 +248,11 @@ fun TemplateMakerScreen(
             onShowMessage("আগে সেটিংস থেকে আপনার Gemini API Key সেট করুন")
             return
         }
+        if (effectiveAiModel.isBlank()) {
+            showModelPicker = true
+            onShowMessage("আগে একটি AI মডেল নির্বাচন বা ফেচ করুন")
+            return
+        }
         isAnalyzing = true
         aiError = null
         scope.launch {
@@ -248,7 +270,8 @@ fun TemplateMakerScreen(
                     defaultBnFont = defaultBnFont,
                     defaultEnFont = defaultEnFont,
                     extraNote = extraNote,
-                    documentEnhance = documentEnhance
+                    documentEnhance = documentEnhance,
+                    preferredModelId = preferredAiModel.ifBlank { null }
                 )
                 templates = TemplateMakerLocalStore.upsertTemplate(ctx, analyzed.template, templates)
                 activeTemplateId = analyzed.template.id
@@ -309,7 +332,7 @@ fun TemplateMakerScreen(
         val active = activeClassIds(resolvedSession.settings)
         ResultSummaryPlanner.orderedClassIds(resolvedSession.settings, permissions.effectiveClasses(active))
     }
-    val attendanceMonths = remember(ctx) {
+    val attendanceMonths = remember(ctx, dataRefreshVersion) {
         AttendanceLocalStore.loadAllSavedMonths(ctx)
             .sortedWith(compareByDescending<MonthlyAttendanceFile> { it.year }.thenByDescending { it.month })
     }
@@ -337,13 +360,13 @@ fun TemplateMakerScreen(
             settings = resolvedSession.settings
         )
     }
-    val surveyDb = remember(ctx, resolvedSession.settings, activeTemplate.dataSource) {
+    val surveyDb = remember(ctx, resolvedSession.settings, activeTemplate.dataSource, dataRefreshVersion) {
         if (activeTemplate.dataSource == TemplateDataSource.CHILD_SURVEY) {
             ChildSurveyLocalStore.load(ctx, resolvedSession.settings)
         } else null
     }
-    val hubPrefs = remember(signatureVersion) { SignatureHubStore.loadHubPrefs(ctx) }
-    val todayRaw = remember { SimpleDateFormat("dd/MM/yyyy", Locale.US).format(Date()) }
+    val hubPrefs = remember(signatureVersion, dataRefreshVersion) { SignatureHubStore.loadHubPrefs(ctx) }
+    val todayRaw = remember(dataRefreshVersion) { SimpleDateFormat("dd/MM/yyyy", Locale.US).format(Date()) }
 
     val docSpec = remember(
         activeTemplate,
@@ -391,7 +414,10 @@ fun TemplateMakerScreen(
     }
     val safeNameSlug = activeTemplate.name.replace(Regex("[/\\\\:*?\"<>|]"), " ").trim().ifBlank { "টেমপ্লেট" }
     val exportName = "$safeNameSlug-${docSpec.resolvedYearDisplay}.pdf"
-    val subtitleLine = "${activeTemplate.pageSize.shortBn} ${activeTemplate.orientation.shortBn} · ${bn(totalPages.toString())} পৃষ্ঠা"
+    val subtitleLine = buildString {
+        append("${activeTemplate.pageSize.shortBn} ${activeTemplate.orientation.shortBn} · ${bn(totalPages.toString())} পৃষ্ঠা")
+        if (activeTemplate.showTable) append(" · ${bn(docSpec.rows.size.toString())} সারি")
+    }
     val renderKey = remember(docSpec, safePageIndex, signatureVersion) {
         Triple(docSpec, safePageIndex, signatureVersion)
     }
@@ -406,70 +432,142 @@ fun TemplateMakerScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Top Action Bar
+            // 1. Compact 2-Row Top Action Bar
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, SlateOutline),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = activeTemplate.name.ifBlank { "টেমপ্লেট মেকার" },
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = SlateText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Row 1: Title + Export Actions
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = activeTemplate.name.ifBlank { "টেমপ্লেট মেকার" },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                color = SlateText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = subtitleLine,
+                                fontSize = 9.5.sp,
+                                color = SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { onPrint(docSpec, safeNameSlug) },
+                            modifier = Modifier.testTag("template_maker_print_btn")
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = "প্রিন্ট করুন", tint = TealPrimary, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = { onEmailPdf(docSpec, exportName) },
+                            modifier = Modifier.testTag("template_maker_share_btn")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "শেয়ার / ইমেইল করুন", tint = TealPrimary, modifier = Modifier.size(19.dp))
+                        }
+                        Button(
+                            onClick = { onExportPdf(docSpec, exportName) },
+                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("template_maker_export_btn")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("PDF", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color.White)
+                        }
+                    }
+
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.55f))
+
+                    // Row 2: AI Model Picker + Scan + Fetch + Edit
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val chipBg = if (isApiKeyConfigured) IndigoSoft else AmberBg
+                        val chipBorder = if (isApiKeyConfigured) IndigoOffice.copy(alpha = 0.35f) else AmberBorder
+                        val chipFg = if (isApiKeyConfigured) IndigoOffice else AmberNotice
+                        Surface(
+                            onClick = { showModelPicker = true },
+                            color = chipBg,
+                            border = BorderStroke(1.dp, chipBorder),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("template_maker_model_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = chipFg, modifier = Modifier.size(16.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "AI মডেল",
+                                        fontSize = 8.5.sp,
+                                        color = SlateMuted,
+                                        maxLines = 1,
+                                        lineHeight = 10.sp
+                                    )
+                                    Text(
+                                        text = if (!isApiKeyConfigured) "API নেই" else tmShortModelLabel(effectiveAiModel),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = chipFg,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        lineHeight = 13.sp
+                                    )
+                                }
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = "AI মডেল পরিবর্তন", tint = chipFg, modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        TmTopActionPill(
+                            label = "স্ক্যান",
+                            icon = Icons.Rounded.DocumentScanner,
+                            bg = IndigoSoft,
+                            fg = IndigoOffice,
+                            tag = "template_maker_ai_scan_btn",
+                            onClick = {
+                                activeTab = TemplateMakerPanelTab.TEMPLATES
+                                panelExpanded = true
+                                focusScanRequest++
+                            }
                         )
-                        Text(
-                            text = subtitleLine,
-                            fontSize = 9.5.sp,
-                            color = SlateMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        TmTopActionPill(
+                            label = "ফেচ",
+                            icon = Icons.Rounded.Sync,
+                            bg = TealSoft,
+                            fg = TealDark,
+                            tag = "template_maker_fetch_btn",
+                            onClick = { showFetchDialog = true }
                         )
-                    }
-                    IconButton(
-                        onClick = {
-                            activeTab = TemplateMakerPanelTab.TEMPLATES
-                            panelExpanded = true
-                        },
-                        modifier = Modifier.testTag("template_maker_ai_scan_btn")
-                    ) {
-                        Icon(
-                            Icons.Rounded.AutoAwesome,
-                            contentDescription = "ছবি থেকে AI স্ক্যান",
-                            tint = IndigoOffice,
-                            modifier = Modifier.size(20.dp)
+                        TmTopActionPill(
+                            label = "এডিট",
+                            icon = Icons.Rounded.EditNote,
+                            bg = TealSoft,
+                            fg = TealDark,
+                            tag = "template_maker_edit_btn",
+                            onClick = {
+                                activeTab = TemplateMakerPanelTab.DATA
+                                panelExpanded = true
+                                focusRowsRequest++
+                            }
                         )
-                    }
-                    IconButton(
-                        onClick = { onPrint(docSpec, safeNameSlug) },
-                        modifier = Modifier.testTag("template_maker_print_btn")
-                    ) {
-                        Icon(Icons.Rounded.Print, contentDescription = "প্রিন্ট করুন", tint = TealPrimary, modifier = Modifier.size(20.dp))
-                    }
-                    IconButton(
-                        onClick = { onEmailPdf(docSpec, exportName) },
-                        modifier = Modifier.testTag("template_maker_share_btn")
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = "শেয়ার / ইমেইল করুন", tint = TealPrimary, modifier = Modifier.size(19.dp))
-                    }
-                    Button(
-                        onClick = { onExportPdf(docSpec, exportName) },
-                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("template_maker_export_btn")
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text("PDF", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color.White)
                     }
                 }
             }
@@ -482,7 +580,7 @@ fun TemplateMakerScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 ) {
                     Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("AI ছবি দেখে ফরমেট তৈরি করছে...", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                        Text("AI (${tmShortModelLabel(effectiveAiModel)}) ছবি দেখে ফরমেট তৈরি করছে...", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = IndigoOffice)
                     }
                 }
@@ -738,11 +836,14 @@ fun TemplateMakerScreen(
                                         templates = templates,
                                         activeTemplate = activeTemplate,
                                         isApiKeyConfigured = isApiKeyConfigured,
+                                        effectiveAiModel = effectiveAiModel,
                                         isAnalyzing = isAnalyzing,
                                         extraNote = extraNote,
                                         documentEnhance = documentEnhance,
+                                        focusScanRequest = focusScanRequest,
                                         onExtraNoteChange = { extraNote = it },
                                         onDocumentEnhanceChange = { documentEnhance = it },
+                                        onOpenModelPicker = { showModelPicker = true },
                                         onPickPhoto = {
                                             photoPickerLauncher.launch(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -788,7 +889,10 @@ fun TemplateMakerScreen(
                                         yearOptions = yearOptions,
                                         availableClassIds = allowedClassIds,
                                         attendanceMonths = attendanceMonths,
-                                        onUpdateTemplate = ::updateActiveTemplate
+                                        focusRowsRequest = focusRowsRequest,
+                                        onRequestFetchData = { showFetchDialog = true },
+                                        onUpdateTemplate = ::updateActiveTemplate,
+                                        onShowMessage = onShowMessage
                                     )
 
                                     TemplateMakerPanelTab.DESIGN -> TemplateMakerDesignTab(
@@ -876,6 +980,60 @@ fun TemplateMakerScreen(
         )
     }
 
+    if (showModelPicker) {
+        TmAiModelPickerDialog(
+            isApiKeyConfigured = isApiKeyConfigured,
+            preferredModelId = preferredAiModel,
+            globalSelectedModel = globalSelectedModel,
+            onSelectModel = { modelId, alsoSaveAsAppDefault ->
+                val clean = modelId.trim().removePrefix("models/").trim()
+                TemplateMakerLocalStore.savePreferredAiModel(ctx, clean)
+                preferredAiModel = clean
+                if (alsoSaveAsAppDefault && clean.isNotBlank()) {
+                    val nextOrder = listOf(clean) + GeminiApiConfig.getOrderedModels(ctx).filterNot { it.equals(clean, ignoreCase = true) }
+                    GeminiApiConfig.saveOrderedModels(ctx, nextOrder)
+                    globalSelectedModel = GeminiApiConfig.getSelectedModel(ctx)
+                }
+                val msg = when {
+                    clean.isBlank() -> "অ্যাপের ডিফল্ট AI মডেল নির্বাচন করা হয়েছে"
+                    alsoSaveAsAppDefault -> "মডেল নির্বাচিত ও অ্যাপের মূল হিসেবে সেট হয়েছে: $clean"
+                    else -> "টেমপ্লেট মেকারের মডেল: $clean"
+                }
+                onShowMessage(msg)
+            },
+            onOpenAiSettings = onOpenAiSettings,
+            onShowMessage = onShowMessage,
+            onDismiss = { showModelPicker = false }
+        )
+    }
+
+    if (showFetchDialog) {
+        TmFetchDataDialog(
+            dataSource = activeTemplate.dataSource,
+            overrideCount = activeTemplate.cellOverrides.size,
+            excludedRowCount = docSpec.excludedRowCount,
+            customRowCount = activeTemplate.customRows.size,
+            hiddenColumnCount = docSpec.hiddenColumnCount,
+            onRefreshKeepEdits = {
+                dataRefreshVersion++
+                onShowMessage("অ্যাপের সর্বশেষ ডেটা রিফ্রেশ হয়েছে")
+            },
+            onResetAndFetch = {
+                updateActiveTemplate(
+                    activeTemplate.copy(
+                        cellOverrides = emptyMap(),
+                        excludedRowKeys = emptySet(),
+                        customRows = emptyList(),
+                        columns = activeTemplate.columns.map { it.copy(visible = true) }
+                    )
+                )
+                dataRefreshVersion++
+                onShowMessage("রিসেট করে সর্বশেষ ডেটা ফেচ করা হয়েছে")
+            },
+            onDismiss = { showFetchDialog = false }
+        )
+    }
+
     pendingDeleteTemplate?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteTemplate = null },
@@ -904,6 +1062,43 @@ fun TemplateMakerScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun TmTopActionPill(
+    label: String,
+    icon: ImageVector,
+    bg: Color,
+    fg: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = bg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.30f)),
+        shape = RoundedCornerShape(9.dp),
+        modifier = Modifier
+            .widthIn(min = 50.dp)
+            .heightIn(min = 48.dp)
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = label,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1
+            )
+        }
     }
 }
 
