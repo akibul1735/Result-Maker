@@ -95,8 +95,8 @@ import com.kgps.result.ResultSummaryConfig
 import com.kgps.result.ResultSummaryDataSourceTerm
 import com.kgps.result.ResultSummaryDocumentSpec
 import com.kgps.result.ResultSummaryExamPreset
+import com.kgps.result.ResultSummaryHeaderAsset
 import com.kgps.result.ResultSummaryLocalStore
-import com.kgps.result.ResultSummaryLogoMode
 import com.kgps.result.ResultSummaryPdfGen
 import com.kgps.result.ResultSummaryPlanner
 import com.kgps.result.Settings
@@ -256,7 +256,15 @@ fun ResultSummaryPdfScreen(
                 }
                 if (saved) {
                     sealVersion += 1
-                    config = config.copy(logoMode = ResultSummaryLogoMode.CUSTOM_SEAL)
+                    val alreadyAssigned =
+                        (config.showLeftLogo && config.leftLogoAsset == ResultSummaryHeaderAsset.CUSTOM_SEAL) ||
+                            (config.showRightLogo && config.rightLogoAsset == ResultSummaryHeaderAsset.CUSTOM_SEAL)
+                    if (!alreadyAssigned) {
+                        config = config.copy(
+                            showLeftLogo = true,
+                            leftLogoAsset = ResultSummaryHeaderAsset.CUSTOM_SEAL
+                        )
+                    }
                     onShowMessage("বিদ্যালয় সিল অফলাইনে সংরক্ষিত হয়েছে")
                 } else {
                     onShowMessage("ছবিটি পড়া যায়নি, অন্য ছবি চেষ্টা করুন")
@@ -274,15 +282,6 @@ fun ResultSummaryPdfScreen(
             headTeacherTitle = hubPrefs.headTeacherTitle,
             allowedClassIds = allowedClassIds
         )
-    }
-
-    val defaultStampText = remember(hubPrefs, docSpec.schoolName, docSpec.schoolAddress) {
-        ResultSummaryPlanner.buildDefaultStampLines(
-            headTeacherName = hubPrefs.headTeacherName,
-            headTeacherTitle = hubPrefs.headTeacherTitle,
-            schoolName = docSpec.schoolName,
-            schoolAddress = docSpec.schoolAddress
-        ).joinToString("\n")
     }
 
     var panelExpanded by rememberSaveable { mutableStateOf(false) }
@@ -347,8 +346,8 @@ fun ResultSummaryPdfScreen(
         }
     }
 
-    fun requestFetchAll() {
-        if (docSpec.anyManualEdit) {
+    fun requestFetchAll(alwaysConfirm: Boolean = false) {
+        if (alwaysConfirm || docSpec.anyManualEdit || config.totalPassRateOverrideText.isNotBlank()) {
             showFetchConfirm = true
         } else {
             performFetchAll()
@@ -441,7 +440,7 @@ fun ResultSummaryPdfScreen(
                         )
                     }
                     IconButton(
-                        onClick = { requestFetchAll() },
+                        onClick = { requestFetchAll(alwaysConfirm = true) },
                         modifier = Modifier.testTag("result_summary_top_fetch_btn")
                     ) {
                         Icon(
@@ -861,9 +860,20 @@ fun ResultSummaryPdfScreen(
                                         onClearCustomSeal = {
                                             ResultSummaryLocalStore.clearCustomSeal(ctx)
                                             sealVersion += 1
-                                            if (config.logoMode == ResultSummaryLogoMode.CUSTOM_SEAL) {
-                                                config = config.copy(logoMode = ResultSummaryLogoMode.NONE)
+                                            var nextCfg = config
+                                            if (nextCfg.leftLogoAsset == ResultSummaryHeaderAsset.CUSTOM_SEAL) {
+                                                nextCfg = nextCfg.copy(
+                                                    showLeftLogo = false,
+                                                    leftLogoAsset = ResultSummaryHeaderAsset.GOVT_SEAL
+                                                )
                                             }
+                                            if (nextCfg.rightLogoAsset == ResultSummaryHeaderAsset.CUSTOM_SEAL) {
+                                                nextCfg = nextCfg.copy(
+                                                    showRightLogo = false,
+                                                    rightLogoAsset = ResultSummaryHeaderAsset.DPE_LOGO
+                                                )
+                                            }
+                                            if (nextCfg != config) config = nextCfg
                                             onShowMessage("বিদ্যালয় সিল মুছে ফেলা হয়েছে")
                                         },
                                         onOpenSignatureHub = onOpenSignatureHub,
@@ -874,7 +884,10 @@ fun ResultSummaryPdfScreen(
                                         config = config,
                                         hasHeadSignature = hasHeadSignature,
                                         headSignaturePreview = headSignaturePreview,
-                                        defaultStampText = defaultStampText,
+                                        defaultHeadName = hubPrefs.headTeacherName,
+                                        defaultHeadTitle = hubPrefs.headTeacherTitle,
+                                        defaultSchoolName = docSpec.schoolName,
+                                        defaultSchoolAddress = docSpec.schoolAddress,
                                         onUpdateConfig = { config = it },
                                         onOpenSignatureHub = onOpenSignatureHub
                                     )
@@ -968,12 +981,24 @@ fun ResultSummaryPdfScreen(
     }
 
     if (showFetchConfirm) {
+        val hasManualChanges = docSpec.anyManualEdit || config.totalPassRateOverrideText.isNotBlank()
+        val confirmMessage = when {
+            config.dataSourceTerm == ResultSummaryDataSourceTerm.NONE ->
+                "বর্তমানে ডেটা উৎস \"ফাঁকা\" নির্বাচিত আছে। এগিয়ে গেলে নির্বাচিত শিক্ষাবর্ষ (${docSpec.resolvedYearDisplay})-এর নম্বর ঘরগুলো ফাঁকা হয়ে যাবে।"
+
+            hasManualChanges ->
+                "আপনার ম্যানুয়ালি সম্পাদনা করা সংখ্যা ও মন্তব্য মুছে গিয়ে নির্বাচিত শিক্ষাবর্ষ (${docSpec.resolvedYearDisplay}) ও পরীক্ষার (${config.dataSourceTerm.shortLabelBn}) বর্তমান রেজাল্ট ডেটা লোড হবে।"
+
+            else ->
+                "নির্বাচিত শিক্ষাবর্ষ (${docSpec.resolvedYearDisplay}) ও পরীক্ষার (${config.dataSourceTerm.shortLabelBn}) বর্তমান রেজাল্ট ডেটা পুনরায় ফেচ করতে চান?"
+        }
         AlertDialog(
             onDismissRequest = { showFetchConfirm = false },
+            modifier = Modifier.testTag("result_summary_fetch_confirm_dialog"),
             title = { Text("ফলাফল পুনরায় ফেচ করবেন?", fontWeight = FontWeight.Bold, fontSize = 15.5.sp) },
             text = {
                 Text(
-                    "আপনার ম্যানুয়ালি সম্পাদনা করা সংখ্যা ও মন্তব্য মুছে গিয়ে নির্বাচিত শিক্ষাবর্ষ (${docSpec.resolvedYearDisplay}) ও পরীক্ষার (${config.dataSourceTerm.shortLabelBn}) বর্তমান রেজাল্ট ডেটা লোড হবে।",
+                    text = confirmMessage,
                     fontSize = 13.sp,
                     color = SlateText
                 )
@@ -993,7 +1018,7 @@ fun ResultSummaryPdfScreen(
             dismissButton = {
                 TextButton(
                     onClick = { showFetchConfirm = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("result_summary_fetch_cancel_btn")
                 ) {
                     Text("বাতিল")
                 }

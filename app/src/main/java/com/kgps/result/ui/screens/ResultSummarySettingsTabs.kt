@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,22 +22,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,21 +49,18 @@ import com.kgps.result.BENGALI_PDF_FONT_LIST
 import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.ResultSummaryColorMode
 import com.kgps.result.ResultSummaryConfig
-import com.kgps.result.ResultSummaryLogoMode
-import com.kgps.result.ResultSummaryLogoPosition
-import com.kgps.result.ResultSummaryPlanner
+import com.kgps.result.ResultSummaryHeaderAsset
+import com.kgps.result.ResultSummaryLogoColorMode
+import com.kgps.result.ResultSummaryPadLineStyle
 import com.kgps.result.ResultSummaryRateBase
 import com.kgps.result.ResultSummaryRatePrecision
 import com.kgps.result.ResultSummaryRemarkAlign
-import com.kgps.result.ResultSummarySignatureMode
 import com.kgps.result.TabulationNumeralMode
 import com.kgps.result.bn
 import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
-import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
-import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -77,10 +69,26 @@ import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private const val MARGIN_MIN_IN = 0.20f
+private const val MARGIN_MAX_IN = 1.60f
+private const val MARGIN_STEP_IN = 0.05f
+
+private val MARGIN_PRESETS = listOf(
+    "কম ০.৩৫″" to 0.35f,
+    "মাঝারি ০.৫৫″" to 0.55f,
+    "বেশি ০.৮০″" to 0.80f
+)
+
+private fun stepMargin(current: Float, delta: Float): Float =
+    (((current.coerceIn(MARGIN_MIN_IN, MARGIN_MAX_IN) + delta) * 100f).roundToInt() / 100f)
+        .coerceIn(MARGIN_MIN_IN, MARGIN_MAX_IN)
+
+private fun formatMarginInches(value: Float): String =
+    "${bn(String.format(Locale.US, "%.2f", value.coerceIn(MARGIN_MIN_IN, MARGIN_MAX_IN)))}″"
 
 @Composable
 internal fun ResultSummaryFormatTab(
@@ -96,125 +104,80 @@ internal fun ResultSummaryFormatTab(
     onOpenSignatureHub: () -> Unit,
     onRequestReset: () -> Unit
 ) {
+    val usesCustomSeal =
+        (config.showLeftLogo && config.leftLogoAsset == ResultSummaryHeaderAsset.CUSTOM_SEAL) ||
+            (config.showRightLogo && config.rightLogoAsset == ResultSummaryHeaderAsset.CUSTOM_SEAL)
+    val usesHubWatermark =
+        (config.showLeftLogo && config.leftLogoAsset == ResultSummaryHeaderAsset.HUB_WATERMARK) ||
+            (config.showRightLogo && config.rightLogoAsset == ResultSummaryHeaderAsset.HUB_WATERMARK)
+    val anyLogoVisible = config.showLeftLogo || config.showRightLogo
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Offline School Seal / Logo
+        // 1. Pad Header: Left Seal & Right Logo
         SummarySectionCard(
-            title = "বিদ্যালয় সিল / লোগো (অফলাইন)",
-            subtitle = "সব ছবি ও সিল সম্পূর্ণ অফলাইনে ডিভাইসে সংরক্ষিত থাকে।"
+            title = "প্যাড হেডার: সিল ও লোগো",
+            subtitle = "বামে সরকারি সিল ও ডানে DPE লোগো সম্পূর্ণ অফলাইনে সংযুক্ত আছে।"
         ) {
-            CompactOptionDropdown(
-                label = "সিল / লোগো ধরন",
-                valueText = config.logoMode.labelBn,
-                options = ResultSummaryLogoMode.entries,
-                isSelected = { it == config.logoMode },
+            SummarySegmentedRow(
+                label = "সিল/লোগোর রঙ",
+                options = ResultSummaryLogoColorMode.entries,
+                selected = config.logoColorMode,
                 optionLabel = { it.labelBn },
-                onSelect = { onUpdateConfig(config.copy(logoMode = it)) },
-                testTag = "result_summary_logo_mode_dropdown"
+                onSelect = { onUpdateConfig(config.copy(logoColorMode = it)) },
+                optionTestTag = { "result_summary_logo_color_${it.name.lowercase(Locale.US)}" }
             )
 
-            if (config.logoMode == ResultSummaryLogoMode.CUSTOM_SEAL) {
-                Surface(
-                    color = SlateBg,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .background(Color.White, RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (customSealPreview != null && !customSealPreview.isRecycled) {
-                                    Image(
-                                        bitmap = customSealPreview.asImageBitmap(),
-                                        contentDescription = "বিদ্যালয়ের সিল প্রিভিউ",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(50.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Rounded.AddPhotoAlternate,
-                                        contentDescription = null,
-                                        tint = SlateMuted,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = if (hasCustomSeal) "নিজস্ব সিল সংরক্ষিত আছে" else "কোনো সিল যোগ করা হয়নি",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.5.sp,
-                                    color = if (hasCustomSeal) EmeraldGrade else SlateText
-                                )
-                                Text(
-                                    text = "সাদা ব্যাকগ্রাউন্ডের ছবি দিলে স্বয়ংক্রিয়ভাবে পরিষ্কার হয়ে অফলাইনে সেভ হবে।",
-                                    fontSize = 11.sp,
-                                    color = SlateMuted
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = onPickCustomSeal,
-                                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                                shape = RoundedCornerShape(9.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("result_summary_pick_seal_btn")
-                            ) {
-                                Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    if (hasCustomSeal) "সিল পরিবর্তন করুন" else "গ্যালারি থেকে সিল নিন",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (hasCustomSeal) {
-                                OutlinedButton(
-                                    onClick = onClearCustomSeal,
-                                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
-                                    shape = RoundedCornerShape(9.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("result_summary_clear_seal_btn")
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = "সিল মুছুন",
-                                        tint = RoseDanger,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            SummarySwitchRow(
+                title = "বামে সিল / লোগো দেখান",
+                subtitle = if (config.showLeftLogo) config.leftLogoAsset.labelBn else "ডিফল্ট: সরকারি সিল",
+                checked = config.showLeftLogo,
+                onCheckedChange = { onUpdateConfig(config.copy(showLeftLogo = it)) },
+                testTag = "result_summary_left_logo_switch"
+            )
+            if (config.showLeftLogo) {
+                CompactOptionDropdown(
+                    label = "বাম পাশের সিল / লোগো",
+                    valueText = config.leftLogoAsset.labelBn,
+                    options = ResultSummaryHeaderAsset.entries,
+                    isSelected = { it == config.leftLogoAsset },
+                    optionLabel = { it.labelBn },
+                    onSelect = { onUpdateConfig(config.copy(leftLogoAsset = it)) },
+                    testTag = "result_summary_left_logo_dropdown"
+                )
             }
 
-            if (config.logoMode == ResultSummaryLogoMode.HUB_WATERMARK && !hasHubWatermark) {
+            SummarySwitchRow(
+                title = "ডানে সিল / লোগো দেখান",
+                subtitle = if (config.showRightLogo) config.rightLogoAsset.labelBn else "ডিফল্ট: DPE লোগো",
+                checked = config.showRightLogo,
+                onCheckedChange = { onUpdateConfig(config.copy(showRightLogo = it)) },
+                testTag = "result_summary_right_logo_switch"
+            )
+            if (config.showRightLogo) {
+                CompactOptionDropdown(
+                    label = "ডান পাশের সিল / লোগো",
+                    valueText = config.rightLogoAsset.labelBn,
+                    options = ResultSummaryHeaderAsset.entries,
+                    isSelected = { it == config.rightLogoAsset },
+                    optionLabel = { it.labelBn },
+                    onSelect = { onUpdateConfig(config.copy(rightLogoAsset = it)) },
+                    testTag = "result_summary_right_logo_dropdown"
+                )
+            }
+
+            if (usesCustomSeal) {
+                CustomSealPickerCard(
+                    hasCustomSeal = hasCustomSeal,
+                    customSealPreview = customSealPreview,
+                    onPickCustomSeal = onPickCustomSeal,
+                    onClearCustomSeal = onClearCustomSeal
+                )
+            }
+
+            if (usesHubWatermark && !hasHubWatermark) {
                 Surface(
                     color = AmberBg,
                     border = BorderStroke(1.dp, AmberBorder),
@@ -240,16 +203,7 @@ internal fun ResultSummaryFormatTab(
                 }
             }
 
-            if (config.logoMode != ResultSummaryLogoMode.NONE) {
-                CompactOptionDropdown(
-                    label = "সিল / লোগোর অবস্থান",
-                    valueText = config.logoPosition.labelBn,
-                    options = ResultSummaryLogoPosition.entries,
-                    isSelected = { it == config.logoPosition },
-                    optionLabel = { it.labelBn },
-                    onSelect = { onUpdateConfig(config.copy(logoPosition = it)) },
-                    testTag = "result_summary_logo_pos_dropdown"
-                )
+            if (anyLogoVisible) {
                 SummaryStepperRow(
                     label = "সিল / লোগোর আকার",
                     valueText = "${bn(config.safeLogoSizePt.roundToInt().toString())} pt",
@@ -261,7 +215,155 @@ internal fun ResultSummaryFormatTab(
             }
         }
 
-        // 2. Numerals, Rate Formula & Alignment
+        // 2. Pad Black Divider & Gap
+        SummarySectionCard(title = "প্যাডের নিচের কালো দাগ ও স্পেস") {
+            SummarySwitchRow(
+                title = "নাম ও ঠিকানার নিচে কালো দাগ",
+                subtitle = "সরকারি প্যাডের মতো পূর্ণ-প্রস্থ কালো রেখা",
+                checked = config.showPadDivider,
+                onCheckedChange = { onUpdateConfig(config.copy(showPadDivider = it)) },
+                testTag = "result_summary_pad_divider_switch"
+            )
+            if (config.showPadDivider) {
+                CompactOptionDropdown(
+                    label = "দাগের ধরন",
+                    valueText = config.padDividerStyle.labelBn,
+                    options = ResultSummaryPadLineStyle.entries,
+                    isSelected = { it == config.padDividerStyle },
+                    optionLabel = { it.labelBn },
+                    onSelect = { onUpdateConfig(config.copy(padDividerStyle = it)) },
+                    testTag = "result_summary_pad_style_dropdown"
+                )
+            }
+            SummaryStepperRow(
+                label = "দাগের পরের স্পেস (শিরোনামের আগে)",
+                valueText = "${bn(config.safePadDividerGapBelowPt.roundToInt().toString())} pt",
+                onDecrement = { onUpdateConfig(config.copy(padDividerGapBelowPt = (config.safePadDividerGapBelowPt - 4f).coerceAtLeast(4f))) },
+                onIncrement = { onUpdateConfig(config.copy(padDividerGapBelowPt = (config.safePadDividerGapBelowPt + 4f).coerceAtMost(100f))) },
+                canDecrement = config.safePadDividerGapBelowPt > 4.5f,
+                canIncrement = config.safePadDividerGapBelowPt < 99.5f
+            )
+            SummarySwitchRow(
+                title = "পরীক্ষার শিরোনামের নিচে অতিরিক্ত রেখা",
+                checked = config.showTitleRule,
+                onCheckedChange = { onUpdateConfig(config.copy(showTitleRule = it)) }
+            )
+        }
+
+        // 3. Page Margins
+        SummarySectionCard(title = "পৃষ্ঠার মার্জিন") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MARGIN_PRESETS.forEach { (label, preset) ->
+                    val active =
+                        abs(config.marginTopInches - preset) < 0.01f &&
+                            abs(config.marginBottomInches - preset) < 0.01f &&
+                            abs(config.marginLeftInches - preset) < 0.01f &&
+                            abs(config.marginRightInches - preset) < 0.01f
+                    Surface(
+                        onClick = {
+                            onUpdateConfig(
+                                config.copy(
+                                    linkMargins = true,
+                                    marginTopInches = preset,
+                                    marginBottomInches = preset,
+                                    marginLeftInches = preset,
+                                    marginRightInches = preset
+                                )
+                            )
+                        },
+                        color = if (active) TealPrimary else TealSoft.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, if (active) TealPrimary else SlateOutline),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                            Text(
+                                text = label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) Color.White else TealDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            SummarySwitchRow(
+                title = "সব দিকে সমান মার্জিন",
+                checked = config.linkMargins,
+                onCheckedChange = { linked ->
+                    if (linked) {
+                        val base = config.marginLeftInches.coerceIn(MARGIN_MIN_IN, MARGIN_MAX_IN)
+                        onUpdateConfig(
+                            config.copy(
+                                linkMargins = true,
+                                marginTopInches = base,
+                                marginBottomInches = base,
+                                marginLeftInches = base,
+                                marginRightInches = base
+                            )
+                        )
+                    } else {
+                        onUpdateConfig(config.copy(linkMargins = false))
+                    }
+                },
+                testTag = "result_summary_link_margins_switch"
+            )
+
+            if (config.linkMargins) {
+                val base = config.marginLeftInches.coerceIn(MARGIN_MIN_IN, MARGIN_MAX_IN)
+                SummaryStepperRow(
+                    label = "সমান মার্জিন (সব দিক)",
+                    valueText = formatMarginInches(base),
+                    onDecrement = {
+                        val next = stepMargin(base, -MARGIN_STEP_IN)
+                        onUpdateConfig(
+                            config.copy(
+                                marginTopInches = next,
+                                marginBottomInches = next,
+                                marginLeftInches = next,
+                                marginRightInches = next
+                            )
+                        )
+                    },
+                    onIncrement = {
+                        val next = stepMargin(base, MARGIN_STEP_IN)
+                        onUpdateConfig(
+                            config.copy(
+                                marginTopInches = next,
+                                marginBottomInches = next,
+                                marginLeftInches = next,
+                                marginRightInches = next
+                            )
+                        )
+                    },
+                    canDecrement = base > MARGIN_MIN_IN + 0.005f,
+                    canIncrement = base < MARGIN_MAX_IN - 0.005f
+                )
+            } else {
+                MarginStepper("উপরের মার্জিন", config.marginTopInches) {
+                    onUpdateConfig(config.copy(marginTopInches = it))
+                }
+                MarginStepper("নিচের মার্জিন", config.marginBottomInches) {
+                    onUpdateConfig(config.copy(marginBottomInches = it))
+                }
+                MarginStepper("বাম মার্জিন", config.marginLeftInches) {
+                    onUpdateConfig(config.copy(marginLeftInches = it))
+                }
+                MarginStepper("ডান মার্জিন", config.marginRightInches) {
+                    onUpdateConfig(config.copy(marginRightInches = it))
+                }
+            }
+        }
+
+        // 4. Numerals, Rate Formula & Alignment
         SummarySectionCard(title = "সংখ্যা, হার ও অ্যালাইনমেন্ট") {
             CompactOptionDropdown(
                 label = "সংখ্যার ধরন",
@@ -309,8 +411,8 @@ internal fun ResultSummaryFormatTab(
             )
         }
 
-        // 3. Page, Table & Typography
-        SummarySectionCard(title = "পৃষ্ঠা, টেবিল ও ফন্ট") {
+        // 5. Table, Color & Typography
+        SummarySectionCard(title = "টেবিল, রঙ ও ফন্ট") {
             CompactOptionDropdown(
                 label = "বাংলা ফন্ট",
                 valueText = activeBnFontName,
@@ -327,25 +429,16 @@ internal fun ResultSummaryFormatTab(
                 optionLabel = { it.labelBn },
                 onSelect = { onUpdateConfig(config.copy(enFontId = it.id)) }
             )
-            CompactOptionDropdown(
-                label = "প্রিন্ট রঙের ধরন",
-                valueText = config.colorMode.labelBn,
+            SummarySegmentedRow(
+                label = "টেবিল ও লেখার রঙ",
                 options = ResultSummaryColorMode.entries,
-                isSelected = { it == config.colorMode },
-                optionLabel = { it.labelBn },
-                onSelect = { onUpdateConfig(config.copy(colorMode = it)) }
-            )
-
-            SummaryStepperRow(
-                label = "পৃষ্ঠার মার্জিন",
-                valueText = "${bn(String.format(Locale.US, "%.2f", config.marginInches.coerceIn(0.25f, 1.0f)))}″",
-                onDecrement = { onUpdateConfig(config.copy(marginInches = (config.marginInches - 0.05f).coerceAtLeast(0.25f))) },
-                onIncrement = { onUpdateConfig(config.copy(marginInches = (config.marginInches + 0.05f).coerceAtMost(1.0f))) },
-                canDecrement = config.marginInches > 0.26f,
-                canIncrement = config.marginInches < 0.99f
+                selected = config.colorMode,
+                optionLabel = { if (it == ResultSummaryColorMode.COLOR) "রঙিন" else "সাদা-কালো" },
+                onSelect = { onUpdateConfig(config.copy(colorMode = it)) },
+                optionTestTag = { "result_summary_page_color_${it.name.lowercase(Locale.US)}" }
             )
             SummaryStepperRow(
-                label = "উপরের ফাঁকা জায়গা",
+                label = "উপরের ফাঁকা জায়গা",
                 valueText = "${bn(config.safeHeaderTopGapPt.roundToInt().toString())} pt",
                 onDecrement = { onUpdateConfig(config.copy(headerTopGapPt = (config.safeHeaderTopGapPt - 6f).coerceAtLeast(0f))) },
                 onIncrement = { onUpdateConfig(config.copy(headerTopGapPt = (config.safeHeaderTopGapPt + 6f).coerceAtMost(80f))) },
@@ -368,7 +461,6 @@ internal fun ResultSummaryFormatTab(
                 canDecrement = config.safeRowHeightPt > 22.5f,
                 canIncrement = config.safeRowHeightPt < 63.5f
             )
-
             SummarySwitchRow(
                 title = "হেডার ও মোট ঘরে হালকা শেড",
                 checked = config.headerShading,
@@ -378,11 +470,6 @@ internal fun ResultSummaryFormatTab(
                 title = "সারিতে হালকা জেব্রা রঙ",
                 checked = config.zebraStriping,
                 onCheckedChange = { onUpdateConfig(config.copy(zebraStriping = it)) }
-            )
-            SummarySwitchRow(
-                title = "শিরোনামের নিচে দ্বৈত রেখা",
-                checked = config.showTitleRule,
-                onCheckedChange = { onUpdateConfig(config.copy(showTitleRule = it)) }
             )
         }
 
@@ -403,221 +490,116 @@ internal fun ResultSummaryFormatTab(
 }
 
 @Composable
-internal fun ResultSummarySignatureTab(
-    config: ResultSummaryConfig,
-    hasHeadSignature: Boolean,
-    headSignaturePreview: Bitmap?,
-    defaultStampText: String,
-    onUpdateConfig: (ResultSummaryConfig) -> Unit,
-    onOpenSignatureHub: () -> Unit
+private fun MarginStepper(label: String, value: Float, onChange: (Float) -> Unit) {
+    val safe = value.coerceIn(MARGIN_MIN_IN, MARGIN_MAX_IN)
+    SummaryStepperRow(
+        label = label,
+        valueText = formatMarginInches(safe),
+        onDecrement = { onChange(stepMargin(safe, -MARGIN_STEP_IN)) },
+        onIncrement = { onChange(stepMargin(safe, MARGIN_STEP_IN)) },
+        canDecrement = safe > MARGIN_MIN_IN + 0.005f,
+        canIncrement = safe < MARGIN_MAX_IN - 0.005f
+    )
+}
+
+@Composable
+private fun CustomSealPickerCard(
+    hasCustomSeal: Boolean,
+    customSealPreview: Bitmap?,
+    onPickCustomSeal: () -> Unit,
+    onClearCustomSeal: () -> Unit
 ) {
-    val todayFormatted = remember(config.numeralMode) {
-        val raw = SimpleDateFormat("dd/MM/yy", Locale.US).format(Date())
-        ResultSummaryPlanner.formatDigits(raw, config.numeralMode)
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Surface(
+        color = SlateBg,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        SummarySectionCard(title = "স্বাক্ষর সেটিংস") {
-            SummarySwitchRow(
-                title = "স্বাক্ষর অংশ দেখান",
-                subtitle = "বন্ধ করলে পুরো স্বাক্ষর ও সিল-লেখা ব্লক লুকানো থাকবে",
-                checked = config.showSignatureBlock,
-                onCheckedChange = { onUpdateConfig(config.copy(showSignatureBlock = it)) },
-                testTag = "result_summary_sig_toggle"
-            )
-
-            if (config.showSignatureBlock) {
-                CompactOptionDropdown(
-                    label = "স্বাক্ষরের ধরন",
-                    valueText = config.signatureMode.labelBn,
-                    options = ResultSummarySignatureMode.entries,
-                    isSelected = { it == config.signatureMode },
-                    optionLabel = { it.labelBn },
-                    onSelect = { onUpdateConfig(config.copy(signatureMode = it)) },
-                    testTag = "result_summary_sig_mode_dropdown"
-                )
-
-                if (config.signatureMode == ResultSummarySignatureMode.IMAGE_AND_TITLE) {
-                    Surface(
-                        color = SlateBg,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 86.dp, height = 40.dp)
-                                        .background(Color.White, RoundedCornerShape(6.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (headSignaturePreview != null && !headSignaturePreview.isRecycled) {
-                                        Image(
-                                            bitmap = headSignaturePreview.asImageBitmap(),
-                                            contentDescription = "প্রধান শিক্ষকের স্বাক্ষর",
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(34.dp)
-                                                .padding(horizontal = 4.dp)
-                                        )
-                                    } else {
-                                        Icon(Icons.Rounded.Draw, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Surface(
-                                        color = if (hasHeadSignature) EmeraldSoft else AmberBg,
-                                        shape = RoundedCornerShape(50)
-                                    ) {
-                                        Text(
-                                            text = if (hasHeadSignature) "স্বাক্ষর প্রস্তুত" else "স্বাক্ষর যোগ নেই",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (hasHeadSignature) EmeraldGrade else AmberNotice,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = "কেন্দ্রীয় স্বাক্ষর হাব থেকে স্বাক্ষর নেওয়া হচ্ছে।",
-                                        fontSize = 10.5.sp,
-                                        color = SlateMuted
-                                    )
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = onOpenSignatureHub,
-                                shape = RoundedCornerShape(9.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("result_summary_open_sig_hub_btn")
-                            ) {
-                                Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    if (hasHeadSignature) "স্বাক্ষর হাব থেকে পরিবর্তন করুন" else "স্বাক্ষর হাব থেকে স্বাক্ষর যোগ করুন",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-
-                    SummaryStepperRow(
-                        label = "স্বাক্ষরের আকার",
-                        valueText = "${bn((config.safeSignatureScale * 100f).roundToInt().toString())}%",
-                        onDecrement = { onUpdateConfig(config.copy(signatureScale = (config.safeSignatureScale - 0.10f).coerceAtLeast(0.55f))) },
-                        onIncrement = { onUpdateConfig(config.copy(signatureScale = (config.safeSignatureScale + 0.10f).coerceAtMost(1.80f))) },
-                        canDecrement = config.safeSignatureScale > 0.58f,
-                        canIncrement = config.safeSignatureScale < 1.78f
-                    )
-                }
-
-                OutlinedTextField(
-                    value = config.signatureTitle,
-                    onValueChange = { onUpdateConfig(config.copy(signatureTitle = it)) },
-                    label = { Text("স্বাক্ষর শিরোনাম", fontSize = 11.5.sp) },
-                    placeholder = { Text("প্রধান শিক্ষকের স্বাক্ষর", fontSize = 12.sp) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("result_summary_sig_title_input")
-                )
-
-                SummarySwitchRow(
-                    title = "স্বাক্ষরের উপরে রেখা দেখান",
-                    checked = config.showSignatureLine,
-                    onCheckedChange = { onUpdateConfig(config.copy(showSignatureLine = it)) }
-                )
-
-                SummarySwitchRow(
-                    title = "স্বাক্ষরের সাথে তারিখ দেখান",
-                    checked = config.showSignatureDate,
-                    onCheckedChange = { checked ->
-                        val nextDate = if (checked && config.signatureDateText.isBlank()) todayFormatted else config.signatureDateText
-                        onUpdateConfig(config.copy(showSignatureDate = checked, signatureDateText = nextDate))
-                    },
-                    testTag = "result_summary_sig_date_switch"
-                )
-
-                if (config.showSignatureDate) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = config.signatureDateText,
-                            onValueChange = { onUpdateConfig(config.copy(signatureDateText = it)) },
-                            label = { Text("তারিখ (যেমন: ২৮/১২/২৫)", fontSize = 11.5.sp) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("result_summary_sig_date_input")
-                        )
-                        OutlinedButton(
-                            onClick = { onUpdateConfig(config.copy(signatureDateText = todayFormatted)) },
-                            contentPadding = PaddingValues(horizontal = 10.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Today, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("আজ", fontSize = 12.sp)
-                        }
-                    }
-                }
-
-                SummaryStepperRow(
-                    label = "টেবিল থেকে নিচের দূরত্ব",
-                    valueText = "${bn(config.safeSignatureTopGapPt.roundToInt().toString())} pt",
-                    onDecrement = { onUpdateConfig(config.copy(signatureTopGapPt = (config.safeSignatureTopGapPt - 8f).coerceAtLeast(28f))) },
-                    onIncrement = { onUpdateConfig(config.copy(signatureTopGapPt = (config.safeSignatureTopGapPt + 8f).coerceAtMost(220f))) },
-                    canDecrement = config.safeSignatureTopGapPt > 30f,
-                    canIncrement = config.safeSignatureTopGapPt < 218f
-                )
-            }
-        }
-
-        if (config.showSignatureBlock) {
-            SummarySectionCard(
-                title = "নিচের নাম ও পদবি সিল-ব্লক",
-                subtitle = "শিরোনামের নিচে প্রধান শিক্ষকের নাম, পদবি ও বিদ্যালয়ের ঠিকানা (প্রতি লাইনে একটি)।"
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SummarySwitchRow(
-                    title = "নাম ও পদবি ব্লক দেখান",
-                    checked = config.showStampBlock,
-                    onCheckedChange = { onUpdateConfig(config.copy(showStampBlock = it)) },
-                    testTag = "result_summary_stamp_switch"
-                )
-                if (config.showStampBlock) {
-                    OutlinedTextField(
-                        value = config.stampLinesText,
-                        onValueChange = { onUpdateConfig(config.copy(stampLinesText = it)) },
-                        label = { Text("সিল-ব্লকের লেখা (ফাঁকা = অটো)", fontSize = 11.5.sp) },
-                        placeholder = { Text(defaultStampText, fontSize = 11.5.sp) },
-                        minLines = 3,
-                        maxLines = 5,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("result_summary_stamp_input")
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .background(Color.White, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (customSealPreview != null && !customSealPreview.isRecycled) {
+                        Image(
+                            bitmap = customSealPreview.asImageBitmap(),
+                            contentDescription = "বিদ্যালয়ের সিল প্রিভিউ",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(50.dp)
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = null,
+                            tint = SlateMuted,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (hasCustomSeal) "নিজস্ব সিল সংরক্ষিত আছে" else "কোনো সিল যোগ করা হয়নি",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        color = if (hasCustomSeal) EmeraldGrade else SlateText
                     )
-                    if (config.stampLinesText.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = { onUpdateConfig(config.copy(stampLinesText = "")) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text("অটো নাম ও ঠিকানা ব্যবহার করুন", fontSize = 12.sp)
-                        }
+                    Text(
+                        text = "সাদা ব্যাকগ্রাউন্ডের ছবি দিলে স্বয়ংক্রিয়ভাবে পরিষ্কার হয়ে অফলাইনে সেভ হবে।",
+                        fontSize = 11.sp,
+                        color = SlateMuted
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onPickCustomSeal,
+                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                    shape = RoundedCornerShape(9.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("result_summary_pick_seal_btn")
+                ) {
+                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        if (hasCustomSeal) "সিল পরিবর্তন করুন" else "গ্যালারি থেকে সিল নিন",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (hasCustomSeal) {
+                    OutlinedButton(
+                        onClick = onClearCustomSeal,
+                        border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("result_summary_clear_seal_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "সিল মুছুন",
+                            tint = RoseDanger,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -659,6 +641,58 @@ internal fun SummarySectionCard(
                 }
             }
             content()
+        }
+    }
+}
+
+@Composable
+internal fun <T> SummarySegmentedRow(
+    label: String,
+    options: List<T>,
+    selected: T,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+    optionTestTag: (T) -> String? = { null }
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = SlateText
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                val tag = optionTestTag(option)
+                Surface(
+                    onClick = { onSelect(option) },
+                    color = if (isSelected) TealPrimary else TealSoft.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, if (isSelected) TealPrimary else SlateOutline),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .let { mod -> if (!tag.isNullOrBlank()) mod.testTag(tag) else mod }
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(
+                            text = optionLabel(option),
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) Color.White else TealDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -724,9 +758,10 @@ internal fun SummaryStepperRow(
             fontSize = 12.5.sp,
             color = SlateText,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+        Spacer(Modifier.width(8.dp))
         Surface(
             color = TealSoft.copy(alpha = 0.55f),
             border = BorderStroke(1.dp, SlateOutline),

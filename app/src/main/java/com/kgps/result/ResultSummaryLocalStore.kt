@@ -49,6 +49,87 @@ object ResultSummaryLocalStore {
                     }
                 }
             }
+
+            // Migrate legacy single marginInches if 4-side margins aren't stored yet
+            val legacyMargin = if (o.has("marginInches")) {
+                o.optDouble("marginInches", defaultConfig.marginLeftInches.toDouble()).toFloat()
+            } else {
+                null
+            }
+            val marginTop = o.optDouble("marginTopInches", (legacyMargin ?: defaultConfig.marginTopInches).toDouble()).toFloat()
+            val marginBottom = o.optDouble("marginBottomInches", (legacyMargin ?: defaultConfig.marginBottomInches).toDouble()).toFloat()
+            val marginLeft = o.optDouble("marginLeftInches", (legacyMargin ?: defaultConfig.marginLeftInches).toDouble()).toFloat()
+            val marginRight = o.optDouble("marginRightInches", (legacyMargin ?: defaultConfig.marginRightInches).toDouble()).toFloat()
+
+            // Migrate legacy single logoMode/logoPosition if dual-logo keys aren't stored yet
+            var showLeft = defaultConfig.showLeftLogo
+            var leftAsset = defaultConfig.leftLogoAsset
+            var showRight = defaultConfig.showRightLogo
+            var rightAsset = defaultConfig.rightLogoAsset
+            var logoColor = defaultConfig.logoColorMode
+            if (o.has("showLeftLogo") || o.has("showRightLogo")) {
+                showLeft = o.optBoolean("showLeftLogo", defaultConfig.showLeftLogo)
+                leftAsset = parseEnum(o.optString("leftLogoAsset"), defaultConfig.leftLogoAsset)
+                showRight = o.optBoolean("showRightLogo", defaultConfig.showRightLogo)
+                rightAsset = parseEnum(o.optString("rightLogoAsset"), defaultConfig.rightLogoAsset)
+                logoColor = parseEnum(o.optString("logoColorMode"), defaultConfig.logoColorMode)
+            } else if (o.has("logoMode")) {
+                val mappedAsset = when (o.optString("logoMode")) {
+                    "CUSTOM_SEAL" -> ResultSummaryHeaderAsset.CUSTOM_SEAL
+                    "HUB_WATERMARK" -> ResultSummaryHeaderAsset.HUB_WATERMARK
+                    "DPE_SIMPLE" -> {
+                        logoColor = ResultSummaryLogoColorMode.BW
+                        ResultSummaryHeaderAsset.DPE_LOGO
+                    }
+                    "DPE_COLOR" -> ResultSummaryHeaderAsset.DPE_LOGO
+                    else -> null
+                }
+                if (mappedAsset != null) {
+                    val pos = o.optString("logoPosition", "LEFT")
+                    if (pos == "RIGHT") {
+                        showRight = true
+                        rightAsset = mappedAsset
+                    } else {
+                        showLeft = true
+                        leftAsset = mappedAsset
+                    }
+                }
+            }
+
+            // Migrate legacy signatureMode -> showSignatureImage
+            val showSigImage = if (o.has("showSignatureImage")) {
+                o.optBoolean("showSignatureImage", defaultConfig.showSignatureImage)
+            } else {
+                o.optString("signatureMode", "IMAGE_AND_TITLE") != "TITLE_ONLY"
+            }
+
+            // Migrate legacy multiline stampLinesText -> 4 individual overrides
+            val legacyStampLines = o.optString("stampLinesText", "")
+                .takeIf { it.isNotBlank() }
+                ?.lines()
+                ?.map { it.trim() }
+                .orEmpty()
+            val stampName = if (o.has("stampNameOverride")) {
+                o.optString("stampNameOverride", "")
+            } else {
+                legacyStampLines.getOrElse(0) { "" }
+            }
+            val stampDesig = if (o.has("stampDesignationOverride")) {
+                o.optString("stampDesignationOverride", "")
+            } else {
+                legacyStampLines.getOrElse(1) { "" }
+            }
+            val stampSchool = if (o.has("stampSchoolOverride")) {
+                o.optString("stampSchoolOverride", "")
+            } else {
+                legacyStampLines.getOrElse(2) { "" }
+            }
+            val stampAddr = if (o.has("stampAddressOverride")) {
+                o.optString("stampAddressOverride", "")
+            } else {
+                legacyStampLines.getOrElse(3) { "" }
+            }
+
             ResultSummaryConfig(
                 selectedYearKey = o.optString("selectedYearKey", defaultConfig.selectedYearKey),
                 customYearText = o.optString("customYearText", ""),
@@ -70,19 +151,34 @@ object ResultSummaryLocalStore {
                 remarkAlign = parseEnum(o.optString("remarkAlign"), defaultConfig.remarkAlign),
                 bnFontId = o.optString("bnFontId", defaultConfig.bnFontId),
                 enFontId = o.optString("enFontId", defaultConfig.enFontId),
-                marginInches = o.optDouble("marginInches", defaultConfig.marginInches.toDouble()).toFloat(),
+                linkMargins = o.optBoolean("linkMargins", defaultConfig.linkMargins),
+                marginTopInches = marginTop,
+                marginBottomInches = marginBottom,
+                marginLeftInches = marginLeft,
+                marginRightInches = marginRight,
                 headerTopGapPt = o.optDouble("headerTopGapPt", defaultConfig.headerTopGapPt.toDouble()).toFloat(),
                 tableFontPt = o.optDouble("tableFontPt", defaultConfig.tableFontPt.toDouble()).toFloat(),
                 rowHeightPt = o.optDouble("rowHeightPt", defaultConfig.rowHeightPt.toDouble()).toFloat(),
                 headerShading = o.optBoolean("headerShading", defaultConfig.headerShading),
                 zebraStriping = o.optBoolean("zebraStriping", defaultConfig.zebraStriping),
-                showTitleRule = o.optBoolean("showTitleRule", defaultConfig.showTitleRule),
+                showPadDivider = o.optBoolean("showPadDivider", defaultConfig.showPadDivider),
+                padDividerStyle = parseEnum(o.optString("padDividerStyle"), defaultConfig.padDividerStyle),
+                padDividerGapBelowPt = o.optDouble("padDividerGapBelowPt", defaultConfig.padDividerGapBelowPt.toDouble()).toFloat(),
+                showTitleRule = if (o.has("showPadDivider")) {
+                    o.optBoolean("showTitleRule", defaultConfig.showTitleRule)
+                } else {
+                    defaultConfig.showTitleRule
+                },
                 colorMode = parseEnum(o.optString("colorMode"), defaultConfig.colorMode),
-                logoMode = parseEnum(o.optString("logoMode"), defaultConfig.logoMode),
-                logoPosition = parseEnum(o.optString("logoPosition"), defaultConfig.logoPosition),
+                showLeftLogo = showLeft,
+                leftLogoAsset = leftAsset,
+                showRightLogo = showRight,
+                rightLogoAsset = rightAsset,
+                logoColorMode = logoColor,
                 logoSizePt = o.optDouble("logoSizePt", defaultConfig.logoSizePt.toDouble()).toFloat(),
                 showSignatureBlock = o.optBoolean("showSignatureBlock", defaultConfig.showSignatureBlock),
-                signatureMode = parseEnum(o.optString("signatureMode"), defaultConfig.signatureMode),
+                showSignatureImage = showSigImage,
+                showSignatureTitle = o.optBoolean("showSignatureTitle", defaultConfig.showSignatureTitle),
                 signatureTitle = o.optString("signatureTitle", defaultConfig.signatureTitle)
                     .ifBlank { defaultConfig.signatureTitle },
                 signatureScale = o.optDouble("signatureScale", defaultConfig.signatureScale.toDouble()).toFloat(),
@@ -91,7 +187,14 @@ object ResultSummaryLocalStore {
                 signatureDateText = o.optString("signatureDateText", ""),
                 signatureTopGapPt = o.optDouble("signatureTopGapPt", defaultConfig.signatureTopGapPt.toDouble()).toFloat(),
                 showStampBlock = o.optBoolean("showStampBlock", defaultConfig.showStampBlock),
-                stampLinesText = o.optString("stampLinesText", "")
+                showStampName = o.optBoolean("showStampName", defaultConfig.showStampName),
+                showStampDesignation = o.optBoolean("showStampDesignation", defaultConfig.showStampDesignation),
+                showStampSchool = o.optBoolean("showStampSchool", defaultConfig.showStampSchool),
+                showStampAddress = o.optBoolean("showStampAddress", defaultConfig.showStampAddress),
+                stampNameOverride = stampName,
+                stampDesignationOverride = stampDesig,
+                stampSchoolOverride = stampSchool,
+                stampAddressOverride = stampAddr
             )
         }.getOrDefault(defaultConfig)
     }
@@ -137,19 +240,30 @@ object ResultSummaryLocalStore {
             put("remarkAlign", config.remarkAlign.name)
             put("bnFontId", config.bnFontId)
             put("enFontId", config.enFontId)
-            put("marginInches", config.marginInches.toDouble())
+            put("linkMargins", config.linkMargins)
+            put("marginTopInches", config.marginTopInches.toDouble())
+            put("marginBottomInches", config.marginBottomInches.toDouble())
+            put("marginLeftInches", config.marginLeftInches.toDouble())
+            put("marginRightInches", config.marginRightInches.toDouble())
             put("headerTopGapPt", config.headerTopGapPt.toDouble())
             put("tableFontPt", config.tableFontPt.toDouble())
             put("rowHeightPt", config.rowHeightPt.toDouble())
             put("headerShading", config.headerShading)
             put("zebraStriping", config.zebraStriping)
+            put("showPadDivider", config.showPadDivider)
+            put("padDividerStyle", config.padDividerStyle.name)
+            put("padDividerGapBelowPt", config.padDividerGapBelowPt.toDouble())
             put("showTitleRule", config.showTitleRule)
             put("colorMode", config.colorMode.name)
-            put("logoMode", config.logoMode.name)
-            put("logoPosition", config.logoPosition.name)
+            put("showLeftLogo", config.showLeftLogo)
+            put("leftLogoAsset", config.leftLogoAsset.name)
+            put("showRightLogo", config.showRightLogo)
+            put("rightLogoAsset", config.rightLogoAsset.name)
+            put("logoColorMode", config.logoColorMode.name)
             put("logoSizePt", config.logoSizePt.toDouble())
             put("showSignatureBlock", config.showSignatureBlock)
-            put("signatureMode", config.signatureMode.name)
+            put("showSignatureImage", config.showSignatureImage)
+            put("showSignatureTitle", config.showSignatureTitle)
             put("signatureTitle", config.signatureTitle)
             put("signatureScale", config.signatureScale.toDouble())
             put("showSignatureLine", config.showSignatureLine)
@@ -157,7 +271,14 @@ object ResultSummaryLocalStore {
             put("signatureDateText", config.signatureDateText)
             put("signatureTopGapPt", config.signatureTopGapPt.toDouble())
             put("showStampBlock", config.showStampBlock)
-            put("stampLinesText", config.stampLinesText)
+            put("showStampName", config.showStampName)
+            put("showStampDesignation", config.showStampDesignation)
+            put("showStampSchool", config.showStampSchool)
+            put("showStampAddress", config.showStampAddress)
+            put("stampNameOverride", config.stampNameOverride)
+            put("stampDesignationOverride", config.stampDesignationOverride)
+            put("stampSchoolOverride", config.stampSchoolOverride)
+            put("stampAddressOverride", config.stampAddressOverride)
         }
         ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()

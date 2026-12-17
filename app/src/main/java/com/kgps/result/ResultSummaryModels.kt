@@ -45,23 +45,22 @@ enum class ResultSummaryDataSourceTerm(
     NONE(-1, "অটো ফেচ নয় (ফাঁকা/ম্যানুয়াল)", "ফাঁকা")
 }
 
-enum class ResultSummarySignatureMode(val labelBn: String) {
-    IMAGE_AND_TITLE("স্বাক্ষর ছবি + শিরোনাম"),
-    TITLE_ONLY("শুধু শিরোনাম (হাতে স্বাক্ষর)")
+enum class ResultSummaryHeaderAsset(val labelBn: String) {
+    GOVT_SEAL("সরকারি সিল (বাংলাদেশ সরকার)"),
+    DPE_LOGO("DPE লোগো (প্রাথমিক শিক্ষা)"),
+    CUSTOM_SEAL("নিজস্ব বিদ্যালয় সিল (অফলাইন)"),
+    HUB_WATERMARK("স্বাক্ষর হাব কাস্টম লোগো")
 }
 
-enum class ResultSummaryLogoMode(val labelBn: String, val shortLabelBn: String) {
-    NONE("কোনোটি নয় (সিল/লোগো বন্ধ)", "বন্ধ"),
-    CUSTOM_SEAL("বিদ্যালয় সিল (নিজস্ব ছবি — অফলাইন)", "নিজস্ব সিল"),
-    HUB_WATERMARK("স্বাক্ষর হাব কাস্টম লোগো", "হাব লোগো"),
-    DPE_SIMPLE("DPE লোগো (সাধারণ)", "DPE সাধারণ"),
-    DPE_COLOR("DPE লোগো (রঙিন)", "DPE রঙিন")
+enum class ResultSummaryLogoColorMode(val labelBn: String) {
+    COLOR("রঙিন"),
+    BW("সাদা-কালো")
 }
 
-enum class ResultSummaryLogoPosition(val labelBn: String) {
-    LEFT("উপরে বামে (নমুনার মতো)"),
-    TOP_CENTER("উপরে মাঝখানে"),
-    RIGHT("উপরে ডানে")
+enum class ResultSummaryPadLineStyle(val labelBn: String) {
+    DOUBLE("দ্বৈত কালো দাগ (মোটা + চিকন)"),
+    SINGLE("একক কালো দাগ"),
+    THICK("মোটা কালো দাগ")
 }
 
 enum class ResultSummaryRateBase(val labelBn: String, val shortLabelBn: String) {
@@ -147,6 +146,11 @@ data class ResultSummaryResolvedSession(
     val isCustomYear: Boolean
 )
 
+data class ResultSummaryStampLine(
+    val text: String,
+    val isBold: Boolean
+)
+
 data class ResultSummaryConfig(
     val selectedYearKey: String = "",
     val customYearText: String = "",
@@ -168,19 +172,30 @@ data class ResultSummaryConfig(
     val remarkAlign: ResultSummaryRemarkAlign = ResultSummaryRemarkAlign.CENTER,
     val bnFontId: String = "",
     val enFontId: String = "",
-    val marginInches: Float = 0.52f,
-    val headerTopGapPt: Float = 16f,
+    val linkMargins: Boolean = true,
+    val marginTopInches: Float = 0.48f,
+    val marginBottomInches: Float = 0.48f,
+    val marginLeftInches: Float = 0.52f,
+    val marginRightInches: Float = 0.52f,
+    val headerTopGapPt: Float = 6f,
     val tableFontPt: Float = 11.0f,
     val rowHeightPt: Float = 40f,
     val headerShading: Boolean = true,
     val zebraStriping: Boolean = false,
-    val showTitleRule: Boolean = true,
+    val showPadDivider: Boolean = true,
+    val padDividerStyle: ResultSummaryPadLineStyle = ResultSummaryPadLineStyle.DOUBLE,
+    val padDividerGapBelowPt: Float = 18f,
+    val showTitleRule: Boolean = false,
     val colorMode: ResultSummaryColorMode = ResultSummaryColorMode.COLOR,
-    val logoMode: ResultSummaryLogoMode = ResultSummaryLogoMode.NONE,
-    val logoPosition: ResultSummaryLogoPosition = ResultSummaryLogoPosition.LEFT,
-    val logoSizePt: Float = 56f,
+    val showLeftLogo: Boolean = true,
+    val leftLogoAsset: ResultSummaryHeaderAsset = ResultSummaryHeaderAsset.GOVT_SEAL,
+    val showRightLogo: Boolean = true,
+    val rightLogoAsset: ResultSummaryHeaderAsset = ResultSummaryHeaderAsset.DPE_LOGO,
+    val logoColorMode: ResultSummaryLogoColorMode = ResultSummaryLogoColorMode.COLOR,
+    val logoSizePt: Float = 54f,
     val showSignatureBlock: Boolean = true,
-    val signatureMode: ResultSummarySignatureMode = ResultSummarySignatureMode.IMAGE_AND_TITLE,
+    val showSignatureImage: Boolean = true,
+    val showSignatureTitle: Boolean = true,
     val signatureTitle: String = "প্রধান শিক্ষকের স্বাক্ষর",
     val signatureScale: Float = 1.0f,
     val showSignatureLine: Boolean = true,
@@ -188,15 +203,26 @@ data class ResultSummaryConfig(
     val signatureDateText: String = "",
     val signatureTopGapPt: Float = 84f,
     val showStampBlock: Boolean = true,
-    val stampLinesText: String = ""
+    val showStampName: Boolean = true,
+    val showStampDesignation: Boolean = true,
+    val showStampSchool: Boolean = true,
+    val showStampAddress: Boolean = true,
+    val stampNameOverride: String = "",
+    val stampDesignationOverride: String = "",
+    val stampSchoolOverride: String = "",
+    val stampAddressOverride: String = ""
 ) {
-    val safeMarginPt: Float get() = marginInches.coerceIn(0.25f, 1.0f) * 72f
+    val safeMarginTopPt: Float get() = marginTopInches.coerceIn(0.20f, 1.60f) * 72f
+    val safeMarginBottomPt: Float get() = marginBottomInches.coerceIn(0.20f, 1.60f) * 72f
+    val safeMarginLeftPt: Float get() = marginLeftInches.coerceIn(0.20f, 1.60f) * 72f
+    val safeMarginRightPt: Float get() = marginRightInches.coerceIn(0.20f, 1.60f) * 72f
     val safeHeaderTopGapPt: Float get() = headerTopGapPt.coerceIn(0f, 80f)
+    val safePadDividerGapBelowPt: Float get() = padDividerGapBelowPt.coerceIn(4f, 100f)
     val safeTableFontPt: Float get() = tableFontPt.coerceIn(8.0f, 15.0f)
     val safeRowHeightPt: Float get() = rowHeightPt.coerceIn(22f, 64f)
     val safeLogoSizePt: Float get() = logoSizePt.coerceIn(32f, 92f)
     val safeSignatureScale: Float get() = signatureScale.coerceIn(0.55f, 1.80f)
-    val safeSignatureTopGapPt: Float get() = signatureTopGapPt.coerceIn(28f, 220f)
+    val safeSignatureTopGapPt: Float get() = signatureTopGapPt.coerceIn(24f, 220f)
 }
 
 data class ResultSummaryDocumentSpec(
@@ -208,7 +234,7 @@ data class ResultSummaryDocumentSpec(
     val resolvedYearDisplay: String,
     val rows: List<ResultSummaryComputedRow>,
     val totals: ResultSummaryTotals,
-    val stampLines: List<String>,
+    val stampLines: List<ResultSummaryStampLine>,
     val bnFontId: String,
     val enFontId: String,
     val anyValidationWarning: Boolean,
@@ -493,17 +519,34 @@ object ResultSummaryPlanner {
         }
     }
 
-    fun buildDefaultStampLines(
+    fun resolveStampLines(
+        config: ResultSummaryConfig,
         headTeacherName: String,
         headTeacherTitle: String,
         schoolName: String,
         schoolAddress: String
-    ): List<String> = listOf(
-        headTeacherName.trim(),
-        headTeacherTitle.trim().ifBlank { "প্রধান শিক্ষক" },
-        schoolName.trim(),
-        schoolAddress.trim()
-    ).filter { it.isNotEmpty() }
+    ): List<ResultSummaryStampLine> {
+        if (!config.showStampBlock) return emptyList()
+        return buildList {
+            if (config.showStampName) {
+                val name = config.stampNameOverride.trim().ifBlank { headTeacherName.trim() }
+                if (name.isNotEmpty()) add(ResultSummaryStampLine(name, isBold = true))
+            }
+            if (config.showStampDesignation) {
+                val desig = config.stampDesignationOverride.trim()
+                    .ifBlank { headTeacherTitle.trim().ifBlank { "প্রধান শিক্ষক" } }
+                if (desig.isNotEmpty()) add(ResultSummaryStampLine(desig, isBold = false))
+            }
+            if (config.showStampSchool) {
+                val school = config.stampSchoolOverride.trim().ifBlank { schoolName.trim() }
+                if (school.isNotEmpty()) add(ResultSummaryStampLine(school, isBold = false))
+            }
+            if (config.showStampAddress) {
+                val addr = config.stampAddressOverride.trim().ifBlank { schoolAddress.trim() }
+                if (addr.isNotEmpty()) add(ResultSummaryStampLine(addr, isBold = false))
+            }
+        }
+    }
 
     fun buildDocumentSpec(
         config: ResultSummaryConfig,
@@ -648,11 +691,13 @@ object ResultSummaryPlanner {
             remarkDisplay = config.totalRemarkText.trim()
         )
 
-        val stampLines = if (config.stampLinesText.isNotBlank()) {
-            config.stampLinesText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        } else {
-            buildDefaultStampLines(headTeacherName, headTeacherTitle, schoolName, schoolAddress)
-        }
+        val stampLines = resolveStampLines(
+            config = config,
+            headTeacherName = headTeacherName,
+            headTeacherTitle = headTeacherTitle,
+            schoolName = schoolName,
+            schoolAddress = schoolAddress
+        )
 
         val bnFont = config.bnFontId.ifBlank { sessionSettings.pdfFont.ifBlank { "noto_serif" } }
         val enFont = config.enFontId.ifBlank { sessionSettings.pdfEnglishFont.ifBlank { "times_new_roman" } }

@@ -2,6 +2,7 @@ package com.kgps.result
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -17,6 +18,7 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
 
@@ -192,34 +194,48 @@ object ResultSummaryPdfGen {
         )
     }
 
+    private val bundledAssetCache = ConcurrentHashMap<String, Bitmap>()
+
+    private fun loadBundledAsset(ctx: Context, assetPath: String): Bitmap? {
+        bundledAssetCache[assetPath]?.takeIf { !it.isRecycled }?.let { return it }
+        return runCatching {
+            ctx.assets.open(assetPath).use { stream -> BitmapFactory.decodeStream(stream) }
+        }.getOrNull()?.also { bmp ->
+            bundledAssetCache[assetPath] = bmp
+        }
+    }
+
     private data class LoadedAsset(
         val bitmap: Bitmap,
         val shouldRecycle: Boolean,
         val isLineArt: Boolean
     )
 
-    private fun loadLogoAsset(ctx: Context?, mode: ResultSummaryLogoMode): LoadedAsset? {
-        if (ctx == null || mode == ResultSummaryLogoMode.NONE) return null
-        return when (mode) {
-            ResultSummaryLogoMode.NONE -> null
-            ResultSummaryLogoMode.CUSTOM_SEAL ->
+    private fun loadHeaderAsset(
+        ctx: Context?,
+        asset: ResultSummaryHeaderAsset,
+        isLogoBw: Boolean
+    ): LoadedAsset? {
+        if (ctx == null) return null
+        return when (asset) {
+            ResultSummaryHeaderAsset.GOVT_SEAL ->
+                loadBundledAsset(ctx, "testimonial/govt_seal.png")?.let {
+                    LoadedAsset(it, shouldRecycle = false, isLineArt = false)
+                }
+
+            ResultSummaryHeaderAsset.DPE_LOGO ->
+                PdfGen.resolveLogoBitmap(ctx, if (isLogoBw) "simple" else "color")?.let {
+                    LoadedAsset(it, shouldRecycle = false, isLineArt = isLogoBw)
+                }
+
+            ResultSummaryHeaderAsset.CUSTOM_SEAL ->
                 ResultSummaryLocalStore.loadCustomSealBitmap(ctx)?.let {
                     LoadedAsset(it, shouldRecycle = true, isLineArt = false)
                 }
 
-            ResultSummaryLogoMode.HUB_WATERMARK ->
+            ResultSummaryHeaderAsset.HUB_WATERMARK ->
                 SignatureHubStore.loadSingleTermWatermarkBitmap(ctx)?.let {
                     LoadedAsset(it, shouldRecycle = true, isLineArt = false)
-                }
-
-            ResultSummaryLogoMode.DPE_SIMPLE ->
-                PdfGen.resolveLogoBitmap(ctx, "simple")?.let {
-                    LoadedAsset(it, shouldRecycle = false, isLineArt = true)
-                }
-
-            ResultSummaryLogoMode.DPE_COLOR ->
-                PdfGen.resolveLogoBitmap(ctx, "color")?.let {
-                    LoadedAsset(it, shouldRecycle = false, isLineArt = false)
                 }
         }
     }
@@ -274,111 +290,118 @@ object ResultSummaryPdfGen {
 
         val pageW = doc.pageWidthPt.toFloat()
         val pageH = doc.pageHeightPt.toFloat()
-        val margin = cfg.safeMarginPt
-        val left = margin
-        val right = (pageW - margin).coerceAtLeast(left + 280f)
+        val left = cfg.safeMarginLeftPt
+        val right = (pageW - cfg.safeMarginRightPt).coerceAtLeast(left + 260f)
         val contentW = right - left
         val centerX = left + contentW / 2f
-        val topStart = margin + cfg.safeHeaderTopGapPt
-        val bottomLimit = (pageH - margin).coerceAtLeast(topStart + 280f)
+        val topStart = cfg.safeMarginTopPt + cfg.safeHeaderTopGapPt
+        val bottomLimit = (pageH - cfg.safeMarginBottomPt).coerceAtLeast(topStart + 260f)
 
-        val logoAsset = loadLogoAsset(ctx, cfg.logoMode)
-        val sigBitmap = if (
-            ctx != null &&
-            cfg.showSignatureBlock &&
-            cfg.signatureMode == ResultSummarySignatureMode.IMAGE_AND_TITLE
-        ) {
+        val isLogoBw = cfg.logoColorMode == ResultSummaryLogoColorMode.BW
+        val leftLogoAsset = if (cfg.showLeftLogo) loadHeaderAsset(ctx, cfg.leftLogoAsset, isLogoBw) else null
+        val rightLogoAsset = if (cfg.showRightLogo) loadHeaderAsset(ctx, cfg.rightLogoAsset, isLogoBw) else null
+        val sigBitmap = if (ctx != null && cfg.showSignatureBlock && cfg.showSignatureImage) {
             SignatureHubStore.loadHeadmasterSignatureBitmap(ctx)
         } else {
             null
         }
 
         try {
-            // ---------- 1. Header & Optional Offline Seal / Logo ----------
+            // ---------- 1. Letterhead Pad Header (Left Seal · School Name/Address · Right Logo) ----------
             val logoSize = cfg.safeLogoSizePt
-            val hasSideLogo = logoAsset != null && (
-                cfg.logoPosition == ResultSummaryLogoPosition.LEFT ||
-                    cfg.logoPosition == ResultSummaryLogoPosition.RIGHT
-                )
-            var textTopY = topStart
-            if (logoAsset != null && cfg.logoPosition == ResultSummaryLogoPosition.TOP_CENTER) {
-                val drawnH = drawFittedBitmap(
-                    c = c,
-                    bmp = logoAsset.bitmap,
-                    boxLeft = centerX - logoSize / 2f,
-                    boxTop = topStart,
-                    boxW = logoSize,
-                    boxH = logoSize,
-                    colorFilter = if (logoAsset.isLineArt) {
-                        DocPreviewTheme.resolveLineArtFilter(darkPreview, isBw)
-                    } else {
-                        DocPreviewTheme.resolveColorAssetFilter(darkPreview, isBw)
-                    }
-                )
-                textTopY = topStart + drawnH + 8f
-            }
-
-            val sideReserve = if (hasSideLogo) logoSize + 10f else 0f
-            val headerTextMaxW = (contentW - sideReserve * 2f).coerceAtLeast(contentW * 0.56f)
+            val hasAnySideLogo = leftLogoAsset != null || rightLogoAsset != null
+            val sideReserve = if (hasAnySideLogo) logoSize + 10f else 0f
+            val padTextMaxW = (contentW - sideReserve * 2f).coerceAtLeast(contentW * 0.56f)
 
             val schoolDp = PdfGen.dualPaint(ctx, 16.5f, true, doc.bnFontId, doc.enFontId, inkPrimary)
-            PdfGen.shrinkMixedToFit(schoolDp, doc.schoolName, headerTextMaxW, step = 0.25f, minSize = 11.0f)
-            val schoolLines = wrapToLines(doc.schoolName, schoolDp, headerTextMaxW, maxLines = 2)
+            PdfGen.shrinkMixedToFit(schoolDp, doc.schoolName, padTextMaxW, step = 0.25f, minSize = 10.5f)
+            val schoolLines = wrapToLines(doc.schoolName, schoolDp, padTextMaxW, maxLines = 2)
             val schoolLineH = lineHeightFor(schoolDp, 1.24f)
 
-            val addressDp = PdfGen.dualPaint(ctx, 12.2f, false, doc.bnFontId, doc.enFontId, inkSecondary)
+            val addressDp = PdfGen.dualPaint(ctx, 12.0f, false, doc.bnFontId, doc.enFontId, inkSecondary)
             val addressText = doc.schoolAddress.trim()
             if (addressText.isNotEmpty()) {
-                PdfGen.shrinkMixedToFit(addressDp, addressText, headerTextMaxW, step = 0.25f, minSize = 8.8f)
+                PdfGen.shrinkMixedToFit(addressDp, addressText, padTextMaxW, step = 0.25f, minSize = 8.6f)
             }
             val addressLineH = if (addressText.isNotEmpty()) lineHeightFor(addressDp, 1.24f) else 0f
 
-            val titleDp = PdfGen.dualPaint(ctx, 13.0f, true, doc.bnFontId, doc.enFontId, accentColor)
-            PdfGen.shrinkMixedToFit(titleDp, doc.titleLine, headerTextMaxW, step = 0.25f, minSize = 9.2f)
-            val titleLines = wrapToLines(doc.titleLine, titleDp, headerTextMaxW, maxLines = 2)
-            val titleLineH = lineHeightFor(titleDp, 1.24f)
+            val identityTextH = schoolLines.size * schoolLineH +
+                if (addressText.isNotEmpty()) addressLineH + 2f else 0f
+            val padBandH = max(identityTextH, if (hasAnySideLogo) logoSize else 0f)
+            val padBandTop = topStart
+            val padBandBottom = padBandTop + padBandH
 
-            val schoolBlockH = schoolLines.size * schoolLineH
-            val addressBlockH = if (addressText.isNotEmpty()) addressLineH + 2f else 0f
-            val titleGapTop = 6f
-            val titleBlockH = titleLines.size * titleLineH
-            val ruleBlockH = if (cfg.showTitleRule) 7f else 0f
-            val totalTextBlockH = schoolBlockH + addressBlockH + titleGapTop + titleBlockH + ruleBlockH
-
-            if (hasSideLogo && logoAsset != null) {
-                val logoBoxLeft = if (cfg.logoPosition == ResultSummaryLogoPosition.LEFT) {
-                    left
-                } else {
-                    right - logoSize
-                }
-                val logoBoxTop = textTopY + ((totalTextBlockH - ruleBlockH - logoSize) / 2f).coerceAtLeast(-2f)
+            if (leftLogoAsset != null) {
                 drawFittedBitmap(
                     c = c,
-                    bmp = logoAsset.bitmap,
-                    boxLeft = logoBoxLeft,
-                    boxTop = logoBoxTop,
+                    bmp = leftLogoAsset.bitmap,
+                    boxLeft = left,
+                    boxTop = padBandTop + (padBandH - logoSize) / 2f,
                     boxW = logoSize,
                     boxH = logoSize,
-                    colorFilter = if (logoAsset.isLineArt) {
-                        DocPreviewTheme.resolveLineArtFilter(darkPreview, isBw)
+                    colorFilter = if (leftLogoAsset.isLineArt) {
+                        DocPreviewTheme.resolveLineArtFilter(darkPreview, isLogoBw)
                     } else {
-                        DocPreviewTheme.resolveColorAssetFilter(darkPreview, isBw)
+                        DocPreviewTheme.resolveColorAssetFilter(darkPreview, isLogoBw)
+                    }
+                )
+            }
+            if (rightLogoAsset != null) {
+                drawFittedBitmap(
+                    c = c,
+                    bmp = rightLogoAsset.bitmap,
+                    boxLeft = right - logoSize,
+                    boxTop = padBandTop + (padBandH - logoSize) / 2f,
+                    boxW = logoSize,
+                    boxH = logoSize,
+                    colorFilter = if (rightLogoAsset.isLineArt) {
+                        DocPreviewTheme.resolveLineArtFilter(darkPreview, isLogoBw)
+                    } else {
+                        DocPreviewTheme.resolveColorAssetFilter(darkPreview, isLogoBw)
                     }
                 )
             }
 
-            var curY = textTopY
+            var textY = padBandTop + (padBandH - identityTextH) / 2f
             schoolLines.forEach { line ->
-                val baseline = curY + baselineOffsetInBand(schoolDp, schoolLineH)
+                val baseline = textY + baselineOffsetInBand(schoolDp, schoolLineH)
                 PdfGen.drawMixedText(c, line, centerX, baseline, schoolDp, Paint.Align.CENTER)
-                curY += schoolLineH
+                textY += schoolLineH
             }
             if (addressText.isNotEmpty()) {
-                val baseline = curY + baselineOffsetInBand(addressDp, addressLineH)
+                val baseline = textY + 1f + baselineOffsetInBand(addressDp, addressLineH)
                 PdfGen.drawMixedText(c, addressText, centerX, baseline, addressDp, Paint.Align.CENTER)
-                curY += addressBlockH
             }
-            curY += titleGapTop
+
+            var curY = padBandBottom
+            if (cfg.showPadDivider) {
+                val divY = curY + 7f
+                val padInk = pal.inkBlack
+                when (cfg.padDividerStyle) {
+                    ResultSummaryPadLineStyle.SINGLE -> {
+                        c.drawLine(left, divY, right, divY, makeStrokePaint(padInk, 1.35f))
+                        curY = divY + 1.5f
+                    }
+
+                    ResultSummaryPadLineStyle.DOUBLE -> {
+                        c.drawLine(left, divY, right, divY, makeStrokePaint(padInk, 1.75f))
+                        c.drawLine(left, divY + 3.1f, right, divY + 3.1f, makeStrokePaint(padInk, 0.70f))
+                        curY = divY + 4.0f
+                    }
+
+                    ResultSummaryPadLineStyle.THICK -> {
+                        c.drawLine(left, divY, right, divY, makeStrokePaint(padInk, 2.50f))
+                        curY = divY + 2.0f
+                    }
+                }
+            }
+            curY += cfg.safePadDividerGapBelowPt
+
+            // Exam Title Line (centered across full content width below pad divider)
+            val titleDp = PdfGen.dualPaint(ctx, 13.2f, true, doc.bnFontId, doc.enFontId, accentColor)
+            PdfGen.shrinkMixedToFit(titleDp, doc.titleLine, contentW, step = 0.25f, minSize = 9.2f)
+            val titleLines = wrapToLines(doc.titleLine, titleDp, contentW, maxLines = 2)
+            val titleLineH = lineHeightFor(titleDp, 1.24f)
             var widestTitleLine = 0f
             titleLines.forEach { line ->
                 widestTitleLine = max(widestTitleLine, PdfGen.measureMixedText(line, titleDp))
@@ -389,56 +412,57 @@ object ResultSummaryPdfGen {
             if (cfg.showTitleRule) {
                 val ruleY = curY + 2.5f
                 val ruleHalf = ((widestTitleLine + 24f) / 2f)
-                    .coerceIn(contentW * 0.22f, headerTextMaxW * 0.50f)
-                val primaryRule = makeStrokePaint(accentColor, 1.25f)
-                val thinRule = makeStrokePaint(accentColor, 0.45f)
-                c.drawLine(centerX - ruleHalf, ruleY, centerX + ruleHalf, ruleY, primaryRule)
+                    .coerceIn(contentW * 0.22f, contentW * 0.50f)
+                c.drawLine(centerX - ruleHalf, ruleY, centerX + ruleHalf, ruleY, makeStrokePaint(accentColor, 1.2f))
                 c.drawLine(
                     centerX - ruleHalf * 0.82f,
-                    ruleY + 2.6f,
+                    ruleY + 2.5f,
                     centerX + ruleHalf * 0.82f,
-                    ruleY + 2.6f,
-                    thinRule
+                    ruleY + 2.5f,
+                    makeStrokePaint(accentColor, 0.45f)
                 )
-                curY += ruleBlockH
+                curY += 7f
             }
 
-            val logoBottom = if (hasSideLogo) {
-                textTopY + ((totalTextBlockH - ruleBlockH - logoSize) / 2f).coerceAtLeast(-2f) + logoSize
-            } else {
-                curY
-            }
-            val tableTop = max(curY, logoBottom) + 18f
+            val tableTop = curY + 14f
 
             // ---------- 2. Signature Block Metrics (for safe page fit) ----------
             val sigBlockW = (contentW * 0.45f).coerceIn(176f, 240f)
-            val hasSigImg = sigBitmap != null && !sigBitmap.isRecycled &&
+            val hasSigImg = cfg.showSignatureImage &&
+                sigBitmap != null && !sigBitmap.isRecycled &&
                 sigBitmap.width > 0 && sigBitmap.height > 0
             val sigScale = cfg.safeSignatureScale
             val sigDrawBoxW = (118f * sigScale).coerceIn(64f, sigBlockW * 0.90f)
             val sigDrawBoxH = (38f * sigScale).coerceIn(22f, 68f)
-            val sigAreaH = if (cfg.signatureMode == ResultSummarySignatureMode.IMAGE_AND_TITLE && hasSigImg) {
-                sigDrawBoxH + 4f
-            } else {
-                30f
-            }
             val sigDateText = if (cfg.showSignatureDate) {
                 ResultSummaryPlanner.formatDigits(cfg.signatureDateText.trim(), cfg.numeralMode)
             } else {
                 ""
             }
+            val sigTitleText = if (cfg.showSignatureTitle) {
+                cfg.signatureTitle.trim().ifBlank { "প্রধান শিক্ষকের স্বাক্ষর" }
+            } else {
+                ""
+            }
+            val hasUpperSigParts = hasSigImg || sigDateText.isNotEmpty() || cfg.showSignatureLine || sigTitleText.isNotEmpty()
+            val sigAreaH = when {
+                hasSigImg -> sigDrawBoxH + 4f
+                cfg.showSignatureLine || sigTitleText.isNotEmpty() || sigDateText.isNotEmpty() -> 26f
+                else -> 0f
+            }
             val sigDateH = if (sigDateText.isNotEmpty()) 14f else 0f
-            val sigLineH = if (cfg.showSignatureLine) 6f else 3f
-            val sigTitleText = cfg.signatureTitle.trim().ifBlank { "প্রধান শিক্ষকের স্বাক্ষর" }
-            val sigTitleH = 16f
+            val sigLineH = if (cfg.showSignatureLine) 6f else if (sigTitleText.isNotEmpty() || sigDateText.isNotEmpty()) 2f else 0f
+            val sigTitleH = if (sigTitleText.isNotEmpty()) 16f else 0f
             val stampLines = if (cfg.showStampBlock) doc.stampLines else emptyList()
             val stampLineSpacing = 14.5f
+            val stampTopGap = if (stampLines.isNotEmpty() && hasUpperSigParts) 14f else 0f
             val stampBlockH = if (stampLines.isNotEmpty()) {
-                16f + stampLines.size * stampLineSpacing
+                stampTopGap + stampLines.size * stampLineSpacing
             } else {
                 0f
             }
-            val totalSigBlockH = if (cfg.showSignatureBlock) {
+            val hasAnySigContent = hasUpperSigParts || stampLines.isNotEmpty()
+            val totalSigBlockH = if (cfg.showSignatureBlock && hasAnySigContent) {
                 sigAreaH + sigDateH + sigLineH + sigTitleH + stampBlockH
             } else {
                 0f
@@ -628,15 +652,14 @@ object ResultSummaryPdfGen {
             c.drawRect(left, tableTop, right, totalRowBottom, outerBorderPaint)
 
             // ---------- 4. Bottom-Right Signature & Stamp Block ----------
-            if (cfg.showSignatureBlock) {
+            if (cfg.showSignatureBlock && hasAnySigContent) {
                 val sigCenterX = right - sigBlockW / 2f - 4f
-                val maxBlockTop = (bottomLimit - totalSigBlockH - 4f).coerceAtLeast(totalRowBottom + 14f)
-                // Keep signature line consistent when toggling image vs title-only
+                val maxBlockTop = (bottomLimit - totalSigBlockH - 4f).coerceAtLeast(totalRowBottom + 12f)
                 val desiredTop = totalRowBottom + cfg.safeSignatureTopGapPt - sigAreaH + 20f
-                val blockTop = desiredTop.coerceIn(totalRowBottom + 14f, maxBlockTop)
+                val blockTop = desiredTop.coerceIn(totalRowBottom + 12f, maxBlockTop)
 
                 var sy = blockTop
-                if (cfg.signatureMode == ResultSummarySignatureMode.IMAGE_AND_TITLE && hasSigImg && sigBitmap != null) {
+                if (hasSigImg && sigBitmap != null) {
                     drawFittedBitmap(
                         c = c,
                         bmp = sigBitmap,
@@ -671,35 +694,36 @@ object ResultSummaryPdfGen {
                 }
                 sy += sigLineH
 
-                val sigTitleDp = PdfGen.dualPaint(ctx, 10.6f, true, doc.bnFontId, doc.enFontId, inkPrimary)
-                PdfGen.shrinkMixedToFit(sigTitleDp, sigTitleText, sigBlockW, step = 0.2f, minSize = 7.5f)
-                PdfGen.drawMixedText(
-                    c,
-                    sigTitleText,
-                    sigCenterX,
-                    sy + baselineOffsetInBand(sigTitleDp, sigTitleH),
-                    sigTitleDp,
-                    Paint.Align.CENTER
-                )
-                sy += sigTitleH
+                if (sigTitleText.isNotEmpty()) {
+                    val sigTitleDp = PdfGen.dualPaint(ctx, 10.6f, true, doc.bnFontId, doc.enFontId, inkPrimary)
+                    PdfGen.shrinkMixedToFit(sigTitleDp, sigTitleText, sigBlockW, step = 0.2f, minSize = 7.5f)
+                    PdfGen.drawMixedText(
+                        c,
+                        sigTitleText,
+                        sigCenterX,
+                        sy + baselineOffsetInBand(sigTitleDp, sigTitleH),
+                        sigTitleDp,
+                        Paint.Align.CENTER
+                    )
+                    sy += sigTitleH
+                }
 
                 if (stampLines.isNotEmpty()) {
-                    sy += 16f
+                    sy += stampTopGap
                     val stampMaxW = sigBlockW + 14f
-                    stampLines.forEachIndexed { idx, line ->
-                        val isNameLine = idx == 0 && stampLines.size >= 2
+                    stampLines.forEach { stampLine ->
                         val stDp = PdfGen.dualPaint(
                             ctx,
-                            if (isNameLine) 10.6f else 9.8f,
-                            bold = isNameLine,
+                            if (stampLine.isBold) 10.6f else 9.8f,
+                            bold = stampLine.isBold,
                             doc.bnFontId,
                             doc.enFontId,
-                            if (isNameLine) inkPrimary else inkSecondary
+                            if (stampLine.isBold) inkPrimary else inkSecondary
                         )
-                        PdfGen.shrinkMixedToFit(stDp, line, stampMaxW, step = 0.2f, minSize = 7.0f)
+                        PdfGen.shrinkMixedToFit(stDp, stampLine.text, stampMaxW, step = 0.2f, minSize = 7.0f)
                         PdfGen.drawMixedText(
                             c,
-                            line,
+                            stampLine.text,
                             sigCenterX,
                             sy + baselineOffsetInBand(stDp, stampLineSpacing),
                             stDp,
@@ -710,8 +734,11 @@ object ResultSummaryPdfGen {
                 }
             }
         } finally {
-            if (logoAsset != null && logoAsset.shouldRecycle && !logoAsset.bitmap.isRecycled) {
-                logoAsset.bitmap.recycle()
+            if (leftLogoAsset != null && leftLogoAsset.shouldRecycle && !leftLogoAsset.bitmap.isRecycled) {
+                leftLogoAsset.bitmap.recycle()
+            }
+            if (rightLogoAsset != null && rightLogoAsset.shouldRecycle && !rightLogoAsset.bitmap.isRecycled) {
+                rightLogoAsset.bitmap.recycle()
             }
             if (sigBitmap != null && !sigBitmap.isRecycled) {
                 sigBitmap.recycle()

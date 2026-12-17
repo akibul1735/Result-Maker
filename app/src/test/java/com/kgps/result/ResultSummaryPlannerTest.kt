@@ -253,4 +253,98 @@ class ResultSummaryPlannerTest {
         assertEquals(1, resolvedArchived.students.size)
         assertEquals("Archived School", resolvedArchived.settings.school)
     }
+
+    @Test
+    fun stampLinesRespectIndividualTogglesAndOnlyBoldName() {
+        val base = ResultSummaryConfig(
+            showStampBlock = true,
+            showStampName = true,
+            showStampDesignation = true,
+            showStampSchool = true,
+            showStampAddress = true
+        )
+        val allLines = ResultSummaryPlanner.resolveStampLines(
+            config = base,
+            headTeacherName = "শাহনাজ পারভীন",
+            headTeacherTitle = "প্রধান শিক্ষক",
+            schoolName = "কটুরাকান্দি সপ্রাবি",
+            schoolAddress = "আলফাডাঙ্গা, ফরিদপুর।"
+        )
+        assertEquals(
+            listOf(
+                ResultSummaryStampLine("শাহনাজ পারভীন", true),
+                ResultSummaryStampLine("প্রধান শিক্ষক", false),
+                ResultSummaryStampLine("কটুরাকান্দি সপ্রাবি", false),
+                ResultSummaryStampLine("আলফাডাঙ্গা, ফরিদপুর।", false)
+            ),
+            allLines
+        )
+
+        val partial = ResultSummaryPlanner.resolveStampLines(
+            config = base.copy(
+                showStampName = false,
+                showStampSchool = false,
+                stampDesignationOverride = "ভারপ্রাপ্ত প্রধান শিক্ষক"
+            ),
+            headTeacherName = "শাহনাজ পারভীন",
+            headTeacherTitle = "প্রধান শিক্ষক",
+            schoolName = "কটুরাকান্দি সপ্রাবি",
+            schoolAddress = "আলফাডাঙ্গা, ফরিদপুর।"
+        )
+        assertEquals(
+            listOf(
+                ResultSummaryStampLine("ভারপ্রাপ্ত প্রধান শিক্ষক", false),
+                ResultSummaryStampLine("আলফাডাঙ্গা, ফরিদপুর।", false)
+            ),
+            partial
+        )
+
+        val hidden = ResultSummaryPlanner.resolveStampLines(
+            config = base.copy(showStampBlock = false),
+            headTeacherName = "শাহনাজ পারভীন",
+            headTeacherTitle = "প্রধান শিক্ষক",
+            schoolName = "কটুরাকান্দি সপ্রাবি",
+            schoolAddress = "আলফাডাঙ্গা, ফরিদপুর।"
+        )
+        assertTrue(hidden.isEmpty())
+    }
+
+    @Test
+    fun padHeaderDefaultsAndFourSideMarginClamping() {
+        val defaults = ResultSummaryConfig()
+        assertTrue(defaults.showLeftLogo)
+        assertEquals(ResultSummaryHeaderAsset.GOVT_SEAL, defaults.leftLogoAsset)
+        assertTrue(defaults.showRightLogo)
+        assertEquals(ResultSummaryHeaderAsset.DPE_LOGO, defaults.rightLogoAsset)
+        assertEquals(ResultSummaryLogoColorMode.COLOR, defaults.logoColorMode)
+        assertTrue(defaults.showPadDivider)
+        assertEquals(ResultSummaryPadLineStyle.DOUBLE, defaults.padDividerStyle)
+        assertEquals(18f, defaults.safePadDividerGapBelowPt, 0.001f)
+
+        val clampedLow = ResultSummaryConfig(
+            marginTopInches = 0.01f,
+            marginBottomInches = -1f,
+            marginLeftInches = 0.0f,
+            marginRightInches = 0.19f,
+            padDividerGapBelowPt = -5f
+        )
+        assertEquals(0.20f * 72f, clampedLow.safeMarginTopPt, 0.001f)
+        assertEquals(0.20f * 72f, clampedLow.safeMarginBottomPt, 0.001f)
+        assertEquals(0.20f * 72f, clampedLow.safeMarginLeftPt, 0.001f)
+        assertEquals(0.20f * 72f, clampedLow.safeMarginRightPt, 0.001f)
+        assertEquals(4f, clampedLow.safePadDividerGapBelowPt, 0.001f)
+
+        val clampedHigh = ResultSummaryConfig(
+            marginTopInches = 3.0f,
+            marginBottomInches = 2.0f,
+            marginLeftInches = 5.0f,
+            marginRightInches = 1.8f,
+            padDividerGapBelowPt = 250f
+        )
+        assertEquals(1.60f * 72f, clampedHigh.safeMarginTopPt, 0.001f)
+        assertEquals(1.60f * 72f, clampedHigh.safeMarginBottomPt, 0.001f)
+        assertEquals(1.60f * 72f, clampedHigh.safeMarginLeftPt, 0.001f)
+        assertEquals(1.60f * 72f, clampedHigh.safeMarginRightPt, 0.001f)
+        assertEquals(100f, clampedHigh.safePadDividerGapBelowPt, 0.001f)
+    }
 }
