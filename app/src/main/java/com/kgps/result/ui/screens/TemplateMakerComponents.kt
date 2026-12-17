@@ -88,6 +88,8 @@ import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 internal fun TmCollapsibleGroupCard(
@@ -107,33 +109,33 @@ internal fun TmCollapsibleGroupCard(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (expanded) TealPrimary.copy(alpha = 0.4f) else SlateOutline),
-        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (expanded) TealPrimary.copy(alpha = 0.35f) else SlateOutline),
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier.fillMaxWidth().let { if (testTag != null) it.testTag(testTag) else it }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 52.dp)
                     .clickable(onClick = onToggle)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .background(iconBg, RoundedCornerShape(8.dp)),
+                        .size(32.dp)
+                        .background(iconBg, RoundedCornerShape(9.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
+                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = title,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp,
+                        fontSize = 13.sp,
                         color = SlateText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -141,7 +143,7 @@ internal fun TmCollapsibleGroupCard(
                     if (summary.isNotBlank()) {
                         Text(
                             text = summary,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
                             color = SlateMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -156,25 +158,25 @@ internal fun TmCollapsibleGroupCard(
                             fontWeight = FontWeight.SemiBold,
                             color = badgeFg,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "সংকুচিত করুন" else "বিস্তারিত দেখুন",
+                    contentDescription = if (expanded) "বন্ধ করুন" else "খুলুন",
                     tint = if (expanded) TealPrimary else SlateMuted,
                     modifier = Modifier.size(20.dp)
                 )
             }
             AnimatedVisibility(visible = expanded) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.55f))
+                    HorizontalDivider(color = SlateOutline.copy(alpha = 0.5f))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
                         content = content
                     )
                 }
@@ -196,9 +198,9 @@ internal fun TmTabExpandBar(
     ) {
         Text(
             text = hint,
-            fontSize = 10.5.sp,
+            fontSize = 11.sp,
             color = SlateMuted,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 2.dp)
         )
@@ -208,8 +210,8 @@ internal fun TmTabExpandBar(
             modifier = Modifier.heightIn(min = 48.dp)
         ) {
             Text(
-                text = if (allExpanded) "সব গুটিয়ে রাখুন" else "সব খুলুন",
-                fontSize = 11.sp,
+                text = if (allExpanded) "সব বন্ধ" else "সব খুলুন",
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TealPrimary
             )
@@ -244,6 +246,7 @@ internal fun TmAiModelPickerDialog(
     var saveAsGlobalDefault by remember { mutableStateOf(false) }
     var isFetching by remember { mutableStateOf(false) }
     var fetchStatus by remember { mutableStateOf<String?>(null) }
+    var showAdvanced by remember { mutableStateOf(false) }
 
     val allChoices = remember(orderedModels, cachedModels, customModels, preferredModelId) {
         val seen = linkedSetOf<String>()
@@ -260,9 +263,9 @@ internal fun TmAiModelPickerDialog(
         }
 
         if (preferredModelId.isNotBlank()) addIfNew(preferredModelId, "নির্বাচিত")
-        orderedModels.forEachIndexed { idx, id -> addIfNew(id, if (idx == 0) "অ্যাপের ১ম মডেল" else "অ্যাপের বিকল্প") }
-        customModels.forEach { addIfNew(it, "কাস্টম") }
-        cachedModels.forEach { addIfNew(it.id, if (it.id.contains("flash", true)) "দ্রুত · লাইভ" else "লাইভ") }
+        orderedModels.forEachIndexed { idx, id -> addIfNew(id, if (idx == 0) "প্রধান মডেল" else "বিকল্প") }
+        customModels.forEach { addIfNew(it, "নিজের যোগ করা") }
+        cachedModels.forEach { addIfNew(it.id, if (it.id.contains("flash", true)) "দ্রুত" else "সাধারণ") }
         out
     }
 
@@ -286,116 +289,127 @@ internal fun TmAiModelPickerDialog(
         modifier = Modifier.testTag("template_maker_model_picker_dialog"),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(20.dp))
-                Text("AI মডেল নির্বাচন ও এডিট", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateText)
+                Icon(Icons.Rounded.Key, contentDescription = null, tint = if (isApiKeyConfigured) TealPrimary else AmberNotice, modifier = Modifier.size(20.dp))
+                Text("API ও AI সেটিংস", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = SlateText)
             }
         },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (!isApiKeyConfigured) {
-                    Surface(
-                        color = AmberBg,
-                        border = BorderStroke(1.dp, AmberBorder),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                // Compact API status row
+                Surface(
+                    color = if (isApiKeyConfigured) EmeraldSoft.copy(alpha = 0.7f) else AmberBg,
+                    border = BorderStroke(1.dp, if (isApiKeyConfigured) EmeraldGrade.copy(alpha = 0.35f) else AmberBorder),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(
+                            imageVector = if (isApiKeyConfigured) Icons.Rounded.CheckCircle else Icons.Rounded.Key,
+                            contentDescription = null,
+                            tint = if (isApiKeyConfigured) EmeraldGrade else AmberNotice,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                "আগে আপনার Gemini API Key সেট করুন, তারপর মডেল ফেচ বা নির্বাচন করতে পারবেন।",
-                                fontSize = 11.5.sp,
-                                color = SlateText
+                                text = if (isApiKeyConfigured) "API সংযোগ চালু আছে" else "API Key সেট করা নেই",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isApiKeyConfigured) EmeraldGrade else SlateText
                             )
+                            Text(
+                                text = if (isApiKeyConfigured) "ছবি দেখে ফরমেট তৈরি করা যাবে" else "ছবি স্ক্যান করতে API Key দিন",
+                                fontSize = 10.5.sp,
+                                color = SlateMuted
+                            )
+                        }
+                        if (isApiKeyConfigured) {
+                            TextButton(
+                                onClick = { onDismiss(); onOpenAiSettings() },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("বদলান", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = TealDark)
+                            }
+                        } else {
                             Button(
                                 onClick = { onDismiss(); onOpenAiSettings() },
                                 colors = ButtonDefaults.buttonColors(containerColor = AmberNotice),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("API Key সেট করুন", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                                Text("সেট করুন", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color.White)
                             }
                         }
-                    }
-                } else {
-                    Button(
-                        enabled = !isFetching,
-                        onClick = {
-                            val key = GeminiApiConfig.getApiKey(ctx)
-                            isFetching = true
-                            fetchStatus = null
-                            scope.launch {
-                                val res = DirectGeminiAiRepository.fetchModelsOnly(key)
-                                res.onSuccess { list ->
-                                    GeminiApiConfig.saveCachedModels(ctx, list)
-                                    cachedModels = list
-                                    orderedModels = GeminiApiConfig.getOrderedModels(ctx)
-                                    val msg = "${bn(list.size.toString())}টি লাইভ মডেল পাওয়া গেছে"
-                                    fetchStatus = msg
-                                    onShowMessage(msg)
-                                }.onFailure { err ->
-                                    fetchStatus = err.message ?: "মডেল আনা যায়নি"
-                                }
-                                isFetching = false
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_fetch_models_btn")
-                    ) {
-                        if (isFetching) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                            Spacer(Modifier.width(8.dp))
-                            Text("মডেল আনা হচ্ছে...", fontSize = 12.sp, color = Color.White)
-                        } else {
-                            Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("লাইভ মডেল আনুন (Fetch)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
-                        }
-                    }
-                    if (!fetchStatus.isNullOrBlank()) {
-                        Text(fetchStatus.orEmpty(), fontSize = 11.sp, color = IndigoOffice)
                     }
                 }
 
-                // Edit / custom model ID row
-                OutlinedTextField(
-                    value = customInput,
-                    onValueChange = { customInput = it },
-                    label = { Text("মডেল ID লিখুন বা এডিট করুন", fontSize = 11.sp) },
-                    placeholder = { Text("যেমন: gemini-2.5-flash", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("template_maker_custom_model_input")
-                )
-                OutlinedButton(
-                    enabled = customInput.trim().isNotEmpty(),
-                    onClick = { applyAndClose(customInput) },
-                    shape = RoundedCornerShape(9.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_apply_custom_model_btn")
+                // AI model header + refresh button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("এই মডেলটি ব্যবহার করুন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                        Text("AI মডেল বাছুন", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = SlateText)
+                    }
+                    if (isApiKeyConfigured) {
+                        TextButton(
+                            enabled = !isFetching,
+                            onClick = {
+                                val key = GeminiApiConfig.getApiKey(ctx)
+                                isFetching = true
+                                fetchStatus = null
+                                scope.launch {
+                                    val res = DirectGeminiAiRepository.fetchModelsOnly(key)
+                                    res.onSuccess { list ->
+                                        GeminiApiConfig.saveCachedModels(ctx, list)
+                                        cachedModels = list
+                                        orderedModels = GeminiApiConfig.getOrderedModels(ctx)
+                                        val msg = "${bn(list.size.toString())}টি মডেল পাওয়া গেছে"
+                                        fetchStatus = msg
+                                        onShowMessage(msg)
+                                    }.onFailure { err ->
+                                        fetchStatus = err.message ?: "মডেলের তালিকা আনা যায়নি"
+                                    }
+                                    isFetching = false
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("template_maker_fetch_models_btn")
+                        ) {
+                            if (isFetching) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = IndigoOffice)
+                                Spacer(Modifier.width(6.dp))
+                                Text("আনা হচ্ছে...", fontSize = 11.sp, color = IndigoOffice)
+                            } else {
+                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("তালিকা আনুন", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = IndigoOffice)
+                            }
+                        }
+                    }
                 }
-
-                SummarySwitchRow(
-                    title = "অ্যাপের মূল মডেল হিসেবেও সেট করুন",
-                    subtitle = "বন্ধ থাকলে শুধু টেমপ্লেট মেকারেই কাজ করবে",
-                    checked = saveAsGlobalDefault,
-                    onCheckedChange = { saveAsGlobalDefault = it }
-                )
-
-                HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
+                if (!fetchStatus.isNullOrBlank()) {
+                    Text(fetchStatus.orEmpty(), fontSize = 11.sp, color = IndigoOffice)
+                }
 
                 // Default app model option
                 val isDefaultSelected = preferredModelId.isBlank()
                 ModelOptionRow(
-                    title = "অ্যাপের ডিফল্ট মডেল",
-                    subtitle = globalSelectedModel.ifBlank { "সেটিংসে কোনো মডেল নির্বাচন করা নেই" },
+                    title = "অ্যাপের সাধারণ মডেল",
+                    subtitle = globalSelectedModel.ifBlank { "মূল সেটিংসে এখনো কোনো মডেল নেই" },
                     selected = isDefaultSelected,
                     canDelete = false,
                     onClick = { onSelectModel("", false); onDismiss() },
-                    onEdit = if (globalSelectedModel.isNotBlank()) ({ customInput = globalSelectedModel }) else null,
+                    onEdit = if (globalSelectedModel.isNotBlank()) ({ customInput = globalSelectedModel; showAdvanced = true }) else null,
                     onDelete = null
                 )
 
@@ -412,7 +426,8 @@ internal fun TmAiModelPickerDialog(
 
                 if (filteredChoices.isEmpty()) {
                     Text(
-                        "তালিকায় কোনো মডেল নেই। উপরে 'লাইভ মডেল আনুন' চাপুন অথবা সরাসরি মডেল ID লিখুন।",
+                        if (isApiKeyConfigured) "কোনো মডেল নেই। উপরে 'তালিকা আনুন' ট্যাপ করুন অথবা নিচে নিজে নাম লিখুন।"
+                        else "API Key চালু করলে এখান থেকে মডেল বেছে নিতে পারবেন।",
                         fontSize = 11.sp,
                         color = SlateMuted
                     )
@@ -425,11 +440,11 @@ internal fun TmAiModelPickerDialog(
                                 selected = preferredModelId.equals(choice.id, ignoreCase = true),
                                 canDelete = choice.isCustom,
                                 onClick = { applyAndClose(choice.id) },
-                                onEdit = { customInput = choice.id },
+                                onEdit = { customInput = choice.id; showAdvanced = true },
                                 onDelete = {
                                     onRequestConfirm(
                                         TmConfirmAction(
-                                            title = "কাস্টম মডেল মুছবেন?",
+                                            title = "যোগ করা মডেল মুছবেন?",
                                             message = "\"${choice.id}\" তালিকা থেকে মুছে ফেলা হবে।",
                                             confirmLabel = "মুছুন",
                                             isDestructive = true,
@@ -438,12 +453,69 @@ internal fun TmAiModelPickerDialog(
                                                 if (preferredModelId.equals(choice.id, true)) {
                                                     onSelectModel("", false)
                                                 }
-                                                onShowMessage("কাস্টম মডেল মুছে ফেলা হয়েছে")
+                                                onShowMessage("মডেলটি মুছে ফেলা হয়েছে")
                                             }
                                         )
                                     )
                                 }
                             )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.5f))
+
+                // Collapsible manual model entry & global default switch
+                Surface(
+                    onClick = { showAdvanced = !showAdvanced },
+                    color = SlateBg,
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "নিজে মডেলের নাম লিখুন (বাড়তি)",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SlateText
+                        )
+                        Icon(
+                            imageVector = if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showAdvanced) "বন্ধ করুন" else "খুলুন",
+                            tint = SlateMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = showAdvanced) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = customInput,
+                            onValueChange = { customInput = it },
+                            label = { Text("মডেলের নাম লিখুন", fontSize = 11.sp) },
+                            placeholder = { Text("যেমন: gemini-2.5-flash", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("template_maker_custom_model_input")
+                        )
+                        SummarySwitchRow(
+                            title = "পুরো অ্যাপের জন্যই এই মডেল রাখুন",
+                            subtitle = "বন্ধ থাকলে শুধু টেমপ্লেট মেকারে কাজ করবে",
+                            checked = saveAsGlobalDefault,
+                            onCheckedChange = { saveAsGlobalDefault = it }
+                        )
+                        OutlinedButton(
+                            enabled = customInput.trim().isNotEmpty(),
+                            onClick = { applyAndClose(customInput) },
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_apply_custom_model_btn")
+                        ) {
+                            Text("এই মডেল ব্যবহার করুন", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
                         }
                     }
                 }
@@ -461,7 +533,7 @@ internal fun TmAiModelPickerDialog(
             ) {
                 Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("AI সেটিংস")
+                Text("পূর্ণ সেটিংস")
             }
         }
     )
@@ -515,12 +587,12 @@ private fun ModelOptionRow(
             }
             if (onEdit != null) {
                 IconButton(onClick = onEdit) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "মডেল ID এডিট করুন", tint = SlateMuted, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Edit, contentDescription = "মডেলের নাম এডিট করুন", tint = SlateMuted, modifier = Modifier.size(16.dp))
                 }
             }
             if (canDelete && onDelete != null) {
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "কাস্টম মডেল মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "মডেল মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -549,31 +621,31 @@ internal fun TmFetchDataDialog(
     val hasManualChanges = overrideCount > 0 || fieldOverrideCount > 0 ||
         excludedRowCount > 0 || customRowCount > 0 || hiddenColumnCount > 0
     val detailParts = buildList {
-        if (fieldOverrideCount > 0) add("${bn(fieldOverrideCount.toString())}টি তথ্য এডিট")
-        if (overrideCount > 0) add("${bn(overrideCount.toString())}টি ঘর এডিট")
+        if (fieldOverrideCount > 0) add("${bn(fieldOverrideCount.toString())}টি তথ্য বদলানো")
+        if (overrideCount > 0) add("${bn(overrideCount.toString())}টি ঘর বদলানো")
         if (customRowCount > 0) add("${bn(customRowCount.toString())}টি নতুন সারি")
         if (excludedRowCount > 0) add("${bn(excludedRowCount.toString())}টি বাদ দেওয়া সারি")
-        if (hiddenColumnCount > 0) add("${bn(hiddenColumnCount.toString())}টি লুকানো কলাম")
+        if (hiddenColumnCount > 0) add("${bn(hiddenColumnCount.toString())}টি বাদ দেওয়া কলাম")
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("template_maker_fetch_dialog"),
-        title = { Text("অ্যাপের ডেটা ফেচ ও বাছাই", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateText) },
+        title = { Text("নতুন করে তথ্য আনুন", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = SlateText) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Text(
-                    text = "উৎস: ${dataSource.labelBn}। নিচ থেকে কোন কোন অংশ অ্যাপ থেকে অটো-ফেচ হবে তা চালু বা বন্ধ করতে পারবেন।",
+                    text = "বর্তমান তালিকা: ${dataSource.labelBn}। কোন কোন তথ্য অ্যাপ থেকে নিজে থেকেই বসবে, নিচে চালু বা বন্ধ রাখুন।",
                     fontSize = 12.sp,
                     color = SlateText
                 )
 
                 Text(
-                    text = "যে অংশগুলো অ্যাপ থেকে ফেচ হবে:",
-                    fontSize = 11.sp,
+                    text = "যে তথ্যগুলো নিজে থেকেই বসবে:",
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = TealDark
                 )
@@ -621,9 +693,9 @@ internal fun TmFetchDataDialog(
                             TmConfirmAction(
                                 title = "অন্য স্কুলের তথ্য বদলাবেন?",
                                 message = if (detectedSampleCount > 0) {
-                                    "শনাক্তকৃত ${bn(detectedSampleCount.toString())}টি নমুনা তথ্য ও পরিচিত ঘর চালু থাকা গ্রুপের নিজস্ব ডেটা টোকেনে বদলে যাবে।"
+                                    "টেমপ্লেটে পাওয়া ${bn(detectedSampleCount.toString())}টি নমুনা লেখা ও পরিচিত ঘর বদলে আপনার আসল তথ্য বসবে।"
                                 } else {
-                                    "টেমপ্লেটে থাকা পরিচিত স্কুলের নাম ও তথ্য-লাইনের মান চালু থাকা গ্রুপের নিজস্ব ডেটা টোকেনে বদলে যাবে।"
+                                    "টেমপ্লেটে থাকা স্কুলের নাম ও পরিচিত লেখাগুলো বদলে আপনার আসল তথ্য বসবে।"
                                 },
                                 confirmLabel = "বদলান",
                                 isDestructive = false,
@@ -636,7 +708,7 @@ internal fun TmFetchDataDialog(
                 ) {
                     Icon(Icons.Rounded.FindReplace, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("নমুনা তথ্য নিজের ডেটায় বদলান", color = IndigoOffice, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                    Text("নমুনা লেখা বদলে নিজের তথ্য বসান", color = IndigoOffice, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
                 }
 
                 OutlinedButton(
@@ -645,7 +717,7 @@ internal fun TmFetchDataDialog(
                 ) {
                     Icon(Icons.Rounded.PersonSearch, contentDescription = null, tint = TealDark, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("শিক্ষার্থী / উৎস বাছুন ও এডিট", color = TealDark, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                    Text("শিক্ষার্থী বা তথ্যের তালিকা বাছুন", color = TealDark, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
                 }
 
                 if (hasManualChanges) {
@@ -655,7 +727,7 @@ internal fun TmFetchDataDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "বর্তমানে রয়েছে: ${detailParts.joinToString(", ")}। চাইলে এগুলো রেখেই রিফ্রেশ করতে পারেন বা সব রিসেট করতে পারেন।",
+                            text = "আপনার পরিবর্তন রয়েছে: ${detailParts.joinToString(", ")}। চাইলে এগুলো রেখেই তথ্য হালনাগাদ করতে পারেন বা সব মুছে আগের তথ্য আনতে পারেন।",
                             fontSize = 11.sp,
                             color = EmeraldGrade,
                             modifier = Modifier.padding(8.dp)
@@ -666,9 +738,9 @@ internal fun TmFetchDataDialog(
                             onDismiss()
                             onRequestConfirm(
                                 TmConfirmAction(
-                                    title = "সব রিসেট ও নতুন করে ফেচ করবেন?",
-                                    message = "আপনার সব ম্যানুয়াল ঘর এডিট, তথ্য এডিট, কাস্টম সারি, বাদ দেওয়া সারি ও লুকানো কলাম মুছে গিয়ে অ্যাপের মূল ডেটা বসবে।",
-                                    confirmLabel = "রিসেট করুন",
+                                    title = "সব পরিবর্তন মুছে নতুন তথ্য আনবেন?",
+                                    message = "আপনার হাতে লেখা সব পরিবর্তন, নতুন যোগ করা সারি এবং বাদ দেওয়া সারি ও কলাম মুছে অ্যাপের আসল তথ্য বসবে।",
+                                    confirmLabel = "হ্যাঁ, মুছে আনুন",
                                     isDestructive = true,
                                     onConfirm = onResetAndFetch
                                 )
@@ -677,7 +749,7 @@ internal fun TmFetchDataDialog(
                         border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_fetch_reset_btn")
                     ) {
-                        Text("সব রিসেট ও নতুন করে ফেচ করুন", color = RoseDanger, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        Text("সব পরিবর্তন মুছে নতুন তথ্য আনুন", color = RoseDanger, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                     }
                 }
             }
@@ -689,7 +761,7 @@ internal fun TmFetchDataDialog(
                 modifier = Modifier.heightIn(min = 48.dp).testTag("template_maker_fetch_keep_btn")
             ) {
                 Text(
-                    text = if (hasManualChanges) "রিফ্রেশ (এডিট রাখুন)" else "ফেচ করুন",
+                    text = if (hasManualChanges) "হালনাগাদ (লেখা রাখুন)" else "তথ্য আনুন",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
@@ -758,10 +830,10 @@ internal fun TmConfirmDialog(
 }
 
 internal fun tmAlignShortBn(align: TemplateAlign): String = when (align) {
-    TemplateAlign.LEFT -> "বাম"
-    TemplateAlign.CENTER -> "মাঝ"
-    TemplateAlign.RIGHT -> "ডান"
-    TemplateAlign.JUSTIFY -> "দুই পাশে"
+    TemplateAlign.LEFT -> "বামে"
+    TemplateAlign.CENTER -> "মাঝে"
+    TemplateAlign.RIGHT -> "ডানে"
+    TemplateAlign.JUSTIFY -> "সমান"
 }
 
 internal fun tmAlignNextBasic(align: TemplateAlign): TemplateAlign = when (align) {
@@ -772,5 +844,10 @@ internal fun tmAlignNextBasic(align: TemplateAlign): TemplateAlign = when (align
 
 internal fun tmShortModelLabel(modelId: String): String {
     val clean = modelId.trim().removePrefix("models/").trim()
-    return if (clean.isEmpty()) "মডেল বাছুন" else clean.removePrefix("gemini-").ifBlank { clean }
+    return if (clean.isEmpty()) "মডেল দিন" else clean.removePrefix("gemini-").ifBlank { clean }
+}
+
+internal fun tmNum(value: Float, decimals: Int = 0): String = when {
+    decimals <= 0 -> bn(value.roundToInt().toString())
+    else -> bn(String.format(Locale.US, "%.${decimals}f", value))
 }

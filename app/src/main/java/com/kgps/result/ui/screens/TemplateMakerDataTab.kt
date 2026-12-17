@@ -99,7 +99,7 @@ internal fun TmTableDisabledEmptyCard(
                 shape = RoundedCornerShape(9.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text("ডেটা টেবিল চালু করুন", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("ছক (টেবিল) চালু করুন", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
     }
@@ -117,13 +117,13 @@ internal fun TemplateMakerRowsTab(
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!template.showTable) {
             TmTableDisabledEmptyCard(
-                message = "এই টেমপ্লেটে ডেটা টেবিল বন্ধ আছে। সারি এডিট করতে টেবিল চালু করুন (অথবা প্রত্যয়ন পত্রের জন্য 'লেখা' ট্যাব ব্যবহার করুন)।",
+                message = "এই টেমপ্লেটে ছক (টেবিল) বন্ধ আছে। সারি বদলাতে ছক চালু করুন (অথবা প্রত্যয়ন পত্রের জন্য 'লেখা' ট্যাবে যান)।",
                 onEnableTable = onEnableTable
             )
             return
         }
         val summary = buildList {
-            add("${bn(docSpec.rows.size.toString())} চালু")
+            add("${bn(docSpec.rows.size.toString())} দেখানো")
             if (docSpec.excludedRowCount > 0) add("${bn(docSpec.excludedRowCount.toString())} বাদ")
             if (template.customRows.isNotEmpty()) add("${bn(template.customRows.size.toString())} নতুন")
         }.joinToString(" · ")
@@ -154,10 +154,10 @@ internal fun TemplateMakerColumnsTab(
     onRequestConfirm: (TmConfirmAction) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!template.showTable) {
             TmTableDisabledEmptyCard(
-                message = "এই টেমপ্লেটে ডেটা টেবিল বন্ধ আছে। কলাম সাজাতে বা নতুন কলাম যোগ করতে টেবিল চালু করুন।",
+                message = "এই টেমপ্লেটে ছক (টেবিল) বন্ধ আছে। কলাম সাজাতে বা নতুন কলাম যোগ করতে ছক চালু করুন।",
                 onEnableTable = onEnableTable
             )
             return
@@ -182,7 +182,7 @@ internal fun TemplateMakerColumnsTab(
         }.joinToString(" · ")
 
         TmCollapsibleGroupCard(
-            title = "কলাম ব্যবস্থাপনা",
+            title = "কলামের তালিকা (উপরের ঘর)",
             summary = colSummary,
             icon = Icons.Rounded.ViewColumn,
             badgeText = "${bn(visibleCount.toString())}/${bn(cols.size.toString())}",
@@ -233,10 +233,10 @@ internal fun TemplateMakerColumnsTab(
                                 ) {
                                     Text(
                                         text = when {
-                                            !col.visible -> "লুকানো (বাদ দেওয়া)"
+                                            !col.visible -> "বাদ দেওয়া"
                                             isMapped -> "অটো: $fieldLabel"
-                                            col.defaultValue.isNotBlank() -> "স্থির: ${col.defaultValue}"
-                                            else -> "ফাঁকা (হাতে পূরণ)"
+                                            col.defaultValue.isNotBlank() -> "সব ঘরে: ${col.defaultValue}"
+                                            else -> "ফাঁকা (হাতে লিখুন)"
                                         },
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -256,7 +256,7 @@ internal fun TemplateMakerColumnsTab(
                                         onRequestConfirm(
                                             TmConfirmAction(
                                                 title = "কলামটি বাদ দেবেন?",
-                                                message = "\"${col.header.ifBlank { "কলাম ${bn((idx + 1).toString())}" }}\" কলামটি PDF থেকে লুকানো হবে (পরে ফিরিয়ে আনা যাবে)।",
+                                                message = "\"${col.header.ifBlank { "কলাম ${bn((idx + 1).toString())}" }}\" ছক থেকে বাদ দেওয়া হবে (পরে আবার ফিরিয়ে আনা যাবে)।",
                                                 confirmLabel = "বাদ দিন",
                                                 isDestructive = true,
                                                 onConfirm = { updateCol { it.copy(visible = false) } }
@@ -275,7 +275,7 @@ internal fun TemplateMakerColumnsTab(
                             }
                             Icon(
                                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (expanded) "সংকুচিত করুন" else "সম্পাদনা করুন",
+                                contentDescription = if (expanded) "বন্ধ করুন" else "এডিট করুন",
                                 tint = SlateMuted,
                                 modifier = Modifier.padding(end = 6.dp).size(19.dp)
                             )
@@ -291,7 +291,7 @@ internal fun TemplateMakerColumnsTab(
                                 OutlinedTextField(
                                     value = col.header,
                                     onValueChange = { txt -> updateCol { it.copy(header = txt) } },
-                                    label = { Text("কলাম শিরোনাম", fontSize = 11.5.sp) },
+                                    label = { Text("কলামের নাম", fontSize = 11.5.sp) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -307,21 +307,21 @@ internal fun TemplateMakerColumnsTab(
                                     OutlinedTextField(
                                         value = col.defaultValue,
                                         onValueChange = { txt -> updateCol { it.copy(defaultValue = txt) } },
-                                        label = { Text("ডিফল্ট মান / টোকেন (ঐচ্ছিক)", fontSize = 11.sp) },
-                                        placeholder = { Text("যেমন: ১০০ বা {{year}} বা ফাঁকা", fontSize = 11.sp) },
+                                        label = { Text("সব ঘরে একই লেখা (ঐচ্ছিক)", fontSize = 11.sp) },
+                                        placeholder = { Text("যেমন: ১০০ বা ফাঁকা রাখুন", fontSize = 11.sp) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                                 SummarySegmentedRow(
-                                    label = "অ্যালাইনমেন্ট",
+                                    label = "লেখার অবস্থান",
                                     options = TemplateAlign.BASIC_3,
                                     selected = if (col.align == TemplateAlign.JUSTIFY) TemplateAlign.LEFT else col.align,
                                     optionLabel = { it.labelBn },
                                     onSelect = { a -> updateCol { it.copy(align = a) } }
                                 )
                                 SummaryStepperRow(
-                                    label = "আপেক্ষিক প্রস্থ",
+                                    label = "কলাম কতটুকু চওড়া",
                                     valueText = bn(String.format(Locale.US, "%.1f", col.widthWeight)),
                                     onDecrement = {
                                         val next = (((col.widthWeight - 0.2f) * 10f).roundToInt() / 10f).coerceAtLeast(0.4f)
@@ -335,13 +335,13 @@ internal fun TemplateMakerColumnsTab(
                                     canIncrement = col.widthWeight < 4.95f
                                 )
                                 SummarySwitchRow(
-                                    title = "লেখা বোল্ড (Bold)",
+                                    title = "লেখা মোটা করুন",
                                     checked = col.bold,
                                     onCheckedChange = { b -> updateCol { it.copy(bold = b) } }
                                 )
                                 if (template.showTotalRow) {
                                     CompactOptionDropdown(
-                                        label = "মোট সারির হিসাব",
+                                        label = "নিচের 'মোট' ঘরে কী দেখাবে",
                                         valueText = col.totalMode.labelBn,
                                         options = TemplateTotalMode.entries,
                                         isSelected = { it == col.totalMode },
@@ -352,7 +352,7 @@ internal fun TemplateMakerColumnsTab(
                                         OutlinedTextField(
                                             value = col.totalCustomText,
                                             onValueChange = { txt -> updateCol { it.copy(totalCustomText = txt) } },
-                                            label = { Text("নিজস্ব মোট লেখা", fontSize = 11.5.sp) },
+                                            label = { Text("নিজের মতো লেখা", fontSize = 11.5.sp) },
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -448,13 +448,13 @@ internal fun TemplateMakerColumnsTab(
                     onClick = {
                         onRequestConfirm(
                             TmConfirmAction(
-                                title = "সব লুকানো কলাম দেখাবেন?",
-                                message = "${bn(docSpec.hiddenColumnCount.toString())}টি লুকানো কলাম আবার চালু করা হবে।",
+                                title = "বাদ দেওয়া সব কলাম ফেরাবেন?",
+                                message = "বাদ দেওয়া ${bn(docSpec.hiddenColumnCount.toString())}টি কলাম আবার ছকে যোগ হবে।",
                                 confirmLabel = "ফিরিয়ে আনুন",
                                 isDestructive = false,
                                 onConfirm = {
                                     onUpdateTemplate(template.copy(columns = cols.map { it.copy(visible = true) }))
-                                    onShowMessage("সব লুকানো কলাম ফিরিয়ে আনা হয়েছে")
+                                    onShowMessage("বাদ দেওয়া সব কলাম ফিরিয়ে আনা হয়েছে")
                                 }
                             )
                         )
@@ -463,15 +463,15 @@ internal fun TemplateMakerColumnsTab(
                 ) {
                     Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("সব লুকানো কলাম দেখান (${bn(docSpec.hiddenColumnCount.toString())})", fontSize = 11.5.sp)
+                    Text("বাদ দেওয়া সব কলাম ফেরান (${bn(docSpec.hiddenColumnCount.toString())})", fontSize = 11.5.sp)
                 }
             }
         }
 
         if (cols.size >= 2) {
             TmCollapsibleGroupCard(
-                title = "যুক্ত হেডার (Merged)",
-                summary = if (template.headerGroups.isEmpty()) "কোনো গ্রুপ নেই" else "${bn(template.headerGroups.size.toString())}টি গ্রুপ",
+                title = "একাধিক কলামের এক শিরোনাম",
+                summary = if (template.headerGroups.isEmpty()) "উপরে একত্র শিরোনাম যোগ করুন" else "${bn(template.headerGroups.size.toString())}টি শিরোনাম",
                 icon = Icons.Rounded.ViewWeek,
                 badgeText = if (template.headerGroups.isEmpty()) null else bn(template.headerGroups.size.toString()),
                 expanded = expandGroups,
@@ -492,8 +492,8 @@ internal fun TemplateMakerColumnsTab(
                             onClick = {
                                 onRequestConfirm(
                                     TmConfirmAction(
-                                        title = "যুক্ত হেডার মুছবেন?",
-                                        message = "\"${g.label}\" গ্রুপটি মুছে ফেলা হবে।",
+                                        title = "একত্র শিরোনাম মুছবেন?",
+                                        message = "\"${g.label}\" শিরোনামটি মুছে ফেলা হবে।",
                                         confirmLabel = "মুছুন",
                                         isDestructive = true,
                                         onConfirm = {
@@ -503,14 +503,14 @@ internal fun TemplateMakerColumnsTab(
                                 )
                             }
                         ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "গ্রুপ মুছুন", tint = RoseDanger, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "শিরোনাম মুছুন", tint = RoseDanger, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
                 OutlinedTextField(
                     value = newGroupLabel,
                     onValueChange = { newGroupLabel = it },
-                    label = { Text("নতুন গ্রুপ শিরোনাম", fontSize = 11.5.sp) },
+                    label = { Text("একত্র শিরোনামের নাম", fontSize = 11.5.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -518,7 +518,7 @@ internal fun TemplateMakerColumnsTab(
                 val maxSpan = (cols.size - safeStart).coerceAtLeast(2)
                 val safeSpan = newGroupSpan.coerceIn(2, maxSpan)
                 SummaryStepperRow(
-                    label = "শুরুর কলাম",
+                    label = "কোন কলাম থেকে শুরু",
                     valueText = bn((safeStart + 1).toString()),
                     onDecrement = { newGroupStart = (safeStart - 1).coerceAtLeast(0) },
                     onIncrement = { newGroupStart = (safeStart + 1).coerceAtMost(cols.size - 2) },
@@ -526,7 +526,7 @@ internal fun TemplateMakerColumnsTab(
                     canIncrement = safeStart < cols.size - 2
                 )
                 SummaryStepperRow(
-                    label = "কয়টি কলাম যুক্ত হবে",
+                    label = "কয়টি কলাম মিলে হবে",
                     valueText = bn(safeSpan.toString()),
                     onDecrement = { newGroupSpan = (safeSpan - 1).coerceAtLeast(2) },
                     onIncrement = { newGroupSpan = (safeSpan + 1).coerceAtMost(maxSpan) },
@@ -542,7 +542,7 @@ internal fun TemplateMakerColumnsTab(
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
-                    Text("+ যুক্ত হেডার যোগ করুন", fontSize = 12.sp)
+                    Text("+ একত্র শিরোনাম যোগ করুন", fontSize = 12.sp)
                 }
             }
         }

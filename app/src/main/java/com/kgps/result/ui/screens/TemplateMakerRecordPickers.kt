@@ -18,10 +18,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
@@ -224,7 +224,7 @@ internal fun TmStudentPickerDialog(
                         onRequestConfirm(
                             TmConfirmAction(
                                 title = "শিক্ষার্থী নির্বাচন বাতিল করবেন?",
-                                message = "নির্বাচিত শিক্ষার্থী সরিয়ে দিলে শিক্ষার্থী-সম্পর্কিত টোকেনগুলো ফাঁকা বা নমুনা মানে ফিরে যাবে।",
+                                message = "নির্বাচিত শিক্ষার্থী সরিয়ে দিলে তার নাম ও তথ্য ফাঁকা বা আগের মতো হয়ে যাবে।",
                                 confirmLabel = "বাতিল করুন",
                                 isDestructive = true,
                                 onConfirm = {
@@ -305,7 +305,7 @@ internal fun TmSurveyChildPickerDialog(
 
                 if (filtered.isEmpty()) {
                     Text(
-                        text = if (children.isEmpty()) "শিশু জরিপে কোনো রেকর্ড সংরক্ষিত নেই।" else "কোনো রেকর্ড খুঁজে পাওয়া যায়নি।",
+                        text = if (children.isEmpty()) "শিশু জরিপে এখনো কোনো তথ্য যোগ করা হয়নি।" else "কোনো শিশুর তথ্য পাওয়া যায়নি।",
                         fontSize = 12.sp,
                         color = SlateMuted,
                         modifier = Modifier.padding(vertical = 12.dp)
@@ -377,7 +377,7 @@ internal fun TmSurveyChildPickerDialog(
                         onRequestConfirm(
                             TmConfirmAction(
                                 title = "শিশু নির্বাচন বাতিল করবেন?",
-                                message = "নির্বাচিত জরিপ শিশু সরিয়ে দিলে জরিপ-সম্পর্কিত টোকেনগুলো ফাঁকা বা নমুনা মানে ফিরে যাবে।",
+                                message = "নির্বাচিত শিশু সরিয়ে দিলে তার তথ্য ফাঁকা বা আগের মতো হয়ে যাবে।",
                                 confirmLabel = "বাতিল করুন",
                                 isDestructive = true,
                                 onConfirm = {
@@ -428,16 +428,21 @@ internal fun TmTokenPickerDialog(
         modifier = Modifier.testTag("template_maker_token_picker_dialog"),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.Code, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(20.dp))
-                Text("অটো-ফিল টোকেন বসান", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateText)
+                Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(21.dp))
+                Text("স্বয়ংক্রিয় তথ্য যোগ করুন", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = SlateText)
             }
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "যেকোনো একটি বেছে নিলে প্রিন্টের সময় অ্যাপ থেকে আসল তথ্য নিজেই বসে যাবে।",
+                    fontSize = 11.5.sp,
+                    color = SlateMuted
+                )
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("টোকেন খুঁজুন (যেমন: পিতা, রোল)", fontSize = 11.sp) },
+                    label = { Text("তথ্য খুঁজুন (যেমন: পিতার নাম, রোল)", fontSize = 11.sp) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -468,18 +473,18 @@ internal fun TmTokenPickerDialog(
                     )
                 }
                 if (filtered.isEmpty()) {
-                    Text("কোনো টোকেন পাওয়া যায়নি।", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.padding(vertical = 10.dp))
+                    Text("কোনো তথ্য পাওয়া যায়নি।", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.padding(vertical = 10.dp))
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 290.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         items(filtered, key = { it.key }) { info ->
                             val tokenText = "{{${info.key}}}"
                             Surface(
                                 color = IndigoSoft.copy(alpha = 0.55f),
                                 border = BorderStroke(1.dp, SlateOutline),
-                                shape = RoundedCornerShape(9.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
@@ -488,17 +493,18 @@ internal fun TmTokenPickerDialog(
                                     }
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(info.labelBn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                                        Text(tokenText, fontSize = 10.sp, color = IndigoOffice)
+                                        Text(info.labelBn, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                                        Text(info.group?.labelBn ?: "পৃষ্ঠা নম্বর", fontSize = 10.sp, color = SlateMuted)
                                     }
                                     Text(
-                                        text = info.group?.labelBn ?: "পৃষ্ঠা",
-                                        fontSize = 9.5.sp,
-                                        color = SlateMuted,
+                                        text = "যোগ করুন",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = IndigoOffice,
                                         maxLines = 1
                                     )
                                 }

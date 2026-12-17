@@ -19,9 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -63,6 +63,7 @@ import com.kgps.result.Settings
 import com.kgps.result.TemplateAlign
 import com.kgps.result.TemplateDocumentSpec
 import com.kgps.result.TemplateHeaderLine
+import com.kgps.result.TemplateMakerDataBindings
 import com.kgps.result.TemplateMetaItem
 import com.kgps.result.TemplateMetaRow
 import com.kgps.result.TemplateSignatureSlot
@@ -79,8 +80,6 @@ import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
-import java.util.Locale
-import kotlin.math.roundToInt
 
 private fun <T> List<T>.swapAt(i: Int, j: Int): List<T> {
     if (i !in indices || j !in indices || i == j) return this
@@ -108,15 +107,15 @@ internal fun TemplateMakerHeaderTab(
 
     val allExpanded = expandPad && expandHeader && expandTitle && expandMeta
     val padSummary = if (!template.showHeader) {
-        "হেডার লুকানো আছে"
+        "প্যাড বন্ধ আছে"
     } else {
         val logoCount = (if (template.showLeftLogo) 1 else 0) + (if (template.showRightLogo) 1 else 0)
-        "${bn(logoCount.toString())}টি সিল/লোগো · ${if (template.showPadDivider) "দাগ চালু" else "দাগ বন্ধ"}"
+        "${bn(logoCount.toString())}টি সিল · ${if (template.showPadDivider) "দাগ চালু" else "দাগ বন্ধ"}"
     }
 
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TmTabExpandBar(
-            hint = "প্যাড, সিল, হেডার, শিরোনাম ও তথ্য-লাইন",
+            hint = "উপরের প্যাড, সিল, শিরোনাম ও তারিখ সাজান",
             allExpanded = allExpanded,
             onToggleAll = {
                 val next = !allExpanded
@@ -125,7 +124,7 @@ internal fun TemplateMakerHeaderTab(
         )
 
         TmCollapsibleGroupCard(
-            title = "প্যাড হেডার, সিল ও দাগ",
+            title = "প্যাড, সিল ও দাগ",
             summary = padSummary,
             badgeText = if (template.showHeader) "চালু" else "বন্ধ",
             badgeBg = if (template.showHeader) TealSoft else SlateBg,
@@ -136,13 +135,13 @@ internal fun TemplateMakerHeaderTab(
             testTag = "template_maker_group_pad_header"
         ) {
             SummarySwitchRow(
-                title = "উপরের হেডার অংশ দেখান",
+                title = "উপরের স্কুলের নাম ও সিল দেখান",
                 checked = template.showHeader,
                 onCheckedChange = { onUpdateTemplate(template.copy(showHeader = it)) }
             )
             if (template.showHeader) {
                 SummarySegmentedRow(
-                    label = "সিল/লোগোর রঙ",
+                    label = "সিল ও লোগোর রঙ",
                     options = ResultSummaryLogoColorMode.entries,
                     selected = template.logoColorMode,
                     optionLabel = { it.labelBn },
@@ -181,7 +180,7 @@ internal fun TemplateMakerHeaderTab(
                 if (template.showLeftLogo || template.showRightLogo) {
                     SummaryStepperRow(
                         label = "সিল / লোগোর আকার",
-                        valueText = "${bn(template.safeLogoSizePt.roundToInt().toString())} pt",
+                        valueText = tmNum(template.safeLogoSizePt),
                         onDecrement = { onUpdateTemplate(template.copy(logoSizePt = (template.safeLogoSizePt - 4f).coerceAtLeast(28f))) },
                         onIncrement = { onUpdateTemplate(template.copy(logoSizePt = (template.safeLogoSizePt + 4f).coerceAtMost(88f))) },
                         canDecrement = template.safeLogoSizePt > 28.5f,
@@ -189,7 +188,7 @@ internal fun TemplateMakerHeaderTab(
                     )
                 }
                 SummarySwitchRow(
-                    title = "হেডারের নিচে কালো দাগ (প্যাড)",
+                    title = "নিচে কালো দাগ (প্যাডের মতো)",
                     checked = template.showPadDivider,
                     onCheckedChange = { onUpdateTemplate(template.copy(showPadDivider = it)) }
                 )
@@ -204,8 +203,8 @@ internal fun TemplateMakerHeaderTab(
                     )
                 }
                 SummaryStepperRow(
-                    label = "দাগের পরের স্পেস",
-                    valueText = "${bn(template.safePadDividerGapBelowPt.roundToInt().toString())} pt",
+                    label = "দাগের নিচে ফাঁকা জায়গা",
+                    valueText = tmNum(template.safePadDividerGapBelowPt),
                     onDecrement = { onUpdateTemplate(template.copy(padDividerGapBelowPt = (template.safePadDividerGapBelowPt - 4f).coerceAtLeast(4f))) },
                     onIncrement = { onUpdateTemplate(template.copy(padDividerGapBelowPt = (template.safePadDividerGapBelowPt + 4f).coerceAtMost(80f))) },
                     canDecrement = template.safePadDividerGapBelowPt > 4.5f,
@@ -215,8 +214,8 @@ internal fun TemplateMakerHeaderTab(
         }
 
         TmCollapsibleGroupCard(
-            title = "হেডার লাইন (দাগের উপরে)",
-            summary = if (!template.showHeader) "হেডার বন্ধ আছে" else docSpec.headerLines.firstOrNull()?.text?.ifBlank { "খালি লাইন" } ?: "কোনো লাইন নেই",
+            title = "উপরের লেখা (দাগের উপরে)",
+            summary = if (!template.showHeader) "প্যাড বন্ধ আছে" else docSpec.headerLines.firstOrNull()?.text?.ifBlank { "খালি লাইন" } ?: "কোনো লাইন নেই",
             badgeText = if (!template.showHeader) "বন্ধ" else bn(template.headerLines.size.toString()),
             badgeBg = if (template.showHeader) TealSoft else SlateBg,
             badgeFg = if (template.showHeader) TealDark else SlateMuted,
@@ -227,7 +226,7 @@ internal fun TemplateMakerHeaderTab(
         ) {
             if (!template.showHeader) {
                 SummarySwitchRow(
-                    title = "উপরের হেডার অংশ চালু করুন",
+                    title = "উপরের স্কুলের নাম ও সিল চালু করুন",
                     checked = false,
                     onCheckedChange = { onUpdateTemplate(template.copy(showHeader = it)) }
                 )
@@ -256,14 +255,14 @@ internal fun TemplateMakerHeaderTab(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("হেডার লাইন যোগ করুন", fontSize = 12.sp)
+                        Text("উপরে নতুন লাইন যোগ করুন", fontSize = 12.sp)
                     }
                 }
             }
         }
 
         TmCollapsibleGroupCard(
-            title = "শিরোনাম লাইন (দাগের নিচে)",
+            title = "মূল শিরোনাম (দাগের নিচে)",
             summary = docSpec.titleLines.firstOrNull()?.text?.ifBlank { "খালি শিরোনাম" } ?: "কোনো শিরোনাম নেই",
             badgeText = bn(template.titleLines.size.toString()),
             icon = Icons.Rounded.Subject,
@@ -295,14 +294,14 @@ internal fun TemplateMakerHeaderTab(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("শিরোনাম যোগ করুন", fontSize = 12.sp)
+                    Text("নতুন শিরোনাম যোগ করুন", fontSize = 12.sp)
                 }
             }
         }
 
         TmCollapsibleGroupCard(
-            title = "তথ্য-লাইন (স্মারক / তারিখ / শ্রেণি)",
-            summary = if (template.metaRows.isEmpty()) "পাশাপাশি তথ্য যোগ করুন" else "${bn(template.metaRows.size.toString())}টি সারি",
+            title = "ছোট তথ্য সারি (স্মারক / তারিখ / শ্রেণি)",
+            summary = if (template.metaRows.isEmpty()) "স্মারক নং, তারিখ বা শ্রেণি পাশাপাশি লিখুন" else "${bn(template.metaRows.size.toString())}টি সারি",
             badgeText = bn(template.metaRows.size.toString()),
             icon = Icons.Rounded.Info,
             expanded = expandMeta,
@@ -332,7 +331,7 @@ internal fun TemplateMakerHeaderTab(
                                 onClick = {
                                     onRequestConfirm(
                                         TmConfirmAction(
-                                            title = "তথ্য-লাইন সারি মুছবেন?",
+                                            title = "তথ্য সারি মুছবেন?",
                                             message = "সারি ${bn((rIdx + 1).toString())} মুছে ফেলা হবে।",
                                             confirmLabel = "মুছুন",
                                             isDestructive = true,
@@ -347,8 +346,8 @@ internal fun TemplateMakerHeaderTab(
                             }
                         }
                         SummaryStepperRow(
-                            label = "ফন্ট সাইজ",
-                            valueText = "${bn(String.format(Locale.US, "%.1f", row.fontPt.coerceIn(6.5f, 18f)))} pt",
+                            label = "লেখার আকার",
+                            valueText = tmNum(row.fontPt.coerceIn(6.5f, 18f), 1),
                             onDecrement = { updateRow { r -> r.copy(fontPt = (r.fontPt - 0.5f).coerceAtLeast(6.5f)) } },
                             onIncrement = { updateRow { r -> r.copy(fontPt = (r.fontPt + 0.5f).coerceAtMost(18f)) } },
                             canDecrement = row.fontPt > 6.7f,
@@ -356,7 +355,7 @@ internal fun TemplateMakerHeaderTab(
                         )
                         SummaryStepperRow(
                             label = "উপরে ফাঁকা",
-                            valueText = "${bn(row.spaceBeforePt.roundToInt().toString())} pt",
+                            valueText = tmNum(row.spaceBeforePt),
                             onDecrement = { updateRow { r -> r.copy(spaceBeforePt = (r.spaceBeforePt - 2f).coerceAtLeast(0f)) } },
                             onIncrement = { updateRow { r -> r.copy(spaceBeforePt = (r.spaceBeforePt + 2f).coerceAtMost(48f)) } },
                             canDecrement = row.spaceBeforePt > 0.5f,
@@ -364,7 +363,7 @@ internal fun TemplateMakerHeaderTab(
                         )
                         SummaryStepperRow(
                             label = "নিচে ফাঁকা",
-                            valueText = "${bn(row.spaceAfterPt.roundToInt().toString())} pt",
+                            valueText = tmNum(row.spaceAfterPt),
                             onDecrement = { updateRow { r -> r.copy(spaceAfterPt = (r.spaceAfterPt - 2f).coerceAtLeast(0f)) } },
                             onIncrement = { updateRow { r -> r.copy(spaceAfterPt = (r.spaceAfterPt + 2f).coerceAtMost(48f)) } },
                             canDecrement = row.spaceAfterPt > 0.5f,
@@ -385,19 +384,19 @@ internal fun TemplateMakerHeaderTab(
                                         OutlinedTextField(
                                             value = item.label,
                                             onValueChange = { lbl -> updateItem { it.copy(label = lbl) } },
-                                            label = { Text("লেবেল", fontSize = 10.sp) },
+                                            label = { Text("নাম", fontSize = 10.sp) },
                                             singleLine = true,
                                             modifier = Modifier.weight(0.85f)
                                         )
                                         OutlinedTextField(
                                             value = item.valueTemplate,
                                             onValueChange = { vt -> updateItem { it.copy(valueTemplate = vt) } },
-                                            label = { Text("মান / টোকেন", fontSize = 10.sp) },
+                                            label = { Text("তথ্য / লেখা", fontSize = 10.sp) },
                                             singleLine = true,
                                             modifier = Modifier.weight(1.15f)
                                         )
                                         IconButton(onClick = { tokenPickerTarget = rIdx to iIdx }) {
-                                            Icon(Icons.Rounded.Code, contentDescription = "টোকেন যোগ", tint = IndigoOffice, modifier = Modifier.size(17.dp))
+                                            Icon(Icons.Rounded.AddCircleOutline, contentDescription = "স্বয়ংক্রিয় তথ্য যোগ করুন", tint = IndigoOffice, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                     Row(
@@ -405,9 +404,9 @@ internal fun TemplateMakerHeaderTab(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        TmMiniToggleChip("লেবেল B", item.boldLabel) { updateItem { it.copy(boldLabel = !it.boldLabel) } }
-                                        TmMiniToggleChip("মান B", item.boldValue) { updateItem { it.copy(boldValue = !it.boldValue) } }
-                                        TmMiniToggleChip("মান U", item.underlineValue) { updateItem { it.copy(underlineValue = !it.underlineValue) } }
+                                        TmMiniToggleChip("নাম মোটা", item.boldLabel) { updateItem { it.copy(boldLabel = !it.boldLabel) } }
+                                        TmMiniToggleChip("তথ্য মোটা", item.boldValue) { updateItem { it.copy(boldValue = !it.boldValue) } }
+                                        TmMiniToggleChip("নিচে দাগ", item.underlineValue) { updateItem { it.copy(underlineValue = !it.underlineValue) } }
                                         TmMiniToggleChip(tmAlignShortBn(item.align), true) {
                                             updateItem { it.copy(align = tmAlignNextBasic(it.align)) }
                                         }
@@ -441,7 +440,7 @@ internal fun TemplateMakerHeaderTab(
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("নতুন তথ্য যোগ", fontSize = 11.5.sp)
+                                Text("পাশে আরেকটি তথ্য", fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -462,7 +461,7 @@ internal fun TemplateMakerHeaderTab(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("তথ্য-লাইন সারি যোগ করুন", fontSize = 12.sp)
+                    Text("নতুন তথ্য সারি যোগ করুন", fontSize = 12.sp)
                 }
             }
         }
@@ -498,9 +497,9 @@ internal fun TemplateMakerTextTab(
     var expandIntro by rememberSaveable { mutableStateOf(true) }
     var expandClosing by rememberSaveable { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TmTabExpandBar(
-            hint = "ডক্স এডিটরের মতো লেখা, সাইজ ও প্যারাগ্রাফ",
+            hint = "মূল লেখা, আকার ও সাজসজ্জা পরিবর্তন করুন",
             allExpanded = expandIntro && expandClosing,
             onToggleAll = {
                 val next = !(expandIntro && expandClosing)
@@ -509,7 +508,7 @@ internal fun TemplateMakerTextTab(
         )
 
         TmTextBlocksGroup(
-            title = "উপরের অনুচ্ছেদ / বিবরণ",
+            title = "উপরের লেখা / বিবরণ",
             icon = Icons.Rounded.Notes,
             expanded = expandIntro,
             onToggle = { expandIntro = !expandIntro },
@@ -524,7 +523,7 @@ internal fun TemplateMakerTextTab(
         )
 
         TmTextBlocksGroup(
-            title = "নিচের অনুচ্ছেদ / বিবরণ",
+            title = "নিচের লেখা / বিবরণ",
             icon = Icons.Rounded.ShortText,
             expanded = expandClosing,
             onToggle = { expandClosing = !expandClosing },
@@ -555,9 +554,16 @@ private fun TmTextBlocksGroup(
     onChange: (List<TemplateTextBlock>) -> Unit,
     onRequestConfirm: (TmConfirmAction) -> Unit
 ) {
+    val firstResolved = remember(blocks, resolvedPlaceholders) {
+        val raw = blocks.firstOrNull()?.text ?: return@remember "কোনো লেখা নেই"
+        TemplateMakerDataBindings.resolvePlaceholders(raw, resolvedPlaceholders)
+            .replace("\n", " ")
+            .trim()
+            .ifBlank { "খালি অনুচ্ছেদ" }
+    }
     TmCollapsibleGroupCard(
         title = title,
-        summary = blocks.firstOrNull()?.text?.replace("\n", " ")?.trim()?.ifBlank { "খালি অনুচ্ছেদ" } ?: "কোনো অনুচ্ছেদ নেই",
+        summary = firstResolved,
         badgeText = if (blocks.isEmpty()) null else bn(blocks.size.toString()),
         icon = icon,
         expanded = expanded,
@@ -618,9 +624,9 @@ internal fun TemplateMakerSignatureTab(
     var expandSig by rememberSaveable { mutableStateOf(true) }
     var expandFooter by rememberSaveable { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TmTabExpandBar(
-            hint = "স্বাক্ষর, সিল, ফুটার ও পৃষ্ঠা নম্বর",
+            hint = "স্বাক্ষর, সিল, নিচের লেখা ও পৃষ্ঠা নম্বর",
             allExpanded = expandSig && expandFooter,
             onToggleAll = {
                 val next = !(expandSig && expandFooter)
@@ -629,7 +635,7 @@ internal fun TemplateMakerSignatureTab(
         )
 
         TmCollapsibleGroupCard(
-            title = "স্বাক্ষর ও সিল অংশ",
+            title = "স্বাক্ষর ও সিল",
             summary = if (!template.showSignatures) "বন্ধ করা আছে" else template.signatureSlots.joinToString(", ") { it.title.ifBlank { "স্বাক্ষর" } }.ifBlank { "কোনো স্বাক্ষর নেই" },
             badgeText = if (!template.showSignatures) "বন্ধ" else bn(template.signatureSlots.size.toString()),
             badgeBg = if (template.showSignatures) TealSoft else SlateBg,
@@ -640,14 +646,14 @@ internal fun TemplateMakerSignatureTab(
             testTag = "template_maker_group_signatures"
         ) {
             SummarySwitchRow(
-                title = "স্বাক্ষর অংশ দেখান",
+                title = "স্বাক্ষর দেখান",
                 checked = template.showSignatures,
                 onCheckedChange = { onUpdateTemplate(template.copy(showSignatures = it)) }
             )
             if (template.showSignatures) {
                 SummaryStepperRow(
-                    label = "স্বাক্ষরের উপরের দূরত্ব",
-                    valueText = "${bn(template.safeSignatureTopGapPt.roundToInt().toString())} pt",
+                    label = "স্বাক্ষরের উপরে ফাঁকা জায়গা",
+                    valueText = tmNum(template.safeSignatureTopGapPt),
                     onDecrement = { onUpdateTemplate(template.copy(signatureTopGapPt = (template.safeSignatureTopGapPt - 6f).coerceAtLeast(18f))) },
                     onIncrement = { onUpdateTemplate(template.copy(signatureTopGapPt = (template.safeSignatureTopGapPt + 6f).coerceAtMost(160f))) },
                     canDecrement = template.safeSignatureTopGapPt > 19f,
@@ -685,7 +691,7 @@ internal fun TemplateMakerSignatureTab(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("স্বাক্ষরের স্থান যোগ করুন", fontSize = 12.sp)
+                        Text("স্বাক্ষরের জায়গা যোগ করুন", fontSize = 12.sp)
                     }
                 }
                 OutlinedButton(
@@ -694,15 +700,15 @@ internal fun TemplateMakerSignatureTab(
                 ) {
                     Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("স্বাক্ষর হাব খুলুন", fontSize = 12.sp)
+                    Text("স্বাক্ষর সংরক্ষণ / বদলান", fontSize = 12.sp)
                 }
             }
         }
 
         val footerActive = template.showFooter || template.showPageNumbers
         TmCollapsibleGroupCard(
-            title = "ফুটার ও পৃষ্ঠা নম্বর",
-            summary = if (footerActive) "ফুটার: ${if (template.showFooter) "চালু" else "বন্ধ"} · পৃষ্ঠা নং: ${if (template.showPageNumbers) "চালু" else "বন্ধ"}" else "সব বন্ধ আছে",
+            title = "নিচের লেখা ও পৃষ্ঠা নম্বর",
+            summary = if (footerActive) "নিচের লেখা: ${if (template.showFooter) "চালু" else "বন্ধ"} · পৃষ্ঠা নং: ${if (template.showPageNumbers) "চালু" else "বন্ধ"}" else "সব বন্ধ আছে",
             badgeText = if (footerActive) "চালু" else "বন্ধ",
             badgeBg = if (footerActive) TealSoft else SlateBg,
             badgeFg = if (footerActive) TealDark else SlateMuted,
@@ -712,26 +718,26 @@ internal fun TemplateMakerSignatureTab(
             testTag = "template_maker_group_footer"
         ) {
             SummarySwitchRow(
-                title = "ফুটার দেখান",
+                title = "পৃষ্ঠার নিচে লেখা দেখান",
                 checked = template.showFooter,
                 onCheckedChange = { onUpdateTemplate(template.copy(showFooter = it)) }
             )
             SummarySwitchRow(
-                title = "স্বয়ংক্রিয় পৃষ্ঠা নম্বর",
+                title = "নিজে থেকে পৃষ্ঠা নম্বর দিন",
                 checked = template.showPageNumbers,
                 onCheckedChange = { onUpdateTemplate(template.copy(showPageNumbers = it)) }
             )
             if (footerActive) {
                 SummaryStepperRow(
-                    label = "ফুটার ফন্ট সাইজ",
-                    valueText = "${bn(String.format(Locale.US, "%.1f", template.safeFooterFontPt))} pt",
+                    label = "লেখার আকার",
+                    valueText = tmNum(template.safeFooterFontPt, 1),
                     onDecrement = { onUpdateTemplate(template.copy(footerFontPt = (template.safeFooterFontPt - 0.5f).coerceAtLeast(6.5f))) },
                     onIncrement = { onUpdateTemplate(template.copy(footerFontPt = (template.safeFooterFontPt + 0.5f).coerceAtMost(13f))) },
                     canDecrement = template.safeFooterFontPt > 6.7f,
                     canIncrement = template.safeFooterFontPt < 12.8f
                 )
                 SummarySwitchRow(
-                    title = "ফুটার লেখা বোল্ড",
+                    title = "লেখা মোটা করুন",
                     checked = template.footerBold,
                     onCheckedChange = { onUpdateTemplate(template.copy(footerBold = it)) }
                 )
@@ -740,21 +746,21 @@ internal fun TemplateMakerSignatureTab(
                 OutlinedTextField(
                     value = template.footerLeft,
                     onValueChange = { onUpdateTemplate(template.copy(footerLeft = it)) },
-                    label = { Text("বাম ফুটার", fontSize = 11.sp) },
+                    label = { Text("বাম পাশে", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = template.footerCenter,
                     onValueChange = { onUpdateTemplate(template.copy(footerCenter = it)) },
-                    label = { Text("মাঝের ফুটার", fontSize = 11.sp) },
+                    label = { Text("মাঝখানে", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = template.footerRight,
                     onValueChange = { onUpdateTemplate(template.copy(footerRight = it)) },
-                    label = { Text("ডান ফুটার (ফাঁকা = পৃষ্ঠা নং)", fontSize = 11.sp) },
+                    label = { Text("ডান পাশে (ফাঁকা = পৃষ্ঠা নম্বর)", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -825,7 +831,7 @@ private fun SignatureSlotCard(
                 }
                 Icon(
                     imageVector = if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (open) "সংকুচিত করুন" else "এডিট করুন",
+                    contentDescription = if (open) "বন্ধ করুন" else "এডিট করুন",
                     tint = SlateMuted,
                     modifier = Modifier.padding(end = 6.dp).size(18.dp)
                 )
@@ -860,7 +866,7 @@ private fun SignatureSlotCard(
                             modifier = Modifier.fillMaxWidth()
                         )
                         SummarySegmentedRow(
-                            label = "অ্যালাইনমেন্ট",
+                            label = "লেখার অবস্থান",
                             options = TemplateAlign.BASIC_3,
                             selected = if (slot.align == TemplateAlign.JUSTIFY) TemplateAlign.CENTER else slot.align,
                             optionLabel = { tmAlignShortBn(it) },
@@ -868,16 +874,16 @@ private fun SignatureSlotCard(
                         )
                         val safePt = slot.fontPt.coerceIn(6.5f, 16f)
                         SummaryStepperRow(
-                            label = "ফন্ট সাইজ",
-                            valueText = "${bn(String.format(Locale.US, "%.1f", safePt))} pt",
+                            label = "লেখার আকার",
+                            valueText = tmNum(safePt, 1),
                             onDecrement = { onChange(slot.copy(fontPt = (safePt - 0.5f).coerceAtLeast(6.5f))) },
                             onIncrement = { onChange(slot.copy(fontPt = (safePt + 0.5f).coerceAtMost(16f))) },
                             canDecrement = safePt > 6.7f,
                             canIncrement = safePt < 15.8f
                         )
-                        SummarySwitchRow(title = "শিরোনাম বোল্ড", checked = slot.boldTitle, onCheckedChange = { onChange(slot.copy(boldTitle = it)) })
-                        SummarySwitchRow(title = "নিচের লাইন ইটালিক", checked = slot.italicSubtitle, onCheckedChange = { onChange(slot.copy(italicSubtitle = it)) })
-                        SummarySwitchRow(title = "উপরে রেখা দেখান", checked = slot.showLine, onCheckedChange = { onChange(slot.copy(showLine = it)) })
+                        SummarySwitchRow(title = "শিরোনাম মোটা", checked = slot.boldTitle, onCheckedChange = { onChange(slot.copy(boldTitle = it)) })
+                        SummarySwitchRow(title = "নিচের লাইন বাঁকা", checked = slot.italicSubtitle, onCheckedChange = { onChange(slot.copy(italicSubtitle = it)) })
+                        SummarySwitchRow(title = "স্বাক্ষরের উপরে দাগ", checked = slot.showLine, onCheckedChange = { onChange(slot.copy(showLine = it)) })
                         SummarySwitchRow(title = "প্রধান শিক্ষকের স্বাক্ষরের ছবি", checked = slot.useHeadSignatureImage, onCheckedChange = { onChange(slot.copy(useHeadSignatureImage = it)) })
                         SummarySwitchRow(
                             title = "তারিখ দেখান",

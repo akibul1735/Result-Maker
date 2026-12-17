@@ -32,7 +32,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,14 +67,12 @@ internal fun TemplateMakerTemplatesTab(
     templates: List<SavedTemplate>,
     activeTemplate: SavedTemplate,
     isApiKeyConfigured: Boolean,
-    effectiveAiModel: String,
     isAnalyzing: Boolean,
     extraNote: String,
     documentEnhance: Boolean,
     focusScanRequest: Int,
     onExtraNoteChange: (String) -> Unit,
     onDocumentEnhanceChange: (Boolean) -> Unit,
-    onOpenModelPicker: () -> Unit,
     onPickPhoto: () -> Unit,
     onPickPdfOrFile: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -104,10 +101,10 @@ internal fun TemplateMakerTemplatesTab(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TmTabExpandBar(
-            hint = "সব পরিবর্তন অফলাইনে সংরক্ষিত হয়",
+            hint = "সব পরিবর্তন ফোনেই নিজে থেকে সংরক্ষণ হয়",
             allExpanded = allExpanded,
             onToggleAll = {
                 val target = !allExpanded
@@ -119,14 +116,14 @@ internal fun TemplateMakerTemplatesTab(
 
         // 1. AI Image / PDF Format Scanner
         TmCollapsibleGroupCard(
-            title = "ছবি / PDF থেকে AI স্ক্যান",
-            summary = if (isApiKeyConfigured) "মডেল: ${tmShortModelLabel(effectiveAiModel)}" else "API Key সেট করা নেই",
+            title = "ছবি বা PDF থেকে বানান",
+            summary = if (isApiKeyConfigured) "যেকোনো ফরমের ছবি বা PDF দিন" else "উপরের API বাটন থেকে চালু করুন",
             icon = Icons.Rounded.AutoAwesome,
             iconTint = IndigoOffice,
             iconBg = IndigoSoft,
-            badgeText = "AI",
-            badgeBg = IndigoSoft,
-            badgeFg = IndigoOffice,
+            badgeText = if (isApiKeyConfigured) "AI" else "বন্ধ",
+            badgeBg = if (isApiKeyConfigured) IndigoSoft else AmberBg,
+            badgeFg = if (isApiKeyConfigured) IndigoOffice else AmberNotice,
             expanded = expandAi,
             onToggle = { expandAi = !expandAi }
         ) {
@@ -139,7 +136,7 @@ internal fun TemplateMakerTemplatesTab(
                 ) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "ছবি দেখে ফরমেট তৈরি করতে আপনার API Key সেট করা প্রয়োজন। নিচের সংরক্ষিত বা খালি টেমপ্লেট সম্পূর্ণ অফলাইনে ব্যবহার করা যাবে।",
+                            text = "ছবি থেকে ফরমেট বানাতে উপরের API বাটন থেকে সংযোগ চালু করুন। নিচের রেডিমেড ছক অফলাইনেই ব্যবহার করা যাবে।",
                             fontSize = 11.5.sp,
                             color = SlateText
                         )
@@ -151,50 +148,23 @@ internal fun TemplateMakerTemplatesTab(
                         ) {
                             Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("API Key সেট করুন", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                            Text("API চালু করুন", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
                         }
                     }
                 }
             } else {
-                Surface(
-                    color = IndigoSoft.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.25f)),
-                    shape = RoundedCornerShape(9.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                            Text("ব্যবহৃত AI মডেল", fontSize = 9.5.sp, color = SlateMuted)
-                            Text(
-                                text = effectiveAiModel.ifBlank { "কোনো মডেল নির্বাচিত নেই" },
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = IndigoOffice,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        TextButton(onClick = onOpenModelPicker, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("বদলান / ফেচ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = IndigoOffice)
-                        }
-                    }
-                }
-
                 OutlinedTextField(
                     value = extraNote,
                     onValueChange = onExtraNoteChange,
-                    label = { Text("অতিরিক্ত নির্দেশনা (ঐচ্ছিক)", fontSize = 11.5.sp) },
-                    placeholder = { Text("যেমন: ৫ম শ্রেণির বৃত্তি তালিকা, ল্যান্ডস্কেপ", fontSize = 11.5.sp) },
+                    label = { Text("বাড়তি নির্দেশনা (ঐচ্ছিক)", fontSize = 11.5.sp) },
+                    placeholder = { Text("যেমন: ৫ম শ্রেণির তালিকা, আড়াআড়ি", fontSize = 11.5.sp) },
                     singleLine = true,
                     enabled = !isAnalyzing,
                     modifier = Modifier.fillMaxWidth().testTag("template_maker_ai_note_input")
                 )
 
                 SummarySwitchRow(
-                    title = "ছবি সোজা ও স্পষ্ট করুন",
+                    title = "ছবি সোজা ও পরিষ্কার করুন",
                     checked = documentEnhance,
                     onCheckedChange = { if (!isAnalyzing) onDocumentEnhanceChange(it) }
                 )
@@ -223,7 +193,7 @@ internal fun TemplateMakerTemplatesTab(
                         ) {
                             Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("PDF / ফাইল", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = IndigoOffice, maxLines = 1)
+                            Text("PDF বা ফাইল", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = IndigoOffice, maxLines = 1)
                         }
                     }
                 }
@@ -242,7 +212,7 @@ internal fun TemplateMakerTemplatesTab(
             OutlinedTextField(
                 value = activeTemplate.name,
                 onValueChange = onRenameActive,
-                label = { Text("বর্তমান টেমপ্লেটের নাম", fontSize = 11.5.sp) },
+                label = { Text("এই টেমপ্লেটের নাম", fontSize = 11.5.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("template_maker_name_input")
             )
@@ -292,7 +262,7 @@ internal fun TemplateMakerTemplatesTab(
 
         // 3. New / Starter Templates
         TmCollapsibleGroupCard(
-            title = "নতুন ছক / রেডিমেড নমুনা",
+            title = "নতুন বা রেডিমেড টেমপ্লেট",
             summary = "খালি ছক, প্রত্যয়ন পত্র, তালিকা, সারাংশ",
             icon = Icons.Rounded.AddBox,
             expanded = expandStarters,

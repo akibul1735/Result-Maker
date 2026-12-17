@@ -16,10 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FindReplace
@@ -147,10 +147,10 @@ internal fun TemplateMakerSourceTab(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TmTabExpandBar(
-            hint = "উৎস, শিক্ষার্থী বাছাই ও অন্য স্কুলের তথ্য বদলান",
+            hint = "তথ্য, শিক্ষার্থী বাছাই ও লেখা বদলান",
             allExpanded = allExpanded,
             onToggleAll = {
                 val target = !allExpanded
@@ -173,7 +173,7 @@ internal fun TemplateMakerSourceTab(
                     Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "${bn(docSpec.missingTokens.size.toString())}টি তথ্য খুঁজে পাওয়া যায়নি (PDF-এ ফাঁকা থাকবে)",
+                        text = "${bn(docSpec.missingTokens.size.toString())}টি তথ্য এখনো পাওয়া যায়নি (প্রিন্টে ফাঁকা থাকবে)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = SlateText,
@@ -183,7 +183,7 @@ internal fun TemplateMakerSourceTab(
                         onClick = { expandFields = true },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("এডিট", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmberNotice)
+                        Text("লিখুন", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmberNotice)
                     }
                 }
             }
@@ -192,9 +192,9 @@ internal fun TemplateMakerSourceTab(
         // 1. Single Student & Record Picker
         val recordSummary = selectedStudent?.let { "${it.name} (${classShortBn(it.cls, settings)})" }
             ?: selectedSurveyChild?.let { "জরিপ: ${it.name}" }
-            ?: "প্রত্যয়ন পত্র বা একক ফরমের জন্য বাছুন"
+            ?: "প্রত্যয়ন পত্র বা একজনের ফরমের জন্য"
         TmCollapsibleGroupCard(
-            title = "একক শিক্ষার্থী ও রেকর্ড বাছাই",
+            title = "একজন শিক্ষার্থী বা শিশু বাছুন",
             summary = recordSummary,
             icon = Icons.Rounded.PersonSearch,
             expanded = expandRecord,
@@ -315,7 +315,7 @@ internal fun TemplateMakerSourceTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("শিশু জরিপ রেকর্ড", fontSize = 10.sp, color = SlateMuted)
+                        Text("শিশু জরিপের তথ্য", fontSize = 10.sp, color = SlateMuted)
                         if (selectedSurveyChild != null) {
                             Text(selectedSurveyChild.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IndigoOffice, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val sub = buildList {
@@ -364,7 +364,7 @@ internal fun TemplateMakerSourceTab(
             }
         }
         TmCollapsibleGroupCard(
-            title = "মূল উৎস ও ফিল্টার",
+            title = "কোন তথ্য নেবেন",
             summary = sourceSummary,
             icon = Icons.Rounded.FilterList,
             expanded = expandSource,
@@ -372,7 +372,7 @@ internal fun TemplateMakerSourceTab(
             testTag = "template_maker_group_source_filters"
         ) {
             CompactOptionDropdown(
-                label = "ডেটা উৎস",
+                label = "তথ্যের তালিকা",
                 valueText = template.dataSource.labelBn,
                 options = TemplateDataSource.entries,
                 isSelected = { it == template.dataSource },
@@ -395,8 +395,8 @@ internal fun TemplateMakerSourceTab(
                         if (hasRowEdits) {
                             onRequestConfirm(
                                 TmConfirmAction(
-                                    title = "ডেটা উৎস বদলাবেন?",
-                                    message = "উৎস বদলালে বর্তমান সারির ম্যানুয়াল এডিট, বাদ দেওয়া সারি ও নতুন যোগ করা সারি মুছে যাবে।",
+                                    title = "তথ্যের তালিকা বদলাবেন?",
+                                    message = "এটি বদলালে সারিতে হাতে করা পরিবর্তন, বাদ দেওয়া সারি ও নতুন যোগ করা সারি মুছে যাবে।",
                                     confirmLabel = "বদলান",
                                     isDestructive = true,
                                     onConfirm = apply
@@ -466,7 +466,7 @@ internal fun TemplateMakerSourceTab(
 
             if (template.dataSource == TemplateDataSource.CUSTOM_BLANK) {
                 SummaryStepperRow(
-                    label = "ন্যূনতম ফাঁকা সারি",
+                    label = "কমপক্ষে কতটি ফাঁকা সারি",
                     valueText = bn(template.safeMinBlankRows.toString()),
                     onDecrement = { onUpdateTemplate(template.copy(minBlankRows = (template.safeMinBlankRows - 1).coerceAtLeast(1))) },
                     onIncrement = { onUpdateTemplate(template.copy(minBlankRows = (template.safeMinBlankRows + 1).coerceAtMost(60))) },
@@ -487,8 +487,8 @@ internal fun TemplateMakerSourceTab(
         // 3. Selective Fetch Groups
         val enabledCount = TemplateFetchGroup.entries.count { template.isFetchGroupEnabled(it) }
         TmCollapsibleGroupCard(
-            title = "কোন অংশ অ্যাপ থেকে ফেচ হবে",
-            summary = "${bn(enabledCount.toString())}/${bn(TemplateFetchGroup.entries.size.toString())} গ্রুপ চালু",
+            title = "কোন তথ্য নিজে থেকেই বসবে",
+            summary = "${bn(enabledCount.toString())}/${bn(TemplateFetchGroup.entries.size.toString())}টি চালু",
             badgeText = "${bn(enabledCount.toString())}/${bn(TemplateFetchGroup.entries.size.toString())}",
             icon = Icons.Rounded.ToggleOn,
             expanded = expandGroups,
@@ -499,7 +499,7 @@ internal fun TemplateMakerSourceTab(
                 val enabled = template.isFetchGroupEnabled(group)
                 SummarySwitchRow(
                     title = group.labelBn,
-                    subtitle = if (enabled) "চালু — নিজের ডেটা (${group.descBn})" else "বন্ধ — নমুনা লেখা বা ফাঁকা থাকবে",
+                    subtitle = if (enabled) "চালু — আপনার তথ্য (${group.descBn})" else "বন্ধ — আগের লেখা বা ফাঁকা থাকবে",
                     checked = enabled,
                     onCheckedChange = { on ->
                         val next = if (on) template.disabledFetchGroups - group.name else template.disabledFetchGroups + group.name
@@ -512,7 +512,7 @@ internal fun TemplateMakerSourceTab(
         // 4. Replace Another School's Info / Find & Replace
         TmCollapsibleGroupCard(
             title = "অন্য স্কুলের তথ্য বদলান",
-            summary = if (template.detectedSamples.isEmpty()) "যেকোনো লেখা খুঁজে নিজের টোকেনে বদলান" else "${bn(template.detectedSamples.size.toString())}টি নমুনা তথ্য শনাক্ত",
+            summary = if (template.detectedSamples.isEmpty()) "পুরোনো লেখা খুঁজে নিজেরটা বসান" else "${bn(template.detectedSamples.size.toString())}টি পুরোনো লেখা পাওয়া গেছে",
             badgeText = if (template.detectedSamples.isEmpty()) null else bn(template.detectedSamples.size.toString()),
             icon = Icons.Rounded.FindReplace,
             iconTint = IndigoOffice,
@@ -528,7 +528,7 @@ internal fun TemplateMakerSourceTab(
                 list.toList()
             }
             if (quickFinds.isNotEmpty()) {
-                Text("শনাক্তকৃত লেখা (ট্যাপ করে বাছুন):", fontSize = 10.5.sp, color = SlateMuted)
+                Text("পাওয়া লেখা (ট্যাপ করে বাছুন):", fontSize = 10.5.sp, color = SlateMuted)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -555,16 +555,16 @@ internal fun TemplateMakerSourceTab(
                     val groups = template.enabledFetchGroups()
                     onRequestConfirm(
                         TmConfirmAction(
-                            title = "নিজের ডেটায় বদলাবেন?",
-                            message = "চালু থাকা ${bn(groups.size.toString())}টি গ্রুপের শনাক্তকৃত নমুনা তথ্য ও পরিচিত ঘরগুলো {{টোকেন}}-এ বদলে যাবে।",
+                            title = "নিজের তথ্যে বদলাবেন?",
+                            message = "চালু থাকা ${bn(groups.size.toString())}টি অংশের পুরোনো নমুনা লেখা বদলে আপনার বিদ্যালয় ও শিক্ষার্থীর আসল তথ্য বসবে।",
                             confirmLabel = "বদলান",
                             isDestructive = false,
                             onConfirm = {
                                 val (updated, hits) = TemplateMakerDataBindings.applySmartSampleReplacement(template, groups)
                                 onUpdateTemplate(updated)
                                 onShowMessage(
-                                    if (hits > 0) "${bn(hits.toString())}টি জায়গায় নিজের ডেটা টোকেন বসানো হয়েছে"
-                                    else "বদলানোর মতো নতুন নমুনা তথ্য পাওয়া যায়নি"
+                                    if (hits > 0) "${bn(hits.toString())}টি জায়গায় আপনার আসল তথ্য বসানো হয়েছে"
+                                    else "বদলানোর মতো নতুন নমুনা লেখা পাওয়া যায়নি"
                                 )
                             }
                         )
@@ -574,13 +574,13 @@ internal fun TemplateMakerSourceTab(
                 shape = RoundedCornerShape(9.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text("চালু গ্রুপের তথ্য নিজের ডেটায় বদলান", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("নিজের স্কুলের তথ্যে বদলান", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
 
             OutlinedTextField(
                 value = findText,
                 onValueChange = { findText = it },
-                label = { Text("খুঁজুন (পুরোনো স্কুল/ছাত্রের লেখা)", fontSize = 11.sp) },
+                label = { Text("পুরোনো লেখা খুঁজুন (স্কুল বা ছাত্রের নাম)", fontSize = 11.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -592,7 +592,7 @@ internal fun TemplateMakerSourceTab(
                 OutlinedTextField(
                     value = replaceText,
                     onValueChange = { replaceText = it },
-                    label = { Text("নতুন লেখা বা {{টোকেন}}", fontSize = 11.sp) },
+                    label = { Text("নতুন লেখা বা স্বয়ংক্রিয় তথ্য", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -601,7 +601,7 @@ internal fun TemplateMakerSourceTab(
                     contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Icon(Icons.Rounded.Code, contentDescription = "টোকেন বাছুন", tint = IndigoOffice, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Rounded.AddCircleOutline, contentDescription = "স্বয়ংক্রিয় তথ্য যোগ করুন", tint = IndigoOffice, modifier = Modifier.size(18.dp))
                 }
             }
             OutlinedButton(
@@ -637,7 +637,7 @@ internal fun TemplateMakerSourceTab(
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("ফেচ ও রিসেট ডায়ালগ", fontSize = 11.5.sp, color = TealDark)
+                Text("নতুন করে তথ্য আনুন / আগের অবস্থায় ফিরুন", fontSize = 11.5.sp, color = TealDark)
             }
         }
 
@@ -652,8 +652,8 @@ internal fun TemplateMakerSourceTab(
             set.toList()
         }
         TmCollapsibleGroupCard(
-            title = "ফেচ করা তথ্য এডিট",
-            summary = "${bn(docSpec.usedTokens.size.toString())}টি ব্যবহৃত · ${bn(template.fetchedFieldOverrides.size.toString())}টি এডিটেড",
+            title = "স্বয়ংক্রিয় তথ্য ঠিক করুন",
+            summary = "${bn(docSpec.usedTokens.size.toString())}টি ব্যবহৃত · ${bn(template.fetchedFieldOverrides.size.toString())}টি বদলানো",
             badgeText = if (template.fetchedFieldOverrides.isEmpty()) null else bn(template.fetchedFieldOverrides.size.toString()),
             icon = Icons.Rounded.EditNote,
             expanded = expandFields,
@@ -661,12 +661,12 @@ internal fun TemplateMakerSourceTab(
             testTag = "template_maker_group_fetched_fields"
         ) {
             SummarySwitchRow(
-                title = "সব টোকেন দেখান",
+                title = "সব তথ্যের ঘর দেখান",
                 checked = showAllTokens,
                 onCheckedChange = { showAllTokens = it }
             )
             if (displayKeys.isEmpty()) {
-                Text("এই টেমপ্লেটে এখনো কোনো অটো-ফিল টোকেন ব্যবহৃত হয়নি।", fontSize = 11.5.sp, color = SlateMuted)
+                Text("এই টেমপ্লেটে এখনো কোনো স্বয়ংক্রিয় তথ্য যোগ করা হয়নি।", fontSize = 11.5.sp, color = SlateMuted)
             } else {
                 displayKeys.forEach { key ->
                     val isEdited = template.fetchedFieldOverrides.containsKey(key)
@@ -675,7 +675,7 @@ internal fun TemplateMakerSourceTab(
                     val isMissing = key in docSpec.missingTokens
                     val currentVal = if (isEdited) template.fetchedFieldOverrides[key].orEmpty() else docSpec.resolvedPlaceholders[key].orEmpty()
                     val badge = when {
-                        isEdited -> "এডিটেড" to (IndigoSoft to IndigoOffice)
+                        isEdited -> "বদলানো" to (IndigoSoft to IndigoOffice)
                         isGroupOff -> "বন্ধ" to (SlateBg to SlateMuted)
                         isMissing || currentVal.isBlank() -> "ফাঁকা" to (AmberBg to AmberNotice)
                         else -> "অটো" to (EmeraldSoft to EmeraldGrade)
@@ -694,9 +694,9 @@ internal fun TemplateMakerSourceTab(
                                     onClick = {
                                         onRequestConfirm(
                                             TmConfirmAction(
-                                                title = "তথ্যটি রিসেট করবেন?",
-                                                message = "\"${TemplateFieldCatalog.tokenLabel(key, settings)}\" এর ম্যানুয়াল এডিট মুছে অটো-ফেচ মানে ফিরে যাবে।",
-                                                confirmLabel = "রিসেট করুন",
+                                                title = "আগের তথ্যে ফিরবেন?",
+                                                message = "\"${TemplateFieldCatalog.tokenLabel(key, settings)}\" এর হাতে লেখা পরিবর্তন মুছে অ্যাপের আসল তথ্য বসবে।",
+                                                confirmLabel = "ফেরান",
                                                 isDestructive = true,
                                                 onConfirm = {
                                                     onUpdateTemplate(template.copy(fetchedFieldOverrides = template.fetchedFieldOverrides - key))
@@ -705,7 +705,7 @@ internal fun TemplateMakerSourceTab(
                                         )
                                     }
                                 ) {
-                                    Icon(Icons.Rounded.RestartAlt, contentDescription = "অটো মান ফেরান", tint = TealPrimary, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.Rounded.RestartAlt, contentDescription = "আগের অটো তথ্য ফেরান", tint = TealPrimary, modifier = Modifier.size(17.dp))
                                 }
                             }
                         } else null,
@@ -719,13 +719,13 @@ internal fun TemplateMakerSourceTab(
                     onClick = {
                         onRequestConfirm(
                             TmConfirmAction(
-                                title = "সব তথ্য এডিট রিসেট করবেন?",
-                                message = "${bn(template.fetchedFieldOverrides.size.toString())}টি ফেচ করা তথ্যের ম্যানুয়াল এডিট মুছে যাবে।",
-                                confirmLabel = "রিসেট করুন",
+                                title = "সব পরিবর্তন মুছবেন?",
+                                message = "${bn(template.fetchedFieldOverrides.size.toString())}টি ঘরের হাতে লেখা পরিবর্তন মুছে অ্যাপের আসল তথ্য বসবে।",
+                                confirmLabel = "মুছুন",
                                 isDestructive = true,
                                 onConfirm = {
                                     onUpdateTemplate(template.copy(fetchedFieldOverrides = emptyMap()))
-                                    onShowMessage("সব তথ্য এডিট রিসেট হয়েছে")
+                                    onShowMessage("সব পরিবর্তন মুছে আগের তথ্য ফেরানো হয়েছে")
                                 }
                             )
                         )
@@ -733,7 +733,7 @@ internal fun TemplateMakerSourceTab(
                     border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
-                    Text("সব তথ্য এডিট রিসেট করুন (${bn(template.fetchedFieldOverrides.size.toString())})", color = RoseDanger, fontSize = 11.5.sp)
+                    Text("সব পরিবর্তন মুছে আগের তথ্য ফেরান (${bn(template.fetchedFieldOverrides.size.toString())})", color = RoseDanger, fontSize = 11.5.sp)
                 }
             }
         }

@@ -3,8 +3,8 @@ package com.kgps.result
 import java.util.UUID
 
 enum class TemplatePageSize(val labelBn: String, val shortBn: String, val widthPt: Int, val heightPt: Int) {
-    A4("A4 (২১০×২৯৭ মিমি)", "A4", 595, 842),
-    LEGAL("লিগ্যাল (৮.৫×১৪ ইঞ্চি)", "Legal", 612, 1008);
+    A4("A4 (সাধারণ কাগজ)", "A4", 595, 842),
+    LEGAL("লিগ্যাল (লম্বা কাগজ)", "লিগ্যাল", 612, 1008);
 
     companion object {
         fun fromName(raw: String?): TemplatePageSize =
@@ -13,8 +13,8 @@ enum class TemplatePageSize(val labelBn: String, val shortBn: String, val widthP
 }
 
 enum class TemplateOrientation(val labelBn: String, val shortBn: String) {
-    PORTRAIT("পোর্ট্রেট (লম্বা)", "পোর্ট্রেট"),
-    LANDSCAPE("ল্যান্ডস্কেপ (চওড়া)", "ল্যান্ডস্কেপ");
+    PORTRAIT("লম্বালম্বি (পোর্ট্রেট)", "লম্বা"),
+    LANDSCAPE("আড়াআড়ি (ল্যান্ডস্কেপ)", "আড়াআড়ি");
 
     companion object {
         fun fromName(raw: String?): TemplateOrientation =
@@ -37,11 +37,11 @@ enum class TemplateAlign(val labelBn: String) {
 }
 
 enum class TemplateDataSource(val labelBn: String, val shortBn: String) {
-    STUDENTS("শিক্ষার্থী তালিকা (প্রোফাইল ও ফলাফল)", "শিক্ষার্থী"),
-    CLASS_SUMMARY("শ্রেণিভিত্তিক পরিসংখ্যান ও ফলাফল", "শ্রেণি সারাংশ"),
+    STUDENTS("শিক্ষার্থী তালিকা (তথ্য ও ফলাফল)", "শিক্ষার্থী"),
+    CLASS_SUMMARY("শ্রেণিভিত্তিক ফলাফল সারাংশ", "শ্রেণি সারাংশ"),
     ATTENDANCE_CLASS("শ্রেণিভিত্তিক মাসিক হাজিরা", "মাসিক হাজিরা"),
     CHILD_SURVEY("শিশু জরিপ তালিকা", "শিশু জরিপ"),
-    CUSTOM_BLANK("ফাঁকা / স্থির ছক (হাতে পূরণ)", "ফাঁকা ছক");
+    CUSTOM_BLANK("ফাঁকা ছক (নিজে হাতে লিখবেন)", "ফাঁকা ছক");
 
     companion object {
         fun fromName(raw: String?): TemplateDataSource =
@@ -71,13 +71,13 @@ data class TemplateTokenInfo(
 )
 
 enum class TemplateTotalMode(val labelBn: String) {
-    NONE("নেই (ফাঁকা)"),
-    LABEL("লেবেল (মোট)"),
+    NONE("কিছু নয় (ফাঁকা)"),
+    LABEL("'মোট' লেখা"),
     SUM("যোগফল"),
     AVG("গড়"),
-    COUNT("সংখ্যা গণনা"),
+    COUNT("মোট সংখ্যা"),
     PASS_RATE("কৃতকার্যের হার"),
-    CUSTOM("নিজস্ব লেখা");
+    CUSTOM("নিজের লেখা");
 
     companion object {
         fun fromName(raw: String?): TemplateTotalMode =
@@ -361,7 +361,7 @@ object TemplateFieldCatalog {
         TOKEN_BY_KEY[key]?.let { return it.labelBn }
         if (key.startsWith("custom:") && settings != null) {
             val ck = key.removePrefix("custom:")
-            settings.customFields.firstOrNull { it.key.equals(ck, ignoreCase = true) }?.let { return "কাস্টম: ${it.label}" }
+            settings.customFields.firstOrNull { it.key.equals(ck, ignoreCase = true) }?.let { return "অতিরিক্ত: ${it.label}" }
         }
         return key.replace('_', ' ')
     }
@@ -380,7 +380,7 @@ object TemplateFieldCatalog {
     fun tokensForPicker(settings: Settings): List<TemplateTokenInfo> {
         val custom = settings.customFields
             .filter { it.key.isNotBlank() && it.label.isNotBlank() }
-            .map { TemplateTokenInfo("custom:${it.key}", "কাস্টম: ${it.label}", TemplateFetchGroup.STUDENT) }
+            .map { TemplateTokenInfo("custom:${it.key}", "অতিরিক্ত: ${it.label}", TemplateFetchGroup.STUDENT) }
         return ALL_TOKENS + custom
     }
 
@@ -480,7 +480,7 @@ object TemplateFieldCatalog {
                 .map { TemplateFieldOption("sub:${it.key}", "বিষয়: ${it.bn}") }
             val customOptions = settings.customFields
                 .filter { it.key.isNotBlank() && it.label.isNotBlank() }
-                .map { TemplateFieldOption("custom:${it.key}", "কাস্টম: ${it.label}") }
+                .map { TemplateFieldOption("custom:${it.key}", "অতিরিক্ত: ${it.label}") }
             COMMON_OPTIONS + STUDENT_BASE_OPTIONS + subOptions + customOptions
         }
 

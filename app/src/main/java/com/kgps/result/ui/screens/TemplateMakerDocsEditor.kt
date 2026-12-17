@@ -22,9 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -89,11 +89,11 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private val TM_TEXT_COLORS = listOf(
-    "" to "ডিফল্ট",
+    "" to "সাধারণ",
     "#000000" to "কালো",
     "#0F172A" to "গাঢ় ধূসর",
     "#1E3A8A" to "নেভি নীল",
-    "#0F766E" to "টিল",
+    "#0F766E" to "সবুজাভ",
     "#14532D" to "গাঢ় সবুজ",
     "#7F1D1D" to "মেরুন"
 )
@@ -142,8 +142,8 @@ internal fun TmResolvedPreviewStrip(
         Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = if (missingCount > 0) "প্রিভিউ (${bn(missingCount.toString())}টি তথ্য ফাঁকা থাকবে)" else "লাইভ প্রিভিউ (অটো-ফিল)",
-                    fontSize = 10.sp,
+                    text = if (missingCount > 0) "কাগজে যেমন দেখাবে (${bn(missingCount.toString())}টি তথ্য ফাঁকা)" else "কাগজে যেমন দেখাবে",
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (missingCount > 0) AmberNotice else EmeraldGrade,
                     modifier = Modifier.weight(1f)
@@ -152,9 +152,9 @@ internal fun TmResolvedPreviewStrip(
                     onClick = {
                         onRequestConfirm(
                             TmConfirmAction(
-                                title = "ফেচ করা মান স্থায়ীভাবে বসাবেন?",
-                                message = "এতে {{টোকেন}} সরে গিয়ে বর্তমান মান সরাসরি লেখা হবে, যাতে আপনি ইচ্ছামতো এডিট করতে পারেন।",
-                                confirmLabel = "মান বসান",
+                                title = "আসল লেখা সরাসরি বসাবেন?",
+                                message = "এতে স্বয়ংক্রিয় তথ্য সরে গিয়ে এখনকার আসল লেখাটি সরাসরি বসে যাবে, তারপর ইচ্ছামতো এডিট করতে পারবেন।",
+                                confirmLabel = "বসান",
                                 isDestructive = false,
                                 onConfirm = { onBakeFetched(preview) }
                             )
@@ -163,7 +163,7 @@ internal fun TmResolvedPreviewStrip(
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("মান বসিয়ে এডিট", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = IndigoOffice)
+                    Text("সরাসরি এডিট", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = IndigoOffice)
                 }
             }
             Text(
@@ -258,40 +258,40 @@ private fun TmDocsToolbar(
             TmToolbarBtn(
                 selected = false,
                 enabled = fontPt > minPt + 0.05f,
-                contentDescription = "ফন্ট ছোট করুন",
+                contentDescription = "লেখা ছোট",
                 onClick = { onFontPtChange((((fontPt - stepPt) * 10f).roundToInt() / 10f).coerceAtLeast(minPt)) }
             ) {
                 Text("A-", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (fontPt > minPt + 0.05f) SlateText else SlateMuted)
             }
             Text(
-                text = if (stepPt >= 1f) "${bn(fontPt.roundToInt().toString())}pt" else "${bn(String.format(Locale.US, "%.1f", fontPt))}pt",
-                fontSize = 11.5.sp,
+                text = tmNum(fontPt, if (stepPt >= 1f) 0 else 1),
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = TealDark,
-                modifier = Modifier.padding(horizontal = 4.dp)
+                modifier = Modifier.padding(horizontal = 6.dp)
             )
             TmToolbarBtn(
                 selected = false,
                 enabled = fontPt < maxPt - 0.05f,
-                contentDescription = "ফন্ট বড় করুন",
+                contentDescription = "লেখা বড়",
                 onClick = { onFontPtChange((((fontPt + stepPt) * 10f).roundToInt() / 10f).coerceAtMost(maxPt)) }
             ) {
                 Text("A+", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (fontPt < maxPt - 0.05f) SlateText else SlateMuted)
             }
-            TmToolbarBtn(selected = bold, contentDescription = "বোল্ড", onClick = { onBoldChange(!bold) }) {
-                Icon(Icons.Rounded.FormatBold, contentDescription = "বোল্ড", tint = if (bold) Color.White else SlateText, modifier = Modifier.size(18.dp))
+            TmToolbarBtn(selected = bold, contentDescription = "মোটা", onClick = { onBoldChange(!bold) }) {
+                Icon(Icons.Rounded.FormatBold, contentDescription = "মোটা", tint = if (bold) Color.White else SlateText, modifier = Modifier.size(18.dp))
             }
-            TmToolbarBtn(selected = italic, contentDescription = "ইটালিক", onClick = { onItalicChange(!italic) }) {
-                Icon(Icons.Rounded.FormatItalic, contentDescription = "ইটালিক", tint = if (italic) Color.White else SlateText, modifier = Modifier.size(18.dp))
+            TmToolbarBtn(selected = italic, contentDescription = "বাঁকা", onClick = { onItalicChange(!italic) }) {
+                Icon(Icons.Rounded.FormatItalic, contentDescription = "বাঁকা", tint = if (italic) Color.White else SlateText, modifier = Modifier.size(18.dp))
             }
-            TmToolbarBtn(selected = underline, contentDescription = "আন্ডারলাইন", onClick = { onUnderlineChange(!underline) }) {
-                Icon(Icons.Rounded.FormatUnderlined, contentDescription = "আন্ডারলাইন", tint = if (underline) Color.White else SlateText, modifier = Modifier.size(18.dp))
+            TmToolbarBtn(selected = underline, contentDescription = "নিচে দাগ", onClick = { onUnderlineChange(!underline) }) {
+                Icon(Icons.Rounded.FormatUnderlined, contentDescription = "নিচে দাগ", tint = if (underline) Color.White else SlateText, modifier = Modifier.size(18.dp))
             }
             TmAlignBtn(Icons.Rounded.FormatAlignLeft, "বামে", align == TemplateAlign.LEFT) { onAlignChange(TemplateAlign.LEFT) }
             TmAlignBtn(Icons.Rounded.FormatAlignCenter, "মাঝখানে", align == TemplateAlign.CENTER) { onAlignChange(TemplateAlign.CENTER) }
             TmAlignBtn(Icons.Rounded.FormatAlignRight, "ডানে", align == TemplateAlign.RIGHT) { onAlignChange(TemplateAlign.RIGHT) }
             if (showJustify) {
-                TmAlignBtn(Icons.Rounded.FormatAlignJustify, "দুই পাশে", align == TemplateAlign.JUSTIFY) { onAlignChange(TemplateAlign.JUSTIFY) }
+                TmAlignBtn(Icons.Rounded.FormatAlignJustify, "দুই দিক সমান", align == TemplateAlign.JUSTIFY) { onAlignChange(TemplateAlign.JUSTIFY) }
             }
         }
 
@@ -310,7 +310,7 @@ private fun TmDocsToolbar(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Tune, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
                     Text(
-                        text = if (showIndents) "প্যারাগ্রাফ, স্পেসিং ও রঙ" else "লাইন ফাঁকা ও রঙ",
+                        text = if (showIndents) "আরও সাজসজ্জা (ফাঁকা, সরানো ও রঙ)" else "আরও সাজসজ্জা (ফাঁকা ও রঙ)",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TealDark
@@ -361,7 +361,7 @@ private fun TmDocsToolbar(
                     }
                 } else {
                     Text(
-                        text = "রঙ বদলাতে 'পৃষ্ঠা' ট্যাব থেকে ডকুমেন্টের রঙ 'রঙিন' করুন।",
+                        text = "রঙ বদলাতে 'পৃষ্ঠা' ট্যাব থেকে 'রঙিন' চালু করুন।",
                         fontSize = 10.sp,
                         color = SlateMuted
                     )
@@ -369,7 +369,7 @@ private fun TmDocsToolbar(
 
                 val safeLh = lineHeightMult.coerceIn(1.0f, maxLineHeight)
                 SummaryStepperRow(
-                    label = "লাইনের ফাঁকা (Line spacing)",
+                    label = "লাইনের মাঝের ফাঁকা",
                     valueText = "${bn(String.format(Locale.US, "%.2f", safeLh))}×",
                     onDecrement = { onLineHeightChange((((safeLh - 0.10f) * 100f).roundToInt() / 100f).coerceAtLeast(1.0f)) },
                     onIncrement = { onLineHeightChange((((safeLh + 0.10f) * 100f).roundToInt() / 100f).coerceAtMost(maxLineHeight)) },
@@ -378,7 +378,7 @@ private fun TmDocsToolbar(
                 )
                 SummaryStepperRow(
                     label = "উপরে ফাঁকা",
-                    valueText = "${bn(spaceBeforePt.roundToInt().toString())} pt",
+                    valueText = tmNum(spaceBeforePt),
                     onDecrement = { onSpaceBeforeChange((spaceBeforePt - 2f).coerceAtLeast(0f)) },
                     onIncrement = { onSpaceBeforeChange((spaceBeforePt + 2f).coerceAtMost(48f)) },
                     canDecrement = spaceBeforePt > 0.5f,
@@ -386,7 +386,7 @@ private fun TmDocsToolbar(
                 )
                 SummaryStepperRow(
                     label = "নিচে ফাঁকা",
-                    valueText = "${bn(spaceAfterPt.roundToInt().toString())} pt",
+                    valueText = tmNum(spaceAfterPt),
                     onDecrement = { onSpaceAfterChange((spaceAfterPt - 2f).coerceAtLeast(0f)) },
                     onIncrement = { onSpaceAfterChange((spaceAfterPt + 2f).coerceAtMost(48f)) },
                     canDecrement = spaceAfterPt > 0.5f,
@@ -394,24 +394,24 @@ private fun TmDocsToolbar(
                 )
                 if (showIndents) {
                     SummaryStepperRow(
-                        label = "প্রথম লাইন ইন্ডেন্ট",
-                        valueText = "${bn(firstLineIndentPt.roundToInt().toString())} pt",
+                        label = "প্রথম লাইন একটু ভেতরে",
+                        valueText = tmNum(firstLineIndentPt),
                         onDecrement = { onFirstIndentChange((firstLineIndentPt - 4f).coerceAtLeast(0f)) },
                         onIncrement = { onFirstIndentChange((firstLineIndentPt + 4f).coerceAtMost(72f)) },
                         canDecrement = firstLineIndentPt > 0.5f,
                         canIncrement = firstLineIndentPt < 71.5f
                     )
                     SummaryStepperRow(
-                        label = "বাম ইন্ডেন্ট",
-                        valueText = "${bn(leftIndentPt.roundToInt().toString())} pt",
+                        label = "বাম দিক থেকে ফাঁকা",
+                        valueText = tmNum(leftIndentPt),
                         onDecrement = { onLeftIndentChange((leftIndentPt - 4f).coerceAtLeast(0f)) },
                         onIncrement = { onLeftIndentChange((leftIndentPt + 4f).coerceAtMost(120f)) },
                         canDecrement = leftIndentPt > 0.5f,
                         canIncrement = leftIndentPt < 119.5f
                     )
                     SummaryStepperRow(
-                        label = "ডান ইন্ডেন্ট",
-                        valueText = "${bn(rightIndentPt.roundToInt().toString())} pt",
+                        label = "ডান দিক থেকে ফাঁকা",
+                        valueText = tmNum(rightIndentPt),
                         onDecrement = { onRightIndentChange((rightIndentPt - 4f).coerceAtLeast(0f)) },
                         onIncrement = { onRightIndentChange((rightIndentPt + 4f).coerceAtMost(120f)) },
                         canDecrement = rightIndentPt > 0.5f,
@@ -422,9 +422,9 @@ private fun TmDocsToolbar(
                     onClick = {
                         onRequestConfirm(
                             TmConfirmAction(
-                                title = "ফরম্যাট রিসেট করবেন?",
-                                message = "লেখা ঠিক থাকবে, শুধু ফন্ট সাইজ, বোল্ড/ইটালিক, অ্যালাইনমেন্ট, স্পেসিং ও রঙ ডিফল্টে ফিরবে।",
-                                confirmLabel = "রিসেট করুন",
+                                title = "সাজসজ্জা আগের মতো করবেন?",
+                                message = "আপনার লেখা ঠিক থাকবে, শুধু লেখার আকার, মোটা/বাঁকা, অবস্থান, ফাঁকা জায়গা ও রঙ সাধারণ অবস্থায় ফিরবে।",
+                                confirmLabel = "ফেরান",
                                 isDestructive = true,
                                 onConfirm = onResetFormat
                             )
@@ -435,7 +435,7 @@ private fun TmDocsToolbar(
                 ) {
                     Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("ফরম্যাট রিসেট করুন", fontSize = 11.5.sp, color = RoseDanger)
+                    Text("সাজসজ্জা আগের মতো করুন", fontSize = 11.5.sp, color = RoseDanger)
                 }
             }
         }
@@ -495,7 +495,7 @@ internal fun TmHeaderLineDocsCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${bn(line.fontPt.roundToInt().toString())} pt · ${tmAlignShortBn(line.align)}",
+                        text = "আকার ${tmNum(line.fontPt)} · ${tmAlignShortBn(line.align)}",
                         fontSize = 10.sp,
                         color = SlateMuted
                     )
@@ -517,7 +517,7 @@ internal fun TmHeaderLineDocsCard(
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "সংকুচিত করুন" else "এডিট করুন",
+                    contentDescription = if (expanded) "বন্ধ করুন" else "এডিট করুন",
                     tint = SlateMuted,
                     modifier = Modifier.padding(end = 6.dp).size(18.dp)
                 )
@@ -533,7 +533,7 @@ internal fun TmHeaderLineDocsCard(
                                 tfv = next
                                 if (next.text != line.text) onChange(line.copy(text = next.text))
                             },
-                            label = { Text("লেখা / টোকেন", fontSize = 11.sp) },
+                            label = { Text("লেখা", fontSize = 11.sp) },
                             singleLine = false,
                             maxLines = 3,
                             modifier = Modifier.fillMaxWidth()
@@ -545,9 +545,9 @@ internal fun TmHeaderLineDocsCard(
                                 contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Rounded.Code, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("টোকেন যোগ", fontSize = 11.sp, color = IndigoOffice, fontWeight = FontWeight.SemiBold)
+                                Text("তথ্য যোগ করুন", fontSize = 11.sp, color = IndigoOffice, fontWeight = FontWeight.SemiBold)
                             }
                             if (total > 1) {
                                 Row {
@@ -640,8 +640,11 @@ internal fun TmTextBlockDocsCard(
         }
     }
 
-    val snippet = remember(block.text) {
-        block.text.replace("\n", " ").trim().ifBlank { "খালি অনুচ্ছেদ" }
+    val snippet = remember(block.text, resolvedPlaceholders) {
+        TemplateMakerDataBindings.resolvePlaceholders(block.text, resolvedPlaceholders)
+            .replace("\n", " ")
+            .trim()
+            .ifBlank { "খালি অনুচ্ছেদ" }
     }
 
     Surface(
@@ -669,7 +672,7 @@ internal fun TmTextBlockDocsCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${bn(String.format(Locale.US, "%.1f", block.fontPt))} pt · ${tmAlignShortBn(block.align)} · ${bn(String.format(Locale.US, "%.2f", block.lineHeightMult))}×",
+                        text = "আকার ${tmNum(block.fontPt, 1)} · ${tmAlignShortBn(block.align)}",
                         fontSize = 10.sp,
                         color = SlateMuted
                     )
@@ -691,7 +694,7 @@ internal fun TmTextBlockDocsCard(
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "সংকুচিত করুন" else "এডিট করুন",
+                    contentDescription = if (expanded) "বন্ধ করুন" else "এডিট করুন",
                     tint = SlateMuted,
                     modifier = Modifier.padding(end = 6.dp).size(18.dp)
                 )
@@ -726,7 +729,7 @@ internal fun TmTextBlockDocsCard(
                                 tfv = next
                                 if (next.text != block.text) onChange(block.copy(text = next.text))
                             },
-                            label = { Text("অনুচ্ছেদের লেখা (টোকেনসহ)", fontSize = 11.sp) },
+                            label = { Text("অনুচ্ছেদের লেখা", fontSize = 11.sp) },
                             minLines = 3,
                             maxLines = 10,
                             modifier = Modifier.fillMaxWidth()
@@ -739,9 +742,9 @@ internal fun TmTextBlockDocsCard(
                                 contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Icon(Icons.Rounded.Code, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("টোকেন যোগ", fontSize = 11.sp, color = IndigoOffice, fontWeight = FontWeight.SemiBold)
+                                Text("তথ্য যোগ করুন", fontSize = 11.sp, color = IndigoOffice, fontWeight = FontWeight.SemiBold)
                             }
                             Row {
                                 if (total > 1) {

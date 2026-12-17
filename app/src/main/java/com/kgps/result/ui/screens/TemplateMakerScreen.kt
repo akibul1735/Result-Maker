@@ -38,10 +38,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
@@ -135,9 +136,11 @@ import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
+import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseDanger
+import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
@@ -153,16 +156,20 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
-private enum class TemplateMakerPanelTab(val labelBn: String, val icon: ImageVector) {
-    TEMPLATES("টেমপ্লেট", Icons.Rounded.AutoAwesome),
-    SOURCE("উৎস", Icons.Rounded.Storage),
-    PAGE("পৃষ্ঠা", Icons.Rounded.Description),
-    HEADER("হেডার", Icons.Rounded.Title),
-    TEXT("লেখা", Icons.Rounded.Article),
-    COLUMNS("কলাম", Icons.Rounded.ViewColumn),
-    ROWS("সারি", Icons.Rounded.ViewList),
-    TABLE("টেবিল", Icons.Rounded.TableRows),
-    SIGNATURE("স্বাক্ষর", Icons.Rounded.Draw)
+private enum class TemplateMakerPanelTab(
+    val labelBn: String,
+    val subtitleBn: String,
+    val icon: ImageVector
+) {
+    TEMPLATES("টেমপ্লেট", "ছবি থেকে বানান বা সংরক্ষিতগুলো খুলুন", Icons.Rounded.AutoAwesome),
+    SOURCE("তথ্য", "শ্রেণি, পরীক্ষা ও শিক্ষার্থীর তথ্য বাছুন", Icons.Rounded.Storage),
+    PAGE("পৃষ্ঠা", "কাগজের মাপ, ফাঁকা জায়গা ও লেখার ধরন", Icons.Rounded.Description),
+    HEADER("প্যাড", "বিদ্যালয়ের নাম, সিল, শিরোনাম ও তারিখ", Icons.Rounded.Title),
+    TEXT("লেখা", "মূল অনুচ্ছেদ, লেখার আকার ও সাজসজ্জা", Icons.Rounded.Article),
+    COLUMNS("কলাম", "ছকের উপরের ঘর যোগ, বাদ বা সাজান", Icons.Rounded.ViewColumn),
+    ROWS("সারি", "ছকের প্রতিটি লাইনের লেখা ঠিক করুন", Icons.Rounded.ViewList),
+    TABLE("ছক", "ছকের লেখার আকার, দাগ ও মোট সারি", Icons.Rounded.TableRows),
+    SIGNATURE("স্বাক্ষর", "স্বাক্ষর, সিল, নিচের লেখা ও পৃষ্ঠা নম্বর", Icons.Rounded.Draw)
 }
 
 @Composable
@@ -260,12 +267,13 @@ fun TemplateMakerScreen(
         if (isAnalyzing) return
         if (!GeminiApiConfig.isConfigured(ctx)) {
             isApiKeyConfigured = false
-            onShowMessage("আগে সেটিংস থেকে আপনার Gemini API Key সেট করুন")
+            showModelPicker = true
+            onShowMessage("আগে উপরের API বাটন থেকে আপনার API Key যোগ করুন")
             return
         }
         if (effectiveAiModel.isBlank()) {
             showModelPicker = true
-            onShowMessage("আগে একটি AI মডেল নির্বাচন বা ফেচ করুন")
+            onShowMessage("আগে উপরের API বাটন থেকে একটি মডেল বেছে নিন")
             return
         }
         isAnalyzing = true
@@ -294,10 +302,10 @@ fun TemplateMakerScreen(
                 resetPreviewZoom()
                 dismissedAiBannerForId = null
                 panelExpanded = false
-                onShowMessage("নতুন টেমপ্লেট তৈরি হয়েছে (${analyzed.usedModel})")
+                onShowMessage("নতুন টেমপ্লেট তৈরি হয়েছে")
             } catch (t: Throwable) {
                 val msg = t.message?.takeIf { it.isNotBlank() }
-                    ?: "ফরমেট বিশ্লেষণ করা যায়নি। আবার চেষ্টা করুন।"
+                    ?: "ছবিটি পড়া যায়নি। আরেকটি পরিষ্কার ছবি দিয়ে চেষ্টা করুন।"
                 aiError = msg
                 onShowMessage(msg)
             } finally {
@@ -513,59 +521,19 @@ fun TemplateMakerScreen(
 
                     HorizontalDivider(color = SlateOutline.copy(alpha = 0.55f))
 
-                    // Row 2: AI Model Picker + Scan + Fetch + Edit
+                    // Row 2: Scan + Fetch + Edit + Compact API Settings
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val chipBg = if (isApiKeyConfigured) IndigoSoft else AmberBg
-                        val chipBorder = if (isApiKeyConfigured) IndigoOffice.copy(alpha = 0.35f) else AmberBorder
-                        val chipFg = if (isApiKeyConfigured) IndigoOffice else AmberNotice
-                        Surface(
-                            onClick = { showModelPicker = true },
-                            color = chipBg,
-                            border = BorderStroke(1.dp, chipBorder),
-                            shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("template_maker_model_chip")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = chipFg, modifier = Modifier.size(16.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = "AI মডেল",
-                                        fontSize = 8.5.sp,
-                                        color = SlateMuted,
-                                        maxLines = 1,
-                                        lineHeight = 10.sp
-                                    )
-                                    Text(
-                                        text = if (!isApiKeyConfigured) "API নেই" else tmShortModelLabel(effectiveAiModel),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = chipFg,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        lineHeight = 13.sp
-                                    )
-                                }
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = "AI মডেল পরিবর্তন", tint = chipFg, modifier = Modifier.size(18.dp))
-                            }
-                        }
-
                         TmTopActionPill(
-                            label = "স্ক্যান",
+                            label = "ছবি স্ক্যান",
                             icon = Icons.Rounded.DocumentScanner,
                             bg = IndigoSoft,
                             fg = IndigoOffice,
                             tag = "template_maker_ai_scan_btn",
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 activeTab = TemplateMakerPanelTab.TEMPLATES
                                 panelExpanded = true
@@ -573,11 +541,12 @@ fun TemplateMakerScreen(
                             }
                         )
                         TmTopActionPill(
-                            label = "ফেচ",
+                            label = "তথ্য আনুন",
                             icon = Icons.Rounded.Sync,
                             bg = TealSoft,
                             fg = TealDark,
                             tag = "template_maker_fetch_btn",
+                            modifier = Modifier.weight(1f),
                             onClick = { showFetchDialog = true }
                         )
                         TmTopActionPill(
@@ -586,11 +555,63 @@ fun TemplateMakerScreen(
                             bg = TealSoft,
                             fg = TealDark,
                             tag = "template_maker_edit_btn",
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 activeTab = if (activeTemplate.showTable) TemplateMakerPanelTab.ROWS else TemplateMakerPanelTab.TEXT
                                 panelExpanded = true
                             }
                         )
+
+                        val apiReady = isApiKeyConfigured && effectiveAiModel.isNotBlank()
+                        val dotColor = if (apiReady) EmeraldGrade else AmberNotice
+                        val chipBg = if (apiReady) SlateBg else AmberBg
+                        val chipBorder = if (apiReady) SlateOutline else AmberBorder
+                        val chipFg = if (apiReady) SlateText else AmberNotice
+                        Surface(
+                            onClick = { showModelPicker = true },
+                            color = chipBg,
+                            border = BorderStroke(1.dp, chipBorder),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .widthIn(min = 66.dp, max = 96.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("template_maker_model_chip")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Box(Modifier.size(6.dp).background(dotColor, CircleShape))
+                                    Text(
+                                        text = "API",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = chipFg,
+                                        maxLines = 1
+                                    )
+                                    Icon(Icons.Rounded.Settings, contentDescription = "API সেটিংস", tint = chipFg.copy(alpha = 0.75f), modifier = Modifier.size(11.dp))
+                                }
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = when {
+                                        !isApiKeyConfigured -> "সেট নেই"
+                                        effectiveAiModel.isBlank() -> "মডেল দিন"
+                                        else -> tmShortModelLabel(effectiveAiModel)
+                                    },
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (apiReady) SlateMuted else AmberNotice,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 10.sp
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -603,7 +624,7 @@ fun TemplateMakerScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 ) {
                     Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("AI (${tmShortModelLabel(effectiveAiModel)}) ছবি দেখে ফরমেট তৈরি করছে...", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                        Text("ছবি দেখে নতুন টেমপ্লেট সাজানো হচ্ছে...", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = IndigoOffice)
                     }
                 }
@@ -732,7 +753,7 @@ fun TemplateMakerScreen(
                             ) {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
                                     Text(
-                                        text = "${bn(String.format(Locale.US, "%.1f", previewZoomScale))}× · রিসেট",
+                                        text = "${bn(String.format(Locale.US, "%.1f", previewZoomScale))}× · স্বাভাবিক",
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -770,7 +791,7 @@ fun TemplateMakerScreen(
                             }
                         } else {
                             Text(
-                                text = "ট্যাপে ফুল স্ক্রিন · ২ আঙুলে জুম",
+                                text = "ট্যাপে বড় করে দেখুন · ২ আঙুলে জুম",
                                 fontSize = 10.5.sp,
                                 color = SlateMuted
                             )
@@ -831,42 +852,47 @@ fun TemplateMakerScreen(
                                     Box(Modifier.width(40.dp).height(4.dp).background(SlateOutline, RoundedCornerShape(999.dp)))
                                 }
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    Box(
+                                        modifier = Modifier.size(32.dp).background(TealSoft, RoundedCornerShape(9.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(activeTab.icon, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
+                                    }
                                     Column(Modifier.weight(1f)) {
-                                        Text(activeTab.labelBn, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TealDark)
-                                        Text("উপরে টেনে বড় করুন · নিচে নামিয়ে বন্ধ করুন", fontSize = 9.5.sp, color = SlateMuted)
+                                        Text(activeTab.labelBn, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TealDark)
+                                        Text(activeTab.subtitleBn, fontSize = 10.5.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     IconButton(
                                         onClick = { panelExpanded = false },
                                         modifier = Modifier.testTag("template_maker_panel_close_btn")
                                     ) {
-                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "প্যানেল বন্ধ করুন", tint = SlateMuted, modifier = Modifier.size(22.dp))
+                                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "বন্ধ করুন", tint = SlateMuted, modifier = Modifier.size(22.dp))
                                     }
                                 }
                             }
-                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.55f))
+                            HorizontalDivider(color = SlateOutline.copy(alpha = 0.5f))
 
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
                                 when (activeTab) {
                                     TemplateMakerPanelTab.TEMPLATES -> TemplateMakerTemplatesTab(
                                         templates = templates,
                                         activeTemplate = activeTemplate,
                                         isApiKeyConfigured = isApiKeyConfigured,
-                                        effectiveAiModel = effectiveAiModel,
                                         isAnalyzing = isAnalyzing,
                                         extraNote = extraNote,
                                         documentEnhance = documentEnhance,
                                         focusScanRequest = focusScanRequest,
                                         onExtraNoteChange = { extraNote = it },
                                         onDocumentEnhanceChange = { documentEnhance = it },
-                                        onOpenModelPicker = { showModelPicker = true },
                                         onPickPhoto = {
                                             photoPickerLauncher.launch(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -957,7 +983,7 @@ fun TemplateMakerScreen(
                                             if (hasStudentOverrides) {
                                                 pendingConfirm = TmConfirmAction(
                                                     title = "শিক্ষার্থী বদলাবেন?",
-                                                    message = "আগের শিক্ষার্থীর ম্যানুয়াল এডিট করা তথ্য মুছে \"${student.name}\" এর তথ্য বসবে।",
+                                                    message = "আগের শিক্ষার্থীর হাতে বদলানো তথ্য মুছে \"${student.name}\" এর তথ্য বসবে।",
                                                     confirmLabel = "বদলান",
                                                     isDestructive = false,
                                                     onConfirm = { apply(true) }
@@ -1063,8 +1089,8 @@ fun TemplateMakerScreen(
                                         activeTab = tab; panelExpanded = true
                                     }
                                 },
-                                color = if (selected) TealPrimary else TealSoft.copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, if (selected) TealPrimary else TealPrimary.copy(alpha = 0.25f)),
+                                color = if (selected) TealPrimary else SlateBg,
+                                border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .widthIn(min = 66.dp)
@@ -1072,17 +1098,17 @@ fun TemplateMakerScreen(
                                     .testTag("template_maker_tab_${tab.name.lowercase()}")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(tab.icon, contentDescription = null, tint = if (selected) Color.White else TealDark, modifier = Modifier.size(16.dp))
+                                    Icon(tab.icon, contentDescription = null, tint = if (selected) Color.White else TealDark, modifier = Modifier.size(17.dp))
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = tab.labelBn,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (selected) Color.White else TealDark,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (selected) Color.White else SlateText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1145,9 +1171,9 @@ fun TemplateMakerScreen(
                     globalSelectedModel = GeminiApiConfig.getSelectedModel(ctx)
                 }
                 val msg = when {
-                    clean.isBlank() -> "অ্যাপের ডিফল্ট AI মডেল নির্বাচন করা হয়েছে"
-                    alsoSaveAsAppDefault -> "মডেল নির্বাচিত ও অ্যাপের মূল হিসেবে সেট হয়েছে: $clean"
-                    else -> "টেমপ্লেট মেকারের মডেল: $clean"
+                    clean.isBlank() -> "অ্যাপের সাধারণ AI মডেল নির্বাচিত হয়েছে"
+                    alsoSaveAsAppDefault -> "পুরো অ্যাপের মডেল হিসেবে সেট হয়েছে: ${tmShortModelLabel(clean)}"
+                    else -> "মডেল নির্বাচিত হয়েছে: ${tmShortModelLabel(clean)}"
                 }
                 onShowMessage(msg)
             },
@@ -1176,8 +1202,8 @@ fun TemplateMakerScreen(
                 val (updated, hits) = TemplateMakerDataBindings.applySmartSampleReplacement(activeTemplate, activeTemplate.enabledFetchGroups())
                 updateActiveTemplate(updated)
                 onShowMessage(
-                    if (hits > 0) "${bn(hits.toString())}টি জায়গায় নিজের ডেটা টোকেন বসানো হয়েছে"
-                    else "বদলানোর মতো নতুন নমুনা তথ্য পাওয়া যায়নি"
+                    if (hits > 0) "${bn(hits.toString())}টি জায়গায় আপনার আসল তথ্য বসানো হয়েছে"
+                    else "বদলানোর মতো নতুন নমুনা লেখা পাওয়া যায়নি"
                 )
             },
             onOpenSourceTab = {
@@ -1186,7 +1212,7 @@ fun TemplateMakerScreen(
             },
             onRefreshKeepEdits = {
                 dataRefreshVersion++
-                onShowMessage("অ্যাপের সর্বশেষ ডেটা রিফ্রেশ হয়েছে")
+                onShowMessage("অ্যাপের সর্বশেষ তথ্য হালনাগাদ হয়েছে")
             },
             onResetAndFetch = {
                 updateActiveTemplate(
@@ -1199,7 +1225,7 @@ fun TemplateMakerScreen(
                     )
                 )
                 dataRefreshVersion++
-                onShowMessage("রিসেট করে সর্বশেষ ডেটা ফেচ করা হয়েছে")
+                onShowMessage("সব পরিবর্তন মুছে নতুন করে তথ্য আনা হয়েছে")
             },
             onRequestConfirm = { pendingConfirm = it },
             onDismiss = { showFetchDialog = false }
@@ -1220,7 +1246,7 @@ fun TemplateMakerScreen(
                 if (hasStudentOverrides) {
                     pendingConfirm = TmConfirmAction(
                         title = "শিক্ষার্থী বদলাবেন?",
-                        message = "আগের শিক্ষার্থীর ম্যানুয়াল এডিট করা তথ্য মুছে \"${student.name}\" এর তথ্য বসবে।",
+                        message = "আগের শিক্ষার্থীর হাতে বদলানো তথ্য মুছে \"${student.name}\" এর তথ্য বসবে।",
                         confirmLabel = "বদলান",
                         isDestructive = false,
                         onConfirm = {
@@ -1252,7 +1278,7 @@ fun TemplateMakerScreen(
                 if (hasSurveyOverrides) {
                     pendingConfirm = TmConfirmAction(
                         title = "জরিপ শিশু বদলাবেন?",
-                        message = "আগের শিশুর ম্যানুয়াল এডিট করা তথ্য মুছে \"${child.name}\" এর তথ্য বসবে।",
+                        message = "আগের শিশুর হাতে বদলানো তথ্য মুছে \"${child.name}\" এর তথ্য বসবে।",
                         confirmLabel = "বদলান",
                         isDestructive = false,
                         onConfirm = {
@@ -1287,20 +1313,21 @@ private fun TmTopActionPill(
     bg: Color,
     fg: Color,
     tag: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
         color = bg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.30f)),
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.28f)),
         shape = RoundedCornerShape(9.dp),
-        modifier = Modifier
+        modifier = modifier
             .widthIn(min = 50.dp)
             .heightIn(min = 48.dp)
             .testTag(tag)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1311,7 +1338,8 @@ private fun TmTopActionPill(
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = fg,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -131,7 +131,7 @@ internal fun TemplateMakerRowsEditor(
             )
         )
         if (expandedRowKey == row.rowKey) expandedRowKey = null
-        onShowMessage("কাস্টম সারি মুছে ফেলা হয়েছে")
+        onShowMessage("যোগ করা সারি মুছে ফেলা হয়েছে")
     }
 
     fun updateCell(row: TemplateResolvedRow, colId: String, value: String) {
@@ -173,7 +173,7 @@ internal fun TemplateMakerRowsEditor(
             !k.startsWith(prefix) && !(template.excludedRowKeys.isEmpty() && template.customRows.isEmpty() && k.startsWith(legacyPrefix))
         }
         onUpdateTemplate(template.copy(cellOverrides = nextMap))
-        onShowMessage("সারির ম্যানুয়াল এডিট রিসেট হয়েছে")
+        onShowMessage("সারিটি আগের অবস্থায় ফিরেছে")
     }
 
     // Filter chips
@@ -215,7 +215,7 @@ internal fun TemplateMakerRowsEditor(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it; visibleLimit = 25 },
-            label = { Text("সারি খুঁজুন (নাম / রোল / তথ্য)", fontSize = 11.sp) },
+            label = { Text("সারি খুঁজুন (নাম বা রোল)", fontSize = 11.sp) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
             trailingIcon = if (searchQuery.isNotEmpty()) {
                 {
@@ -299,7 +299,7 @@ internal fun TemplateMakerRowsEditor(
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (row.hasManualOverride && !row.isExcluded) {
-                                    Text("এডিট", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealPrimary)
+                                    Text("বদলানো", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TealPrimary)
                                 }
                             }
                         }
@@ -308,7 +308,7 @@ internal fun TemplateMakerRowsEditor(
                                 onClick = {
                                     onRequestConfirm(
                                         TmConfirmAction(
-                                            title = "কাস্টম সারি মুছবেন?",
+                                            title = "যোগ করা সারি মুছবেন?",
                                             message = "\"${row.previewLabel.take(40)}\" স্থায়ীভাবে মুছে ফেলা হবে।",
                                             confirmLabel = "মুছুন",
                                             isDestructive = true,
@@ -363,7 +363,7 @@ internal fun TemplateMakerRowsEditor(
                         ) {
                             if (docSpec.hiddenColumnCount > 0) {
                                 Text(
-                                    text = "${bn(docSpec.hiddenColumnCount.toString())}টি কলাম বর্তমানে লুকানো আছে (কলাম অংশ থেকে চালু করা যাবে)।",
+                                    text = "${bn(docSpec.hiddenColumnCount.toString())}টি কলাম বর্তমানে বাদ দেওয়া আছে ('কলাম' ট্যাব থেকে ফেরানো যাবে)।",
                                     fontSize = 10.sp,
                                     color = SlateMuted
                                 )
@@ -382,7 +382,7 @@ internal fun TemplateMakerRowsEditor(
                                     label = {
                                         Text(
                                             text = col.header.ifBlank { "কলাম ${bn((cIdx + 1).toString())}" } +
-                                                if (isOverridden) " (এডিটেড)" else "",
+                                                if (isOverridden) " (বদলানো)" else "",
                                             fontSize = 10.5.sp
                                         )
                                     },
@@ -393,16 +393,16 @@ internal fun TemplateMakerRowsEditor(
                                                     onClick = {
                                                         onRequestConfirm(
                                                             TmConfirmAction(
-                                                                title = "ঘরটি রিসেট করবেন?",
-                                                                message = "ম্যানুয়াল লেখা মুছে অটো-ফেচ মান ফেরত আসবে।",
-                                                                confirmLabel = "রিসেট করুন",
+                                                                title = "ঘরটি আগের মতো করবেন?",
+                                                                message = "হাতে লেখা মুছে অ্যাপের আগের তথ্য ফেরত আসবে।",
+                                                                confirmLabel = "ফেরান",
                                                                 isDestructive = true,
                                                                 onConfirm = { resetCell(row, col.id) }
                                                             )
                                                         )
                                                     }
                                                 ) {
-                                                    Icon(Icons.Rounded.RestartAlt, contentDescription = "অটো মান ফেরান", tint = TealPrimary, modifier = Modifier.size(17.dp))
+                                                    Icon(Icons.Rounded.RestartAlt, contentDescription = "আগের তথ্য ফেরান", tint = TealPrimary, modifier = Modifier.size(17.dp))
                                                 }
                                             }
                                             if (currentVal.isNotEmpty()) {
@@ -448,9 +448,9 @@ internal fun TemplateMakerRowsEditor(
                                         onClick = {
                                             onRequestConfirm(
                                                 TmConfirmAction(
-                                                    title = "সারিটি রিসেট করবেন?",
-                                                    message = "\"${row.previewLabel.take(40)}\" সারির সব ম্যানুয়াল এডিট মুছে অটো মান বসবে।",
-                                                    confirmLabel = "রিসেট করুন",
+                                                    title = "সারিটি আগের মতো করবেন?",
+                                                    message = "\"${row.previewLabel.take(40)}\" সারির হাতে লেখা সব পরিবর্তন মুছে অ্যাপের আগের তথ্য বসবে।",
+                                                    confirmLabel = "ফেরান",
                                                     isDestructive = true,
                                                     onConfirm = { resetRow(row) }
                                                 )
@@ -461,7 +461,7 @@ internal fun TemplateMakerRowsEditor(
                                     ) {
                                         Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp), tint = RoseDanger)
                                         Spacer(Modifier.width(3.dp))
-                                        Text("রিসেট", fontSize = 11.5.sp, color = RoseDanger)
+                                        Text("আগের তথ্য", fontSize = 11.5.sp, color = RoseDanger)
                                     }
                                 }
                             }
@@ -521,13 +521,13 @@ internal fun TemplateMakerRowsEditor(
             onClick = {
                 onRequestConfirm(
                     TmConfirmAction(
-                        title = "সব ম্যানুয়াল এডিট মুছবেন?",
-                        message = "${bn(template.cellOverrides.size.toString())}টি ঘরের ম্যানুয়াল লেখা মুছে অটো মান বসবে।",
+                        title = "সব হাতে লেখা পরিবর্তন মুছবেন?",
+                        message = "${bn(template.cellOverrides.size.toString())}টি ঘরের হাতে লেখা মুছে অ্যাপের আসল তথ্য বসবে।",
                         confirmLabel = "মুছুন",
                         isDestructive = true,
                         onConfirm = {
                             onUpdateTemplate(template.copy(cellOverrides = emptyMap()))
-                            onShowMessage("সব ম্যানুয়াল ঘর এডিট মুছে ফেলা হয়েছে")
+                            onShowMessage("সব হাতে লেখা পরিবর্তন মুছে ফেলা হয়েছে")
                         }
                     )
                 )
@@ -535,7 +535,7 @@ internal fun TemplateMakerRowsEditor(
             border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) {
-            Text("সব ম্যানুয়াল এডিট মুছুন (${bn(template.cellOverrides.size.toString())})", color = RoseDanger, fontSize = 11.5.sp)
+            Text("সব হাতে লেখা পরিবর্তন মুছুন (${bn(template.cellOverrides.size.toString())})", color = RoseDanger, fontSize = 11.5.sp)
         }
     }
 }
