@@ -13,12 +13,11 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
-import com.google.mlkit.vision.segmentation.Segmentation
-import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.nio.ByteOrder
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -85,7 +84,7 @@ object PassportPhotoEngine {
         val inputImage = InputImage.fromBitmap(work, 0)
 
         val face = detectPrimaryFace(inputImage)
-        val (maskArr, maskW, maskH) = segmentPerson(inputImage)
+        val (maskArr, maskW, maskH) = segmentPerson(inputImage, work.width, work.height)
 
         PassportPreparedSource(
             rawBitmap = work,
@@ -135,28 +134,24 @@ object PassportPhotoEngine {
         }
     }
 
-    private suspend fun segmentPerson(image: InputImage): Triple<FloatArray?, Int, Int> {
-        val options = SelfieSegmenterOptions.Builder()
-            .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
-            .enableRawSizeMask()
+    private suspend fun segmentPerson(
+        image: InputImage,
+        imageWidth: Int,
+        imageHeight: Int
+    ): Triple<FloatArray?, Int, Int> {
+        val options = SubjectSegmenterOptions.Builder()
+            .enableForegroundConfidenceMask()
             .build()
-        val segmenter = Segmentation.getClient(options)
+        val segmenter = SubjectSegmentation.getClient(options)
         return try {
-            val mask = segmenter.process(image).awaitResult() ?: return Triple(null, 0, 0)
-            val w = mask.width
-            val h = mask.height
-            if (w <= 0 || h <= 0) return Triple(null, 0, 0)
-            val buf = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
-            buf.rewind()
-            val count = w * h
+            val result = segmenter.process(image).awaitResult() ?: return Triple(null, 0, 0)
+            val maskBuf = result.foregroundConfidenceMask ?: return Triple(null, 0, 0)
+            maskBuf.rewind()
+            val count = imageWidth * imageHeight
+            if (count <= 0 || maskBuf.remaining() < count) return Triple(null, 0, 0)
             val floats = FloatArray(count)
-            val fb = buf.asFloatBuffer()
-            if (fb.remaining() >= count) {
-                fb.get(floats, 0, count)
-            } else {
-                return Triple(null, 0, 0)
-            }
-            Triple(floats, w, h)
+            maskBuf.get(floats, 0, count)
+            Triple(floats, imageWidth, imageHeight)
         } catch (_: Throwable) {
             Triple(null, 0, 0)
         } finally {
