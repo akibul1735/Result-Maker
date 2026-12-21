@@ -128,6 +128,7 @@ enum class NavSection(val route: String, val labelBn: String) {
     MONTHLY_RETURN("monthly_return", "মাসিক রিটার্ন"),
     CHILD_SURVEY("child_survey", "শিশু জরিপ"),
     ATTENDANCE("attendance", "হাজিরা"),
+    AGE_CALC("age_calc", "বয়স ও তারিখ ক্যালকুলেটর"),
     ASSISTANT("assistant", "AI সহায়ক"),
     SETTINGS("settings", "সেটিংস")
 }
@@ -2447,6 +2448,12 @@ class ResultMakerViewModel(
         captureToolReturnSection()
         _editingStudent.value = null
         _currentSection.value = NavSection.TEMPLATE_MAKER
+    }
+
+    fun openAgeCalculator() {
+        captureToolReturnSection()
+        _editingStudent.value = null
+        _currentSection.value = NavSection.AGE_CALC
     }
 
     fun openTabulationPdfFromSheet(selectedClass: Int, mode: String, term: Int) {

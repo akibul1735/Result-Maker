@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventSeat
 import androidx.compose.material.icons.rounded.FamilyRestroom
@@ -123,6 +124,7 @@ fun OfficeHubScreen(
     onOpenTestimonialPdf: () -> Unit,
     onOpenChildSurvey: () -> Unit = {},
     onOpenAttendance: () -> Unit = {},
+    onOpenAgeCalculator: () -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onEmailBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { _, _, _ -> },
@@ -228,7 +230,7 @@ fun OfficeHubScreen(
         )
     }
 
-    val adminModules = remember(canPrint, onOpenAttendance, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenTemplateMaker, onOpenSettings) {
+    val adminModules = remember(canPrint, onOpenAttendance, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenTemplateMaker, onOpenAgeCalculator, onOpenSettings) {
         listOf(
             OfficeModuleItem(
                 title = "দৈনিক হাজিরা ও প্রতিবেদন",
@@ -284,6 +286,17 @@ fun OfficeHubScreen(
                 enabled = canPrint,
                 testTag = "office_template_maker_btn",
                 onClick = onOpenTemplateMaker
+            ),
+            OfficeModuleItem(
+                title = "বয়স ও তারিখ ক্যালকুলেটর",
+                subtitle = "বয়স, তুলনা, সীমা যাচাই, ব্যবধান ও শ্রেণির তালিকা",
+                badgeText = "নতুন",
+                icon = Icons.Rounded.CalendarMonth,
+                accent = TealPrimary,
+                softBg = TealSoft,
+                enabled = true,
+                testTag = "office_age_calc_btn",
+                onClick = onOpenAgeCalculator
             ),
             OfficeModuleItem(
                 title = "বিদ্যালয় সেটিংস",

@@ -19,7 +19,8 @@ enum class DashboardQuickToolId(
     BIRTH_CERT_SCAN("birth_cert_scan", 9),
     MONTHLY_RETURN_PDF("monthly_return_pdf", 10),
     CHILD_SURVEY("child_survey", 11),
-    ATTENDANCE("attendance", 12)
+    ATTENDANCE("attendance", 12),
+    AGE_CALCULATOR("age_calculator", 13)
 }
 
 data class ToolUsageStat(

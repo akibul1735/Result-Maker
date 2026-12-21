@@ -211,6 +211,7 @@ import com.kgps.result.ui.screens.TestimonialPdfScreen
 import com.kgps.result.ui.screens.MonthlyReturnScreen
 import com.kgps.result.ui.screens.ChildSurveyScreen
 import com.kgps.result.ui.screens.AttendanceScreen
+import com.kgps.result.ui.screens.AgeDateCalculatorScreen
 import androidx.compose.foundation.layout.widthIn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -1542,6 +1543,7 @@ fun ResultMakerWorkspace(
     val isMonthlyReturn = section == NavSection.MONTHLY_RETURN
     val isChildSurvey = section == NavSection.CHILD_SURVEY
     val isAttendance = section == NavSection.ATTENDANCE
+    val isAgeCalc = section == NavSection.AGE_CALC
     val secondaryTitle = when {
         isSettings -> if (showCollaborationUi) "সেটিংস, সদস্য ও ব্যাকআপ" else "সেটিংস ও ব্যাকআপ"
         isBlankSheet -> "ফাঁকা ফর্ম / শিট PDF"
@@ -1554,6 +1556,7 @@ fun ResultMakerWorkspace(
         isMonthlyReturn -> "বিদ্যালয়ের মাসিক বিবরণী (রিটার্ন)"
         isChildSurvey -> "বার্ষিক শিশু জরিপ ও খানা"
         isAttendance -> "হাজিরা ও মাসিক উপস্থিতি"
+        isAgeCalc -> "বয়স ও তারিখ ক্যালকুলেটর"
         else -> null
     }
     val showPrimaryChrome = !isEditing && secondaryTitle == null
@@ -1570,7 +1573,7 @@ fun ResultMakerWorkspace(
         vm.navigate(NavSection.DASHBOARD)
     }
 
-    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.RESULT_SUMMARY || section == NavSection.TEMPLATE_MAKER || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.ATTENDANCE || section == NavSection.SETTINGS)) {
+    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.RESULT_SUMMARY || section == NavSection.TEMPLATE_MAKER || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.ATTENDANCE || section == NavSection.AGE_CALC || section == NavSection.SETTINGS)) {
         vm.navigateBackFromTool()
     }
 
@@ -1861,6 +1864,7 @@ fun ResultMakerWorkspace(
                                     onOpenMonthlyReturnPdf = vm::openMonthlyReturnPdf,
                                     onOpenChildSurvey = vm::openChildSurvey,
                                     onOpenAttendance = vm::openAttendance,
+                                    onOpenAgeCalculator = vm::openAgeCalculator,
                                     onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
@@ -1994,6 +1998,7 @@ fun ResultMakerWorkspace(
                                     onOpenTestimonialPdf = vm::openTestimonialPdf,
                                     onOpenChildSurvey = vm::openChildSurvey,
                                     onOpenAttendance = vm::openAttendance,
+                                    onOpenAgeCalculator = vm::openAgeCalculator,
                                     onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
@@ -2023,7 +2028,8 @@ fun ResultMakerWorkspace(
                                 NavSection.TESTIMONIAL,
                                 NavSection.MONTHLY_RETURN,
                                 NavSection.CHILD_SURVEY,
-                                NavSection.ATTENDANCE -> WorkspaceSecondaryToolSection(
+                                NavSection.ATTENDANCE,
+                                NavSection.AGE_CALC -> WorkspaceSecondaryToolSection(
                                     section = targetSection,
                                     vm = vm,
                                     ctx = ctx,
@@ -4280,6 +4286,21 @@ private fun WorkspaceSecondaryToolSection(
                     onRestoreDriveNow = vm::restoreAllFromDriveNow,
                     onBackupLocalNow = vm::backupLocalNow,
                     onBackupCsvNow = { vm.backupCsvNow(null) },
+                    onShowMessage = vm::showMessage,
+                    onBack = vm::navigateBackFromTool
+                )
+            }
+        }
+
+        NavSection.AGE_CALC -> Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
+                AgeDateCalculatorScreen(
+                    students = students,
+                    settings = settings,
+                    allowedClassIds = permissions.effectiveClasses(activeClassIds(settings)),
                     onShowMessage = vm::showMessage,
                     onBack = vm::navigateBackFromTool
                 )

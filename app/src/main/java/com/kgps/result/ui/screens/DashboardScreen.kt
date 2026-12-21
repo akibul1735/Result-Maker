@@ -170,6 +170,7 @@ fun DashboardScreen(
     onOpenMonthlyReturnPdf: () -> Unit = {},
     onOpenChildSurvey: () -> Unit = {},
     onOpenAttendance: () -> Unit = {},
+    onOpenAgeCalculator: () -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onEmailBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { _, _, _ -> },
@@ -443,6 +444,18 @@ fun DashboardScreen(
                     tint = EmeraldGrade,
                     testTag = "dash_attendance_btn",
                     onClick = onOpenAttendance
+                )
+            )
+            add(
+                QuickToolSpec(
+                    id = DashboardQuickToolId.AGE_CALCULATOR,
+                    icon = Icons.Rounded.DateRange,
+                    shortTitle = "বয়স হিসাব",
+                    title = "বয়স ও তারিখ ক্যালকুলেটর",
+                    subtitle = "বয়স, তুলনা ও তারিখ ব্যবধান",
+                    tint = TealPrimary,
+                    testTag = "dash_age_calc_btn",
+                    onClick = onOpenAgeCalculator
                 )
             )
         }
