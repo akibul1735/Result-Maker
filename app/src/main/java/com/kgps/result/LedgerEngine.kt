@@ -1,5 +1,10 @@
 package com.kgps.result
 
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -30,13 +35,18 @@ data class LedgerBookSummary(
     val netChangeMinor: Long,
     val closingBalanceMinor: Long,
     val totalDueMinor: Long,
+    val totalBudgetMinor: Long,
+    val totalActualMinor: Long,
     val unpaidCount: Int,
     val lowStockCount: Int,
     val fieldTotals: Map<String, Double>,
     val fieldAverages: Map<String, Double>,
     val fieldTrueCounts: Map<String, Int>,
     val categoryBreakdown: List<CategoryBreakdownItem>
-)
+) {
+    val budgetUsedPercent: Int
+        get() = if (totalBudgetMinor <= 0L) 0 else ((totalActualMinor * 100.0) / totalBudgetMinor).roundToLong().toInt()
+}
 
 /**
  * নিরাপদ ফর্মুলা ও হিসাব ইঞ্জিন (কোনো eval/reflection নেই)।
@@ -46,6 +56,19 @@ data class LedgerBookSummary(
 object LedgerEngine {
 
     private val BN_DIGITS = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
+
+    private val BN_0_99 = arrayOf(
+        "শূন্য", "এক", "দুই", "তিন", "চার", "পাঁচ", "ছয়", "সাত", "আট", "নয়",
+        "দশ", "এগারো", "বারো", "তেরো", "চৌদ্দ", "পনেরো", "ষোলো", "সতেরো", "আঠারো", "উনিশ",
+        "বিশ", "একুশ", "বাইশ", "তেইশ", "চব্বিশ", "পঁচিশ", "ছাব্বিশ", "সাতাশ", "আটাশ", "ঊনত্রিশ",
+        "ত্রিশ", "একত্রিশ", "বত্রিশ", "তেত্রিশ", "চৌত্রিশ", "পঁয়ত্রিশ", "ছত্রিশ", "সাঁইত্রিশ", "আটত্রিশ", "ঊনচল্লিশ",
+        "চল্লিশ", "একচল্লিশ", "বিয়াল্লিশ", "তেতাল্লিশ", "চুয়াল্লিশ", "পঁয়তাল্লিশ", "ছেচল্লিশ", "সাতচল্লিশ", "আটচল্লিশ", "ঊনপঞ্চাশ",
+        "পঞ্চাশ", "একান্ন", "বায়ান্ন", "তিপ্পান্ন", "চুয়ান্ন", "পঞ্চান্ন", "ছাপ্পান্ন", "সাতান্ন", "আটান্ন", "ঊনষাট",
+        "ষাট", "একষট্টি", "বাষট্টি", "তেষট্টি", "চৌষট্টি", "পঁয়ষট্টি", "ছেষট্টি", "সাতষট্টি", "আটষট্টি", "ঊনসত্তর",
+        "সত্তর", "একাত্তর", "বাহাত্তর", "তিয়াত্তর", "চুয়াত্তর", "পঁচাত্তর", "ছিয়াত্তর", "সাতাত্তর", "আটাত্তর", "ঊনআশি",
+        "আশি", "একাশি", "বিরাশি", "তিরাশি", "চুরাশি", "পঁচাশি", "ছিয়াশি", "সাতাশি", "আটাশি", "ঊননব্বই",
+        "নব্বই", "একানব্বই", "বিরানব্বই", "তিরানব্বই", "চুরানব্বই", "পঁচানব্বই", "ছিয়ানব্বই", "সাতানব্বই", "আটানব্বই", "নিরানব্বই"
+    )
 
     fun normalizeDigits(raw: String): String {
         val sb = StringBuilder(raw.length)
@@ -64,8 +87,32 @@ object LedgerEngine {
         return sb.toString()
     }
 
+    /**
+     * ইনলাইন ক্যালকুলেটর: "500+320" বা "৫০০*৩-১০০" মূল্যায়ন করে।
+     * কোনো অপারেটর না থাকলে null রিটার্ন করে যাতে সাধারণ ইনপুটে UI ক্লিন থাকে।
+     */
+    fun tryEvaluateInlineCalc(raw: String): Double? {
+        val clean = normalizeDigits(raw)
+            .replace(",", "")
+            .replace("৳", "")
+            .replace("×", "*")
+            .replace("÷", "/")
+            .replace("−", "-")
+            .trim()
+        if (clean.isEmpty()) return null
+        val hasOp = clean.drop(1).any { it == '+' || it == '-' || it == '*' || it == '/' || it == '(' || it == ')' }
+        if (!hasOp) return null
+        return runCatching {
+            val p = SafeFormulaParser(clean, emptyMap())
+            val res = p.parseExpression()
+            if (p.isAtEnd() && res.isFinite()) res else null
+        }.getOrNull()
+    }
+
     fun parseNumberDouble(raw: String?): Double {
         if (raw.isNullOrBlank()) return 0.0
+        val inline = tryEvaluateInlineCalc(raw)
+        if (inline != null) return inline
         val clean = normalizeDigits(raw)
             .replace(",", "")
             .replace("৳", "")
@@ -89,7 +136,6 @@ object LedgerEngine {
 
     fun formatGrouping(intPartStr: String): String {
         if (intPartStr.length <= 3) return intPartStr
-        // ভারতীয়/বাংলাদেশি কমা ফরম্যাট: শেষ ৩ ডিজিট, তারপর ২ ডিজিট করে
         val last3 = intPartStr.takeLast(3)
         var rest = intPartStr.dropLast(3)
         val chunks = mutableListOf<String>()
@@ -145,9 +191,51 @@ object LedgerEngine {
     }
 
     /**
-     * নিরাপদ রিকার্সিভ-ডিসেন্ট গাণিতিক পার্সার।
-     * কোন কলাম থেকে রেফারেন্স নিচ্ছে তা `{fieldId}` দিয়ে নির্দেশ করা হয়।
+     * বাংলাদেশি কোটি/লক্ষ/হাজার/শত পদ্ধতিতে বাংলা কথায় টাকা।
      */
+    fun amountInWordsBn(minor: Long, unitLabel: String = "৳"): String {
+        val isMoney = unitLabel == "৳"
+        val neg = minor < 0L
+        val absMinor = abs(minor)
+        val whole = absMinor / 100L
+        val poisha = (absMinor % 100L).toInt()
+        if (whole == 0L && poisha == 0) {
+            return if (isMoney) "শূন্য টাকা মাত্র" else "শূন্য $unitLabel"
+        }
+        val parts = mutableListOf<String>()
+        if (neg) parts.add("ঋণাত্মক")
+        if (whole > 0L) {
+            parts.add(integerToWordsBn(whole))
+            parts.add(if (isMoney) "টাকা" else unitLabel)
+        }
+        if (poisha > 0 && isMoney) {
+            parts.add(BN_0_99[poisha])
+            parts.add("পয়সা")
+        }
+        if (isMoney) parts.add("মাত্র")
+        return parts.joinToString(" ")
+    }
+
+    private fun integerToWordsBn(n: Long): String {
+        if (n == 0L) return ""
+        if (n < 100L) return BN_0_99[n.toInt()]
+        val parts = mutableListOf<String>()
+        val crore = n / 10_000_000L
+        var rem = n % 10_000_000L
+        if (crore > 0L) parts.add("${integerToWordsBn(crore)} কোটি")
+        val lakh = rem / 100_000L
+        rem %= 100_000L
+        if (lakh > 0L) parts.add("${BN_0_99[lakh.toInt()]} লক্ষ")
+        val thousand = rem / 1_000L
+        rem %= 1_000L
+        if (thousand > 0L) parts.add("${BN_0_99[thousand.toInt()]} হাজার")
+        val hundred = rem / 100L
+        rem %= 100L
+        if (hundred > 0L) parts.add("${BN_0_99[hundred.toInt()]} শত")
+        if (rem > 0L) parts.add(BN_0_99[rem.toInt()])
+        return parts.joinToString(" ")
+    }
+
     fun evaluateFormula(expr: String, variables: Map<String, Double>): Double {
         if (expr.isBlank()) return 0.0
         val normalized = normalizeDigits(expr)
@@ -165,8 +253,7 @@ object LedgerEngine {
     fun validateFormula(expr: String, validFieldIds: Set<String>): String? {
         if (expr.isBlank()) return null
         val refRegex = Regex("""\{([^}]+)\}""")
-        val matches = refRegex.findAll(expr)
-        for (m in matches) {
+        for (m in refRegex.findAll(expr)) {
             val id = m.groupValues[1].trim()
             if (id !in validFieldIds) return "অজানা কলাম রেফারেন্স: $id"
         }
@@ -182,6 +269,97 @@ object LedgerEngine {
             if (!p.isAtEnd()) return "অবৈধ চিহ্ন বা বাড়তি লেখা রয়েছে"
             if (!v.isFinite()) "ফর্মুলার মান সীমার বাইরে" else null
         }.getOrElse { "ফর্মুলার সিনট্যাক্স সঠিক নয়" }
+    }
+
+    fun resolveDateRange(
+        preset: LedgerDatePreset,
+        customStart: String = "",
+        customEnd: String = "",
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<String, String>? {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        return when (preset) {
+            LedgerDatePreset.ALL -> null
+            LedgerDatePreset.THIS_MONTH -> {
+                val start = (cal.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) }
+                val end = (cal.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                }
+                fmt.format(start.time) to fmt.format(end.time)
+            }
+            LedgerDatePreset.LAST_MONTH -> {
+                val start = (cal.clone() as Calendar).apply {
+                    add(Calendar.MONTH, -1)
+                    set(Calendar.DAY_OF_MONTH, 1)
+                }
+                val end = (start.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                }
+                fmt.format(start.time) to fmt.format(end.time)
+            }
+            LedgerDatePreset.FISCAL_YEAR -> {
+                // বাংলাদেশ অর্থবছর: জুলাই ১ – জুন ৩০
+                val year = cal.get(Calendar.YEAR)
+                val month = cal.get(Calendar.MONTH) // 0=Jan..6=July
+                val startYear = if (month >= Calendar.JULY) year else year - 1
+                "$startYear-07-01" to "${startYear + 1}-06-30"
+            }
+            LedgerDatePreset.CUSTOM -> {
+                val s = normalizeDigits(customStart).trim().ifBlank { "0000-01-01" }
+                val e = normalizeDigits(customEnd).trim().ifBlank { "9999-12-31" }
+                s to e
+            }
+        }
+    }
+
+    fun filterBookByDateRange(book: LedgerBook, range: Pair<String, String>?): LedgerBook {
+        if (range == null || book.dateFieldId.isBlank()) return book
+        val (start, end) = range
+        val filtered = book.entries.filter { entry ->
+            val d = normalizeDigits(entry.values[book.dateFieldId].orEmpty()).trim()
+            if (d.isBlank()) false else d in start..end
+        }
+        return book.copy(entries = filtered)
+    }
+
+    fun buildRolloverBookForNextYear(
+        source: LedgerBook,
+        nextYear: String
+    ): LedgerBook {
+        val summary = summarizeBook(source)
+        val now = System.currentTimeMillis()
+        return source.copy(
+            id = "bk_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+            title = "${source.title.replace(source.academicYear, "").trim()} ($nextYear)",
+            academicYear = nextYear,
+            openingBalanceMinor = if (source.balanceMode != LedgerBalanceMode.NONE) summary.closingBalanceMinor else 0L,
+            entries = emptyList(),
+            locked = false,
+            archived = false,
+            createdAtMs = now,
+            updatedAtMs = now
+        )
+    }
+
+    fun buildReminderMessageBn(
+        schoolName: String,
+        bookTitle: String,
+        personName: String,
+        paidMinor: Long,
+        dueMinor: Long,
+        unitLabel: String = "৳"
+    ): String = buildString {
+        appendLine("আসসালামু আলাইকুম,")
+        appendLine("$schoolName — $bookTitle")
+        if (personName.isNotBlank()) appendLine("নাম: $personName")
+        appendLine("জমা: ${formatMoneyBn(paidMinor, unitLabel)}")
+        if (dueMinor > 0L) {
+            appendLine("বাকি: ${formatMoneyBn(dueMinor, unitLabel)}")
+            append("বাকি টাকা পরিশোধ করার জন্য বিনীত অনুরোধ রইল। ধন্যবাদ।")
+        } else {
+            append("সম্পূর্ণ পরিশোধিত। ধন্যবাদ।")
+        }
     }
 
     fun evaluateRows(book: LedgerBook): List<EvaluatedLedgerRow> {
@@ -220,7 +398,6 @@ object LedgerEngine {
                 }
             }
             val computed = linkedMapOf<String, Double>()
-            // দুই পাস চালালে একটি ফর্মুলা কলাম অন্য ফর্মুলা কলামকেও রেফার করতে পারবে
             repeat(2) {
                 for (ff in formulaFields) {
                     val value = evaluateFormula(ff.formulaExpr, vars)
@@ -229,12 +406,8 @@ object LedgerEngine {
                 }
             }
 
-            val rowIncome = incomeIds.sumOf { id ->
-                parseMoneyMinor(entry.values[id])
-            }
-            val rowExpense = expenseIds.sumOf { id ->
-                parseMoneyMinor(entry.values[id])
-            }
+            val rowIncome = incomeIds.sumOf { id -> parseMoneyMinor(entry.values[id]) }
+            val rowExpense = expenseIds.sumOf { id -> parseMoneyMinor(entry.values[id]) }
             running += (rowIncome - rowExpense)
 
             val dueMinor = if (book.dueFormulaFieldId.isNotBlank()) {
@@ -276,6 +449,12 @@ object LedgerEngine {
         val netChange = totalIncome - totalExpense
         val closing = book.openingBalanceMinor + netChange
         val totalDue = rows.sumOf { it.dueMinor }
+        val totalBudget = if (book.budgetFieldId.isNotBlank()) {
+            rows.sumOf { parseMoneyMinor(it.entry.values[book.budgetFieldId]) }
+        } else 0L
+        val totalActual = if (book.actualFieldId.isNotBlank()) {
+            rows.sumOf { parseMoneyMinor(it.entry.values[book.actualFieldId]) }
+        } else 0L
         val unpaidCount = rows.count { it.isUnpaid }
         val lowStockCount = if (book.balanceMode == LedgerBalanceMode.STOCK_FLOW && book.reorderFieldId.isNotBlank()) {
             val minThreshold = rows.mapNotNull {
@@ -359,6 +538,8 @@ object LedgerEngine {
             netChangeMinor = netChange,
             closingBalanceMinor = closing,
             totalDueMinor = totalDue,
+            totalBudgetMinor = totalBudget,
+            totalActualMinor = totalActual,
             unpaidCount = unpaidCount,
             lowStockCount = lowStockCount,
             fieldTotals = fieldTotals,
@@ -373,7 +554,8 @@ object LedgerEngine {
         field: LedgerFieldDef,
         row: EvaluatedLedgerRow,
         studentsById: Map<String, Student>,
-        settings: Settings? = null
+        settings: Settings? = null,
+        teachersById: Map<String, LinkedTeacherOption> = emptyMap()
     ): String {
         val raw = row.entry.values[field.id].orEmpty()
         return when (field.type) {
@@ -403,6 +585,14 @@ object LedgerEngine {
                     raw.ifBlank { "—" }
                 }
             }
+            LedgerFieldType.TEACHER, LedgerFieldType.STAFF -> {
+                val tc = teachersById[raw]
+                if (tc != null) {
+                    if (tc.designation.isNotBlank()) "${tc.name} (${tc.designation})" else tc.name
+                } else {
+                    raw.ifBlank { "—" }
+                }
+            }
             LedgerFieldType.DATE -> if (raw.isBlank()) "—" else toBnDigits(raw)
             else -> raw.ifBlank { "—" }
         }
@@ -411,13 +601,14 @@ object LedgerEngine {
     fun exportBookToCsv(
         book: LedgerBook,
         students: List<Student>,
-        settings: Settings? = null
+        settings: Settings? = null,
+        teachers: List<LinkedTeacherOption> = emptyList()
     ): String {
         val rows = evaluateRows(book)
         val studentsById = students.associateBy { it.id }
+        val teachersById = teachers.associateBy { it.id }
         val fields = book.visibleFields
         val sb = StringBuilder()
-        // UTF-8 BOM যাতে Excel / Google Sheets-এ বাংলা ঠিকভাবে দেখায়
         sb.append('\uFEFF')
 
         val headers = mutableListOf("ক্রমিক")
@@ -425,16 +616,15 @@ object LedgerEngine {
         if (book.balanceMode != LedgerBalanceMode.NONE) {
             headers.add(if (book.balanceMode == LedgerBalanceMode.STOCK_FLOW) "চলমান স্টক" else "চলমান জের")
         }
+        headers.add("কিস্তি সংখ্যা")
+        headers.add("রসিদ ছবি")
         sb.appendLine(headers.joinToString(",") { csvCell(it) })
 
         rows.forEachIndexed { idx, row ->
             val line = mutableListOf((idx + 1).toString())
             for (f in fields) {
                 val text = when (f.type) {
-                    LedgerFieldType.FORMULA -> {
-                        val v = row.computedNumbers[f.id] ?: 0.0
-                        formatAmountRaw(doubleToMinor(v))
-                    }
+                    LedgerFieldType.FORMULA -> formatAmountRaw(doubleToMinor(row.computedNumbers[f.id] ?: 0.0))
                     LedgerFieldType.MONEY, LedgerFieldType.INCOME, LedgerFieldType.EXPENSE -> {
                         val m = parseMoneyMinor(row.entry.values[f.id])
                         if (m == 0L) "" else formatAmountRaw(m)
@@ -442,6 +632,11 @@ object LedgerEngine {
                     LedgerFieldType.STUDENT -> {
                         val st = studentsById[row.entry.values[f.id].orEmpty()]
                         st?.let { "${it.name} (রোল ${it.roll})" } ?: row.entry.values[f.id].orEmpty()
+                    }
+                    LedgerFieldType.TEACHER, LedgerFieldType.STAFF -> {
+                        val tc = teachersById[row.entry.values[f.id].orEmpty()]
+                        tc?.let { if (it.designation.isNotBlank()) "${it.name} (${it.designation})" else it.name }
+                            ?: row.entry.values[f.id].orEmpty()
                     }
                     LedgerFieldType.BOOLEAN -> if (row.entry.values[f.id] == "true") "হ্যাঁ" else "না"
                     else -> row.entry.values[f.id].orEmpty()
@@ -451,6 +646,8 @@ object LedgerEngine {
             if (book.balanceMode != LedgerBalanceMode.NONE) {
                 line.add(formatAmountRaw(row.runningBalanceMinor))
             }
+            line.add(row.entry.installments.size.toString())
+            line.add(row.entry.receiptPaths.size.toString())
             sb.appendLine(line.joinToString(",") { csvCell(it) })
         }
         return sb.toString()
@@ -460,9 +657,7 @@ object LedgerEngine {
         val safe = raw.replace("\r", " ").replace("\n", " ")
         return if (safe.contains(',') || safe.contains('"')) {
             "\"${safe.replace("\"", "\"\"")}\""
-        } else {
-            safe
-        }
+        } else safe
     }
 
     private class SafeFormulaParser(
@@ -543,11 +738,7 @@ object LedgerEngine {
                 }
                 else -> {
                     skipWhitespace()
-                    if (pos < input.length && input[pos].isLetter()) {
-                        parseFunction()
-                    } else {
-                        parseNumber()
-                    }
+                    if (pos < input.length && input[pos].isLetter()) parseFunction() else parseNumber()
                 }
             }
         }
@@ -583,14 +774,9 @@ object LedgerEngine {
             var hasDot = false
             while (pos < input.length) {
                 val c = input[pos]
-                if (c.isDigit()) {
-                    pos++
-                } else if (c == '.' && !hasDot) {
-                    hasDot = true
-                    pos++
-                } else {
-                    break
-                }
+                if (c.isDigit()) pos++
+                else if (c == '.' && !hasDot) { hasDot = true; pos++ }
+                else break
             }
             if (start == pos) throw IllegalArgumentException("expected number")
             return input.substring(start, pos).toDouble()

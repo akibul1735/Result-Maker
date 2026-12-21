@@ -91,4 +91,86 @@ class LedgerEngineTest {
         assertEquals("৳১,২৫,০০০", LedgerEngine.formatMoneyBn(12500000L))
         assertEquals("−৳৩,৫০০.৫০", LedgerEngine.formatMoneyBn(-350050L))
     }
+
+    @Test
+    fun inlineCalculatorParsesEnglishAndBanglaExpressions() {
+        assertEquals(820.0, LedgerEngine.tryEvaluateInlineCalc("500+320")!!, 0.001)
+        assertEquals(1400.0, LedgerEngine.tryEvaluateInlineCalc("৫০০×৩−১০০")!!, 0.001)
+        assertNull(LedgerEngine.tryEvaluateInlineCalc("500"))
+        assertEquals(82000L, LedgerEngine.parseMoneyMinor("500+320"))
+    }
+
+    @Test
+    fun amountInWordsBnUsesCroreLakhThousand() {
+        assertEquals("শূন্য টাকা মাত্র", LedgerEngine.amountInWordsBn(0L))
+        assertEquals("এক লক্ষ পঁচিশ হাজার টাকা মাত্র", LedgerEngine.amountInWordsBn(12500000L))
+        assertEquals("পাঁচ শত টাকা পঞ্চাশ পয়সা মাত্র", LedgerEngine.amountInWordsBn(50050L))
+    }
+
+    @Test
+    fun fiscalYearAndDateRangeFilteringWorkAccurately() {
+        val calJul = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.JULY, 15) }
+        assertEquals("2026-07-01" to "2027-06-30", LedgerEngine.resolveDateRange(LedgerDatePreset.FISCAL_YEAR, nowMs = calJul.timeInMillis))
+
+        val calMar = java.util.Calendar.getInstance().apply { set(2026, java.util.Calendar.MARCH, 10) }
+        assertEquals("2025-07-01" to "2026-06-30", LedgerEngine.resolveDateRange(LedgerDatePreset.FISCAL_YEAR, nowMs = calMar.timeInMillis))
+
+        val book = LedgerTemplates.createBookFromTemplate(LedgerTemplateKind.SLIP_CASHBOOK).copy(
+            entries = listOf(
+                LedgerEntry(id = "e1", values = mapOf("date" to "2026-01-10", "income" to "100")),
+                LedgerEntry(id = "e2", values = mapOf("date" to "2026-08-15", "income" to "200"))
+            )
+        )
+        val filtered = LedgerEngine.filterBookByDateRange(book, "2026-07-01" to "2027-06-30")
+        assertEquals(1, filtered.entries.size)
+        assertEquals("e2", filtered.entries.first().id)
+    }
+
+    @Test
+    fun yearRolloverCarriesClosingBalanceToNewBook() {
+        val source = LedgerTemplates.createBookFromTemplate(
+            kind = LedgerTemplateKind.SLIP_CASHBOOK,
+            academicYear = "২০২৬",
+            openingBalanceMinor = 50000L
+        ).copy(
+            entries = listOf(
+                LedgerEntry(id = "e1", values = mapOf("date" to "2026-02-01", "income" to "1000", "expense" to "200"))
+            )
+        )
+        val next = LedgerEngine.buildRolloverBookForNextYear(source, "২০২৭")
+        assertEquals("২০২৭", next.academicYear)
+        assertEquals(130000L, next.openingBalanceMinor)
+        assertTrue(next.entries.isEmpty())
+    }
+
+    @Test
+    fun staffLinkingAndV2DatabaseJsonRoundTrip() {
+        val staff = LedgerStaffMember(id = "stf_1", name = "করিম মিয়া", designation = "দপ্তরি", mobile = "01711000000")
+        val ins = LedgerInstallment(id = "ins_1", date = "2026-05-01", amountMinor = 25000L, method = "বিকাশ", note = "১ম কিস্তি")
+        val entry = LedgerEntry(
+            id = "e1",
+            values = mapOf("person" to "stf_1", "qty" to "2", "rate" to "300"),
+            receiptPaths = listOf("/tmp/r1.jpg"),
+            installments = listOf(ins)
+        )
+        val book = LedgerTemplates.createBookFromTemplate(LedgerTemplateKind.HONORARIUM_BILL).copy(entries = listOf(entry))
+        val db = LedgerDatabase(books = listOf(book), staffMembers = listOf(staff))
+        val parsed = LedgerDatabase.fromJsonObject(db.toJsonObject())
+
+        assertEquals(1, parsed.staffMembers.size)
+        assertEquals("করিম মিয়া", parsed.staffMembers.first().name)
+        assertEquals(listOf("/tmp/r1.jpg"), parsed.books.first().entries.first().receiptPaths)
+        assertEquals(25000L, parsed.books.first().entries.first().installments.first().amountMinor)
+
+        val row = LedgerEngine.evaluateRows(parsed.books.first()).first()
+        val personField = parsed.books.first().fields.first { it.type == LedgerFieldType.TEACHER }
+        val formatted = LedgerEngine.formatCellDisplay(
+            book = parsed.books.first(),
+            field = personField,
+            row = row,
+            studentsById = emptyMap(),
+            teachersById = mapOf("stf_1" to LinkedTeacherOption("stf_1", "করিম মিয়া", "দপ্তরি", "01711000000", isStaffOrOfficial = true))
+        )
+        assertEquals("করিম মিয়া (দপ্তরি)", formatted)
+    }
 }

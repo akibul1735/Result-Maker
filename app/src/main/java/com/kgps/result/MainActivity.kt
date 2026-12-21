@@ -4505,6 +4505,7 @@ private fun WorkspaceSecondaryToolSection(
             ownerId = vm.currentUserId.ifBlank { "local" },
             students = students,
             settings = settings,
+            activeSchool = activeSchool,
             onShowMessage = vm::showMessage,
             onBack = vm::navigateBackFromTool
         )

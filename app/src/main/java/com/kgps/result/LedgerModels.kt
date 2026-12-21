@@ -22,6 +22,8 @@ enum class LedgerFieldType(
     CATEGORY("category", "খাত (ড্রপডাউন)", "বইয়ের খাত তালিকা থেকে নির্বাচন"),
     BOOLEAN("boolean", "হ্যাঁ / না", "পরিশোধিত / সম্পন্ন টগল"),
     STUDENT("student", "শিক্ষার্থী লিংক", "অ্যাপের শিক্ষার্থী তালিকা থেকে নির্বাচন"),
+    TEACHER("teacher", "শিক্ষক লিংক", "বিদ্যালয়ের শিক্ষক তালিকা বা কাস্টম নাম"),
+    STAFF("staff", "কর্মচারী / কর্মকর্তা", "দপ্তরি, আয়া, কর্মকর্তা বা কাস্টম নাম"),
     FORMULA("formula", "স্বয়ংক্রিয় ফর্মুলা", "অন্য কলাম থেকে নিজেই হিসাব হবে");
 
     val isNumericForFormula: Boolean
@@ -59,6 +61,14 @@ enum class LedgerBalanceMode(val id: String, val labelBn: String) {
     }
 }
 
+enum class LedgerDatePreset(val id: String, val labelBn: String) {
+    ALL("all", "সব তারিখ"),
+    THIS_MONTH("this_month", "এই মাস"),
+    LAST_MONTH("last_month", "গত মাস"),
+    FISCAL_YEAR("fiscal_year", "অর্থবছর (জুলাই–জুন)"),
+    CUSTOM("custom", "কাস্টম রেঞ্জ")
+}
+
 enum class LedgerTemplateKind(
     val id: String,
     val titleBn: String,
@@ -79,7 +89,7 @@ enum class LedgerTemplateKind(
         id = "student_fee",
         titleBn = "শিক্ষার্থী ফি / চাঁদা আদায়",
         shortTitleBn = "ফি আদায়",
-        subtitleBn = "অ্যাপের শিক্ষার্থী তালিকা থেকে নাম-রোল এনে জমা, ছাড় ও বাকি হিসাব",
+        subtitleBn = "শিক্ষার্থী তালিকা থেকে নাম-রোল এনে কিস্তি, ছাড়, জমা, বাকি ও মানি রসিদ",
         badgeBn = "শিক্ষার্থী লিংক",
         accentKey = "indigo"
     ),
@@ -87,7 +97,7 @@ enum class LedgerTemplateKind(
         id = "budget_actual",
         titleBn = "বাজেট বনাম প্রকৃত খরচ",
         shortTitleBn = "বাজেট",
-        subtitleBn = "বার্ষিক ক্রীড়া, বই উৎসব বা প্রকল্পের বরাদ্দ বনাম ব্যয়, পার্থক্য ও হার (%)",
+        subtitleBn = "বার্ষিক ক্রীড়া, বই উৎসব বা প্রকল্পের বরাদ্দ বনাম ব্যয়, পার্থক্য ও সতর্কতা %",
         badgeBn = "পরিকল্পনা",
         accentKey = "amber"
     ),
@@ -103,8 +113,8 @@ enum class LedgerTemplateKind(
         id = "honorarium_bill",
         titleBn = "সম্মানী / ভাতা / বিল শিট",
         shortTitleBn = "বিল/ভাতা",
-        subtitleBn = "পরীক্ষার ডিউটি, খাতা দেখা বা কাজের দিন/সংখ্যা × হার − কর্তন = নিট প্রাপ্য",
-        badgeBn = "অটো বিল",
+        subtitleBn = "শিক্ষক লিংকসহ পরীক্ষার ডিউটি, খাতা দেখা বা কাজের দিন/সংখ্যা × হার − কর্তন",
+        badgeBn = "শিক্ষক লিংক",
         accentKey = "sky"
     ),
     CUSTOM_BLANK(
@@ -119,6 +129,32 @@ enum class LedgerTemplateKind(
     companion object {
         fun fromId(raw: String?): LedgerTemplateKind =
             entries.firstOrNull { it.id == raw } ?: CUSTOM_BLANK
+    }
+}
+
+data class LedgerInstallment(
+    val id: String = "ins_${UUID.randomUUID().toString().replace("-", "").take(8)}",
+    val date: String,
+    val amountMinor: Long,
+    val method: String = "নগদ",
+    val note: String = ""
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("date", date)
+        put("amountMinor", amountMinor)
+        put("method", method)
+        put("note", note)
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject): LedgerInstallment = LedgerInstallment(
+            id = obj.optString("id").ifBlank { "ins_${UUID.randomUUID().toString().take(8)}" },
+            date = obj.optString("date"),
+            amountMinor = obj.optLong("amountMinor", 0L),
+            method = obj.optString("method", "নগদ"),
+            note = obj.optString("note")
+        )
     }
 }
 
@@ -166,6 +202,8 @@ data class LedgerFieldDef(
 data class LedgerEntry(
     val id: String = "ent_${UUID.randomUUID().toString().replace("-", "").take(10)}",
     val values: Map<String, String> = emptyMap(),
+    val receiptPaths: List<String> = emptyList(),
+    val installments: List<LedgerInstallment> = emptyList(),
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
@@ -176,6 +214,8 @@ data class LedgerEntry(
         val valsObj = JSONObject()
         values.forEach { (k, v) -> valsObj.put(k, v) }
         put("values", valsObj)
+        put("receiptPaths", JSONArray(receiptPaths))
+        put("installments", JSONArray().apply { installments.forEach { put(it.toJsonObject()) } })
     }
 
     companion object {
@@ -189,9 +229,24 @@ data class LedgerEntry(
                     map[k] = vals.optString(k, "")
                 }
             }
+            val receipts = mutableListOf<String>()
+            obj.optJSONArray("receiptPaths")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val p = arr.optString(i).trim()
+                    if (p.isNotBlank()) receipts.add(p)
+                }
+            }
+            val insList = mutableListOf<LedgerInstallment>()
+            obj.optJSONArray("installments")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { insList.add(LedgerInstallment.fromJsonObject(it)) }
+                }
+            }
             return LedgerEntry(
                 id = obj.optString("id").ifBlank { "ent_${UUID.randomUUID().toString().take(10)}" },
                 values = map,
+                receiptPaths = receipts,
+                installments = insList,
                 createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
                 updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis())
             )
@@ -215,6 +270,10 @@ data class LedgerBook(
     val dateFieldId: String = "",
     val paidFieldId: String = "",
     val studentFieldId: String = "",
+    val teacherFieldId: String = "",
+    val staffFieldId: String = "",
+    val budgetFieldId: String = "",
+    val actualFieldId: String = "",
     val dueFormulaFieldId: String = "",
     val reorderFieldId: String = "",
     val accentKey: String = "teal",
@@ -223,7 +282,7 @@ data class LedgerBook(
     val entries: List<LedgerEntry> = emptyList(),
     val locked: Boolean = false,
     val archived: Boolean = false,
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
@@ -246,6 +305,10 @@ data class LedgerBook(
         put("dateFieldId", dateFieldId)
         put("paidFieldId", paidFieldId)
         put("studentFieldId", studentFieldId)
+        put("teacherFieldId", teacherFieldId)
+        put("staffFieldId", staffFieldId)
+        put("budgetFieldId", budgetFieldId)
+        put("actualFieldId", actualFieldId)
         put("dueFormulaFieldId", dueFormulaFieldId)
         put("reorderFieldId", reorderFieldId)
         put("accentKey", accentKey)
@@ -296,6 +359,10 @@ data class LedgerBook(
                 dateFieldId = obj.optString("dateFieldId"),
                 paidFieldId = obj.optString("paidFieldId"),
                 studentFieldId = obj.optString("studentFieldId"),
+                teacherFieldId = obj.optString("teacherFieldId"),
+                staffFieldId = obj.optString("staffFieldId"),
+                budgetFieldId = obj.optString("budgetFieldId"),
+                actualFieldId = obj.optString("actualFieldId"),
                 dueFormulaFieldId = obj.optString("dueFormulaFieldId"),
                 reorderFieldId = obj.optString("reorderFieldId"),
                 accentKey = obj.optString("accentKey", "teal"),
@@ -304,7 +371,7 @@ data class LedgerBook(
                 entries = entryList,
                 locked = obj.optBoolean("locked", false),
                 archived = obj.optBoolean("archived", false),
-                schemaVersion = obj.optInt("schemaVersion", 1),
+                schemaVersion = obj.optInt("schemaVersion", 2),
                 createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
                 updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis())
             )
@@ -312,15 +379,49 @@ data class LedgerBook(
     }
 }
 
+data class LedgerStaffMember(
+    val id: String = "stf_${UUID.randomUUID().toString().replace("-", "").take(8)}",
+    val name: String,
+    val designation: String = "অফিস সহায়ক",
+    val mobile: String = "",
+    val note: String = "",
+    val active: Boolean = true,
+    val createdAtMs: Long = System.currentTimeMillis()
+) {
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("designation", designation)
+        put("mobile", mobile)
+        put("note", note)
+        put("active", active)
+        put("createdAtMs", createdAtMs)
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject): LedgerStaffMember = LedgerStaffMember(
+            id = obj.optString("id").ifBlank { "stf_${UUID.randomUUID().toString().take(8)}" },
+            name = obj.optString("name").ifBlank { "কর্মচারী" },
+            designation = obj.optString("designation", "অফিস সহায়ক"),
+            mobile = obj.optString("mobile"),
+            note = obj.optString("note"),
+            active = obj.optBoolean("active", true),
+            createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis())
+        )
+    }
+}
+
 data class LedgerDatabase(
     val books: List<LedgerBook> = emptyList(),
+    val staffMembers: List<LedgerStaffMember> = emptyList(),
     val updatedAtMs: Long = 0L,
-    val schemaVersion: Int = 1
+    val schemaVersion: Int = 2
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("schemaVersion", schemaVersion)
         put("updatedAtMs", updatedAtMs)
         put("books", JSONArray().apply { books.forEach { put(it.toJsonObject()) } })
+        put("staffMembers", JSONArray().apply { staffMembers.forEach { put(it.toJsonObject()) } })
     }
 
     companion object {
@@ -331,11 +432,30 @@ data class LedgerDatabase(
                     arr.optJSONObject(i)?.let { list.add(LedgerBook.fromJsonObject(it)) }
                 }
             }
+            val staff = mutableListOf<LedgerStaffMember>()
+            obj.optJSONArray("staffMembers")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { staff.add(LedgerStaffMember.fromJsonObject(it)) }
+                }
+            }
             return LedgerDatabase(
                 books = list,
+                staffMembers = staff,
                 updatedAtMs = obj.optLong("updatedAtMs", 0L),
-                schemaVersion = obj.optInt("schemaVersion", 1)
+                schemaVersion = obj.optInt("schemaVersion", 2)
             )
         }
     }
 }
+
+/**
+ * শিক্ষক লিংকের জন্য সমন্বিত প্রোফাইল (SignatureHubStore + settings.teachers + activeSchool.members)।
+ */
+data class LinkedTeacherOption(
+    val id: String,
+    val name: String,
+    val designation: String = "সহকারী শিক্ষক",
+    val mobile: String = "",
+    val classSummary: String = "",
+    val isStaffOrOfficial: Boolean = false
+)
