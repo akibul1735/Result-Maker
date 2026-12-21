@@ -222,6 +222,7 @@ import com.kgps.result.ui.screens.MonthlyReturnScreen
 import com.kgps.result.ui.screens.ChildSurveyScreen
 import com.kgps.result.ui.screens.AttendanceScreen
 import com.kgps.result.ui.screens.AgeDateCalculatorScreen
+import com.kgps.result.ui.screens.ledger.LedgerRootScreen
 import androidx.compose.foundation.layout.widthIn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -1556,6 +1557,7 @@ fun ResultMakerWorkspace(
     val isChildSurvey = section == NavSection.CHILD_SURVEY
     val isAttendance = section == NavSection.ATTENDANCE
     val isAgeCalc = section == NavSection.AGE_CALC
+    val isPersonalLedger = section == NavSection.PERSONAL_LEDGER
     var ageCalcNumeralMode by rememberSaveable { mutableStateOf(AgeCalcNumeralMode.BENGALI) }
     val secondaryTitle = when {
         isSettings -> if (showCollaborationUi) "সেটিংস, সদস্য ও ব্যাকআপ" else "সেটিংস ও ব্যাকআপ"
@@ -1570,6 +1572,7 @@ fun ResultMakerWorkspace(
         isChildSurvey -> "বার্ষিক শিশু জরিপ ও খানা"
         isAttendance -> "হাজিরা ও মাসিক উপস্থিতি"
         isAgeCalc -> "বয়স ও তারিখ ক্যালকুলেটর"
+        isPersonalLedger -> "ব্যক্তিগত হিসাব খাতা"
         else -> null
     }
     val showPrimaryChrome = !isEditing && secondaryTitle == null
@@ -1586,7 +1589,7 @@ fun ResultMakerWorkspace(
         vm.navigate(NavSection.DASHBOARD)
     }
 
-    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.RESULT_SUMMARY || section == NavSection.TEMPLATE_MAKER || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.ATTENDANCE || section == NavSection.AGE_CALC || section == NavSection.SETTINGS)) {
+    BackHandler(enabled = !isEditing && (section == NavSection.STUDIO || section == NavSection.BLANK_SHEET || section == NavSection.SEAT_PLAN || section == NavSection.TABULATION || section == NavSection.RESULT_SUMMARY || section == NavSection.TEMPLATE_MAKER || section == NavSection.ADMIT_CARD || section == NavSection.TESTIMONIAL || section == NavSection.MONTHLY_RETURN || section == NavSection.CHILD_SURVEY || section == NavSection.ATTENDANCE || section == NavSection.AGE_CALC || section == NavSection.PERSONAL_LEDGER || section == NavSection.SETTINGS)) {
         vm.navigateBackFromTool()
     }
 
@@ -2042,6 +2045,7 @@ fun ResultMakerWorkspace(
                                     onOpenChildSurvey = vm::openChildSurvey,
                                     onOpenAttendance = vm::openAttendance,
                                     onOpenAgeCalculator = vm::openAgeCalculator,
+                                    onOpenPersonalLedger = vm::openPersonalLedger,
                                     onPrintBatch = { batchList, jobName, stepOptions ->
                                         if (!permissions.canExportPdf) {
                                             vm.showMessage("প্রিন্ট করার অনুমতি আপনার নেই")
@@ -2072,7 +2076,8 @@ fun ResultMakerWorkspace(
                                 NavSection.MONTHLY_RETURN,
                                 NavSection.CHILD_SURVEY,
                                 NavSection.ATTENDANCE,
-                                NavSection.AGE_CALC -> WorkspaceSecondaryToolSection(
+                                NavSection.AGE_CALC,
+                                NavSection.PERSONAL_LEDGER -> WorkspaceSecondaryToolSection(
                                     section = targetSection,
                                     vm = vm,
                                     ctx = ctx,
@@ -4495,6 +4500,14 @@ private fun WorkspaceSecondaryToolSection(
                 )
             }
         }
+
+        NavSection.PERSONAL_LEDGER -> LedgerRootScreen(
+            ownerId = vm.currentUserId.ifBlank { "local" },
+            students = students,
+            settings = settings,
+            onShowMessage = vm::showMessage,
+            onBack = vm::navigateBackFromTool
+        )
 
         else -> Unit
     }

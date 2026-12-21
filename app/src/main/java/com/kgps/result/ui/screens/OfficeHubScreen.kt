@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -125,6 +126,7 @@ fun OfficeHubScreen(
     onOpenChildSurvey: () -> Unit = {},
     onOpenAttendance: () -> Unit = {},
     onOpenAgeCalculator: () -> Unit = {},
+    onOpenPersonalLedger: () -> Unit = {},
     onPrintBatch: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onExportBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit,
     onEmailBatchPdf: (List<Student>, String, com.kgps.result.BatchPdfStepOptions) -> Unit = { _, _, _ -> },
@@ -230,7 +232,7 @@ fun OfficeHubScreen(
         )
     }
 
-    val adminModules = remember(canPrint, onOpenAttendance, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenTemplateMaker, onOpenAgeCalculator, onOpenSettings) {
+    val adminModules = remember(canPrint, onOpenAttendance, onOpenMonthlyReturnPdf, onOpenTestimonialPdf, onOpenChildSurvey, onOpenTemplateMaker, onOpenAgeCalculator, onOpenPersonalLedger, onOpenSettings) {
         listOf(
             OfficeModuleItem(
                 title = "দৈনিক হাজিরা ও প্রতিবেদন",
@@ -297,6 +299,17 @@ fun OfficeHubScreen(
                 enabled = true,
                 testTag = "office_age_calc_btn",
                 onClick = onOpenAgeCalculator
+            ),
+            OfficeModuleItem(
+                title = "হিসাব খাতা (ব্যক্তিগত)",
+                subtitle = "স্লিপ ক্যাশবুক, ফি, বাজেট, স্টক ও কাস্টম ফর্মুলা",
+                badgeText = "নতুন",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                accent = EmeraldGrade,
+                softBg = EmeraldSoft,
+                enabled = true,
+                testTag = "office_personal_ledger_btn",
+                onClick = onOpenPersonalLedger
             ),
             OfficeModuleItem(
                 title = "বিদ্যালয় সেটিংস",
