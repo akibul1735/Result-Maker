@@ -28,14 +28,19 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -148,14 +153,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -2911,6 +2921,7 @@ fun ResultMakerWorkspace(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ResultMakerTopBar(
     settings: Settings,
@@ -2937,10 +2948,44 @@ private fun ResultMakerTopBar(
     onOpenSchoolHub: () -> Unit,
     onRequestSignOut: () -> Unit
 ) {
+    val ctx = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val hintPrefs = remember(ctx) { ctx.getSharedPreferences("kgps_ui_hints", Context.MODE_PRIVATE) }
     var menuOpen by remember { mutableStateOf(false) }
+    var hintSeen by remember(hintPrefs) {
+        mutableStateOf(hintPrefs.getBoolean("sync_backup_long_press_hint_seen", false))
+    }
+    var showSyncBackupHint by remember { mutableStateOf(false) }
+    var backupTriggeredFlash by remember { mutableStateOf(false) }
+
+    val markSyncBackupHintSeen = {
+        if (!hintSeen) {
+            hintSeen = true
+            hintPrefs.edit().putBoolean("sync_backup_long_press_hint_seen", true).apply()
+        }
+        showSyncBackupHint = false
+    }
+
     val isAdmin = activeSchool.isAdmin(currentUserId)
     val showCollaborationUi = !isLocalPreviewMode && activeSchool.joinCode != "LOCAL"
     val isSecondary = secondaryTitle != null
+
+    LaunchedEffect(isSecondary, isLocalPreviewMode, hintSeen) {
+        if (!isSecondary && !isLocalPreviewMode && !hintSeen) {
+            delay(800L)
+            if (!hintSeen) showSyncBackupHint = true
+        } else {
+            showSyncBackupHint = false
+        }
+    }
+    LaunchedEffect(backupTriggeredFlash) {
+        if (backupTriggeredFlash) {
+            delay(2500L)
+            backupTriggeredFlash = false
+        }
+    }
+
     val latestBackupMs = maxOf(
         backupStatus.lastLocalBackupMs,
         backupStatus.lastCsvBackupMs,
@@ -3302,7 +3347,9 @@ private fun ResultMakerTopBar(
                                     }
                                 }
                             } else {
-                                val badgeColors = when (syncBadge.state) {
+                                val badgeColors = if (backupTriggeredFlash) {
+                                    Triple(TealSoft, TealPrimary.copy(alpha = 0.55f), TealDark)
+                                } else when (syncBadge.state) {
                                     TopSyncBadgeState.SYNCING -> Triple(TealSoft, TealPrimary.copy(alpha = 0.45f), TealDark)
                                     TopSyncBadgeState.PENDING -> Triple(AmberBg, AmberBorder, AmberNotice)
                                     TopSyncBadgeState.SYNCED -> Triple(TealSoft, EmeraldGrade.copy(alpha = 0.38f), EmeraldGrade)
@@ -3310,7 +3357,9 @@ private fun ResultMakerTopBar(
                                     TopSyncBadgeState.DISABLED -> Triple(SlateBg, SlateOutline, SlateMuted)
                                     TopSyncBadgeState.NOT_SYNCED -> Triple(AmberBg, AmberBorder, AmberNotice)
                                 }
-                                val badgeIcon = when (syncBadge.state) {
+                                val badgeIcon = if (backupTriggeredFlash) {
+                                    Icons.Rounded.Backup
+                                } else when (syncBadge.state) {
                                     TopSyncBadgeState.SYNCING -> Icons.Rounded.Sync
                                     TopSyncBadgeState.PENDING -> Icons.Rounded.Schedule
                                     TopSyncBadgeState.SYNCED -> Icons.Rounded.CloudDone
@@ -3318,48 +3367,140 @@ private fun ResultMakerTopBar(
                                     TopSyncBadgeState.DISABLED -> Icons.Rounded.CloudOff
                                     TopSyncBadgeState.NOT_SYNCED -> Icons.Rounded.Sync
                                 }
-                                Surface(
-                                    onClick = onSyncNow,
-                                    color = badgeColors.first,
-                                    border = BorderStroke(1.dp, badgeColors.second),
-                                    shape = RoundedCornerShape(7.dp),
-                                    modifier = Modifier
-                                        .height(20.dp)
-                                        .testTag("top_bar_last_sync_badge")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        if (syncBadge.state == TopSyncBadgeState.SYNCING) {
-                                            CircularProgressIndicator(
-                                                strokeWidth = 1.5.dp,
-                                                color = badgeColors.third,
-                                                modifier = Modifier.size(10.dp)
+                                val badgeInteraction = remember { MutableInteractionSource() }
+                                val isBadgePressed by badgeInteraction.collectIsPressedAsState()
+                                val badgeScale by animateFloatAsState(
+                                    targetValue = if (isBadgePressed) 0.93f else 1f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    label = "sync_backup_badge_scale"
+                                )
+                                Box {
+                                    Surface(
+                                        color = badgeColors.first,
+                                        border = BorderStroke(1.dp, badgeColors.second),
+                                        shape = RoundedCornerShape(7.dp),
+                                        modifier = Modifier
+                                            .graphicsLayer {
+                                                scaleX = badgeScale
+                                                scaleY = badgeScale
+                                            }
+                                            .height(22.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .combinedClickable(
+                                                interactionSource = badgeInteraction,
+                                                indication = LocalIndication.current,
+                                                onClickLabel = "দ্রুত ড্রাইভ সিঙ্ক",
+                                                onLongClickLabel = "পূর্ণ ব্যাকআপ চালান",
+                                                onClick = {
+                                                    if (showSyncBackupHint) showSyncBackupHint = false
+                                                    onSyncNow()
+                                                },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    markSyncBackupHintSeen()
+                                                    backupTriggeredFlash = true
+                                                    onBackupNow()
+                                                }
                                             )
-                                        } else {
-                                            Icon(
-                                                imageVector = badgeIcon,
-                                                contentDescription = "সর্বশেষ ড্রাইভ সিঙ্ক",
-                                                tint = badgeColors.third,
-                                                modifier = Modifier.size(10.5.dp)
+                                            .testTag("top_bar_last_sync_badge")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            if (syncBadge.state == TopSyncBadgeState.SYNCING && !backupTriggeredFlash) {
+                                                CircularProgressIndicator(
+                                                    strokeWidth = 1.5.dp,
+                                                    color = badgeColors.third,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = badgeIcon,
+                                                    contentDescription = "সিঙ্ক (চেপে ধরুন: পূর্ণ ব্যাকআপ)",
+                                                    tint = badgeColors.third,
+                                                    modifier = Modifier.size(10.5.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = if (backupTriggeredFlash) "ব্যাকআপ…" else syncBadge.labelBn,
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = badgeColors.third,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (latestBackupMs > 0L) EmeraldGrade.copy(alpha = 0.8f)
+                                                        else badgeColors.third.copy(alpha = 0.55f)
+                                                    )
                                             )
                                         }
-                                        Text(
-                                            text = syncBadge.labelBn,
-                                            fontSize = 9.5.sp,
-                                            lineHeight = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = badgeColors.third,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    }
+
+                                    if (showSyncBackupHint) {
+                                        Popup(
+                                            alignment = Alignment.TopStart,
+                                            offset = IntOffset(0, with(density) { 28.dp.roundToPx() }),
+                                            properties = PopupProperties(
+                                                focusable = false,
+                                                dismissOnBackPress = false,
+                                                dismissOnClickOutside = false
+                                            )
+                                        ) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)),
+                                                shape = RoundedCornerShape(10.dp),
+                                                shadowElevation = 6.dp,
+                                                modifier = Modifier
+                                                    .clickable(onClick = markSyncBackupHintSeen)
+                                                    .testTag("sync_backup_hint_tooltip")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Backup,
+                                                        contentDescription = null,
+                                                        tint = TealPrimary,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = "ট্যাপ: সিঙ্ক · চেপে ধরুন: পূর্ণ ব্যাকআপ",
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = SlateText,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        text = "বুঝেছি",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = TealPrimary,
+                                                        modifier = Modifier
+                                                            .padding(start = 2.dp)
+                                                            .testTag("sync_backup_hint_dismiss_btn")
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+
+                    val isCurrentlyDark = AppThemeState.isDark
+                    val quickNextMode = if (isCurrentlyDark) AppThemeMode.LIGHT else AppThemeMode.DARK
 
                     Surface(
                         color = SlateSurfaceVariant.copy(alpha = 0.72f),
@@ -3372,16 +3513,19 @@ private fun ResultMakerTopBar(
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Surface(
-                                onClick = onBackupNow,
-                                color = if (latestBackupMs > 0L) TealSoft else MaterialTheme.colorScheme.surface,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectAppThemeMode(quickNextMode)
+                                },
+                                color = if (isCurrentlyDark) AmberBg else TealSoft,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (latestBackupMs > 0L) TealPrimary.copy(alpha = 0.32f) else SlateOutline
+                                    if (isCurrentlyDark) AmberBorder else TealPrimary.copy(alpha = 0.32f)
                                 ),
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
                                     .height(32.dp)
-                                    .testTag("top_bar_backup_btn")
+                                    .testTag("top_bar_theme_toggle_btn")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -3389,17 +3533,17 @@ private fun ResultMakerTopBar(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (latestBackupMs > 0L) Icons.Rounded.CloudDone else Icons.Rounded.Backup,
-                                        contentDescription = "দ্রুত ব্যাকআপ",
-                                        tint = if (latestBackupMs > 0L) EmeraldGrade else TealPrimary,
-                                        modifier = Modifier.size(13.5.dp)
+                                        imageVector = if (isCurrentlyDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                        contentDescription = if (isCurrentlyDark) "ডে মোড চালু করুন" else "নাইট মোড চালু করুন",
+                                        tint = if (isCurrentlyDark) AmberNotice else TealDark,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "ব্যাকআপ",
+                                        text = if (isCurrentlyDark) "ডে" else "নাইট",
                                         fontSize = 10.sp,
                                         lineHeight = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (latestBackupMs > 0L) TealDark else SlateText,
+                                        color = if (isCurrentlyDark) AmberNotice else TealDark,
                                         maxLines = 1
                                     )
                                 }
@@ -3414,7 +3558,10 @@ private fun ResultMakerTopBar(
 
                             Box {
                                 IconButton(
-                                    onClick = { menuOpen = true },
+                                    onClick = {
+                                        if (showSyncBackupHint) showSyncBackupHint = false
+                                        menuOpen = true
+                                    },
                                     modifier = Modifier
                                         .size(32.dp)
                                         .testTag("top_bar_menu_btn")
@@ -3427,13 +3574,14 @@ private fun ResultMakerTopBar(
                                     )
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    val isCurrentlyDark = AppThemeState.isDark
-                                    val quickNextMode = if (isCurrentlyDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+                                    val cycleNextMode = when (appThemeMode) {
+                                        AppThemeMode.SYSTEM -> AppThemeMode.DARK
+                                        AppThemeMode.DARK -> AppThemeMode.LIGHT
+                                        AppThemeMode.LIGHT -> AppThemeMode.SYSTEM
+                                    }
                                     DropdownMenuItem(
                                         text = {
-                                            Text(
-                                                if (isCurrentlyDark) "ডে মোড চালু করুন" else "নাইট মোড চালু করুন"
-                                            )
+                                            Text("থিম: ${appThemeMode.labelBn}")
                                         },
                                         leadingIcon = {
                                             Icon(
@@ -3444,16 +3592,16 @@ private fun ResultMakerTopBar(
                                         },
                                         trailingIcon = {
                                             Text(
-                                                text = appThemeMode.labelBn,
+                                                text = "পরিবর্তন",
                                                 fontSize = 10.sp,
                                                 color = SlateMuted
                                             )
                                         },
                                         onClick = {
                                             menuOpen = false
-                                            onSelectAppThemeMode(quickNextMode)
+                                            onSelectAppThemeMode(cycleNextMode)
                                         },
-                                        modifier = Modifier.testTag("top_bar_theme_toggle_btn")
+                                        modifier = Modifier.testTag("menu_theme_mode_cycle_btn")
                                     )
                                     DropdownMenuItem(
                                         text = {

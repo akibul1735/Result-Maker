@@ -4098,7 +4098,7 @@ class ResultMakerViewModel(
                 currentAcademicYear = multiSnap.currentAcademicYear.ifBlank { st.year },
                 academicSessions = multiSnap.sessions
             )) {
-                is DriveAuthOutcome.Authorized -> showMessage("Google Drive মডুলার সিঙ্ক সম্পন্ন হয়েছে")
+                is DriveAuthOutcome.Authorized -> showMessage("ড্রাইভ সিঙ্ক সম্পন্ন · পূর্ণ ব্যাকআপের জন্য চেপে ধরুন")
                 is DriveAuthOutcome.NeedsConsent -> {
                     _pendingDriveAction.value = PendingDriveAction.ModularSyncNow
                     _pendingDriveConsent.value = outcome.intentSender
@@ -4474,6 +4474,7 @@ class ResultMakerViewModel(
         val st = settings.value
         val multiSnap = multiYearState.value
         val activeYearStr = multiSnap.currentAcademicYear.ifBlank { st.year }
+        showMessage("পূর্ণ ব্যাকআপ শুরু হচ্ছে…")
         viewModelScope.launch {
             val (reportBackupPrefs, cachedTemplates) = withContext(Dispatchers.IO) {
                 cloudRepo.flushPendingSaves()
