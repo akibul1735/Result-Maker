@@ -322,6 +322,32 @@ object GoogleDriveBackupClient {
         }
     }
 
+    suspend fun deleteDriveFile(
+        accessToken: String,
+        fileId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanId = fileId.trim()
+            if (cleanId.isBlank()) return@runCatching
+            val encodedId = URLEncoder.encode(cleanId, "UTF-8")
+            val conn = (URL("$DRIVE_FILES_API/$encodedId").openConnection() as HttpURLConnection).apply {
+                requestMethod = "DELETE"
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                setRequestProperty("Authorization", "Bearer $accessToken")
+            }
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299 && code != 404) {
+                    val body = readResponseBody(conn, false)
+                    throw IllegalStateException(formatDriveHttpError(code, body))
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
     private fun listFilesInFolderSync(
         accessToken: String,
         folderId: String,

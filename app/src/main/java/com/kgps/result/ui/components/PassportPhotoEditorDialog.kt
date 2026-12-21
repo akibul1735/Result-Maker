@@ -31,12 +31,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Tune
@@ -58,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +99,7 @@ import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -104,31 +108,90 @@ import kotlin.math.roundToInt
 fun PassportPhotoEditorDialog(
     rawBitmap: Bitmap,
     studentName: String,
+    isExistingPhoto: Boolean = false,
     onApply: (Bitmap) -> Unit,
     onOpenManualCrop: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var prepared by remember(rawBitmap) { mutableStateOf<PassportPreparedSource?>(null) }
-    var isAnalyzing by remember(rawBitmap) { mutableStateOf(true) }
-    var settings by remember(rawBitmap) { mutableStateOf(PassportEditSettings()) }
+    val scope = rememberCoroutineScope()
+    var prepared by remember(rawBitmap, isExistingPhoto) {
+        mutableStateOf(
+            if (isExistingPhoto) {
+                PassportPreparedSource(
+                    rawBitmap = rawBitmap,
+                    faces = emptyList(),
+                    primaryFaceIndex = 0,
+                    personMask = null,
+                    maskWidth = 0,
+                    maskHeight = 0
+                )
+            } else null
+        )
+    }
+    var isAnalyzing by remember(rawBitmap, isExistingPhoto) { mutableStateOf(!isExistingPhoto) }
+    var hasRunAnalysis by remember(rawBitmap, isExistingPhoto) { mutableStateOf(!isExistingPhoto) }
+    var settings by remember(rawBitmap, isExistingPhoto) {
+        mutableStateOf(
+            if (isExistingPhoto) {
+                PassportEditSettings(
+                    autoCrop = false,
+                    autoStraighten = false,
+                    removeBg = false,
+                    bgColor = PassportBgColor.ORIGINAL,
+                    smartEnhance = false
+                )
+            } else {
+                PassportEditSettings()
+            }
+        )
+    }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var showGuide by remember { mutableStateOf(true) }
-    var showSliders by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(!isExistingPhoto) }
+    var showSliders by remember { mutableStateOf(isExistingPhoto) }
 
     val compareInteraction = remember { MutableInteractionSource() }
     val holdingCompare by compareInteraction.collectIsPressedAsState()
 
-    LaunchedEffect(rawBitmap) {
-        isAnalyzing = true
-        val res = PassportPhotoEngine.analyzeForPassport(rawBitmap)
-        prepared = res
-        settings = PassportEditSettings(
-            autoCrop = res.face != null,
-            autoStraighten = res.face != null,
-            removeBg = res.personMask != null,
-            bgColor = if (res.personMask != null) PassportBgColor.OFF_WHITE else PassportBgColor.ORIGINAL
-        )
-        isAnalyzing = false
+    val runAutoAnalysis: () -> Unit = {
+        scope.launch {
+            isAnalyzing = true
+            val res = PassportPhotoEngine.analyzeForPassport(rawBitmap)
+            prepared = res
+            hasRunAnalysis = true
+            val hasMask = res.personMask != null
+            val hasFaces = res.faces.isNotEmpty()
+            settings = PassportEditSettings(
+                autoCrop = hasFaces,
+                autoStraighten = hasFaces,
+                removeBg = hasMask,
+                bgColor = if (hasMask) PassportBgColor.OFF_WHITE else PassportBgColor.ORIGINAL,
+                selectedFaceIndex = res.primaryFaceIndex,
+                smartEnhance = true,
+                enhanceStrength = 0.65f
+            )
+            isAnalyzing = false
+        }
+    }
+
+    LaunchedEffect(rawBitmap, isExistingPhoto) {
+        if (!isExistingPhoto) {
+            isAnalyzing = true
+            val res = PassportPhotoEngine.analyzeForPassport(rawBitmap)
+            prepared = res
+            hasRunAnalysis = true
+            val hasMask = res.personMask != null
+            val hasFaces = res.faces.isNotEmpty()
+            settings = PassportEditSettings(
+                autoCrop = hasFaces,
+                autoStraighten = hasFaces,
+                removeBg = hasMask,
+                bgColor = if (hasMask) PassportBgColor.OFF_WHITE else PassportBgColor.ORIGINAL,
+                selectedFaceIndex = res.primaryFaceIndex,
+                smartEnhance = true,
+                enhanceStrength = 0.65f
+            )
+            isAnalyzing = false
+        }
     }
 
     LaunchedEffect(prepared, settings) {
@@ -141,16 +204,11 @@ fun PassportPhotoEditorDialog(
                 outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
             )
         }
-        val old = previewBitmap
         previewBitmap = rendered
-        if (old != null && old !== rendered && !old.isRecycled) {
-            // Delaying recycle isn't required since previewBitmap state is replaced atomically on Main thread
-        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            // Clear reference; GC safely reclaims bitmaps without racing Image draw pass
             previewBitmap = null
         }
     }
@@ -186,7 +244,7 @@ fun PassportPhotoEditorDialog(
                         }
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "পাসপোর্ট ছবি সাজান",
+                                text = if (isExistingPhoto && !hasRunAnalysis) "ছবি ম্যানুয়ালি সাজান" else "পাসপোর্ট ছবি সাজান",
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateText,
@@ -262,21 +320,56 @@ fun PassportPhotoEditorDialog(
                                 horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = IndigoOffice)
-                                Text("মুখ শনাক্ত ও ব্যাকগ্রাউন্ড আলাদা হচ্ছে...", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                                Text("মুখ, ঘাড় ও ব্যাকগ্রাউন্ড বিশ্লেষণ হচ্ছে...", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                            }
+                        }
+                    } else if (isExistingPhoto && !hasRunAnalysis) {
+                        Surface(
+                            color = TealSoft,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, tint = TealDark, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "ম্যানুয়াল মোড — ইচ্ছামতো জুম, সোজা বা ফিল্টার বদলান",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     } else if (srcInfo != null) {
-                        val hasFace = srcInfo.face != null
+                        val activeFace = srcInfo.faceAt(settings.selectedFaceIndex)
+                        val hasFace = activeFace != null
                         val hasMask = srcInfo.personMask != null
                         val statusText = buildList {
                             if (hasFace) {
-                                val deg = srcInfo.face!!.detectedRollDeg.roundToInt()
-                                add(if (abs(deg) >= 2) "মুখ শনাক্ত · ${bn(abs(deg).toString())}° সোজা" else "মুখ শনাক্ত হয়েছে")
+                                val deg = activeFace!!.detectedRollDeg.roundToInt()
+                                val neckNote = if (activeFace.shoulderRollDeg != null) "মুখ ও ঘাড়" else "মুখ"
+                                add(
+                                    if (abs(deg) >= 1 && settings.autoStraighten) {
+                                        "$neckNote · ${bn(abs(deg).toString())}° সোজা"
+                                    } else {
+                                        "$neckNote শনাক্ত"
+                                    }
+                                )
                             } else {
                                 add("মুখ স্পষ্ট পাওয়া যায়নি — ম্যানুয়ালি সাজান")
                             }
+                            if (srcInfo.faces.size > 1) {
+                                add("${bn(srcInfo.faces.size.toString())} জন পাওয়া গেছে")
+                            }
                             if (hasMask && settings.removeBg && !settings.bgColor.isOriginal) {
-                                add("ব্যাকগ্রাউন্ড বদলানো হয়েছে")
+                                add(if (srcInfo.faces.size > 1) "অন্যদের বাদ দেওয়া হয়েছে" else "ব্যাকগ্রাউন্ড বদলানো")
+                            }
+                            if (settings.smartEnhance) {
+                                add("স্মার্ট ফিল্টার")
                             }
                         }.joinToString(" · ")
                         Surface(
@@ -336,7 +429,8 @@ fun PassportPhotoEditorDialog(
                             Image(
                                 bitmap = shownBmp.asImageBitmap(),
                                 contentDescription = "পাসপোর্ট ছবি প্রিভিউ",
-                                contentScale = if (holdingCompare) ContentScale.Fit else ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
@@ -344,15 +438,16 @@ fun PassportPhotoEditorDialog(
                                 bitmap = rawBitmap.asImageBitmap(),
                                 contentDescription = "আসল ছবি",
                                 contentScale = ContentScale.Fit,
+                                alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
                         if (showGuide && !holdingCompare) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                val ovalW = size.width * 0.56f
-                                val ovalH = size.height * 0.54f
+                                val ovalW = size.width * 0.54f
+                                val ovalH = size.height * 0.50f
                                 val left = (size.width - ovalW) * 0.5f
-                                val top = size.height * 0.14f
+                                val top = size.height * 0.16f
                                 drawOval(
                                     color = Color.White.copy(alpha = 0.65f),
                                     topLeft = Offset(left, top),
@@ -371,67 +466,167 @@ fun PassportPhotoEditorDialog(
                         color = SlateMuted
                     )
 
-                    // Background Color Swatches
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, SlateOutline),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("ব্যাকগ্রাউন্ড রঙ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SlateText)
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                PassportBgColor.entries.forEach { bg ->
-                                    val selected = settings.bgColor == bg && (bg.isOriginal || settings.removeBg)
-                                    val hasMask = prepared?.personMask != null
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .clickable(enabled = !isAnalyzing && (bg.isOriginal || hasMask)) {
-                                                settings = settings.copy(
-                                                    bgColor = bg,
-                                                    removeBg = !bg.isOriginal
-                                                )
-                                            }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                                            .testTag("passport_bg_${bg.name.lowercase()}")
-                                    ) {
-                                        Box(
+                    // Multiple Face / Person Selector (removes unselected people like background!)
+                    val facesList = srcInfo?.faces.orEmpty()
+                    if (!isAnalyzing && facesList.size > 1) {
+                        Surface(
+                            color = IndigoSoft,
+                            border = BorderStroke(1.2.dp, IndigoOffice.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("passport_multi_face_picker")
+                        ) {
+                            Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Groups, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "একাধিক ব্যক্তি পাওয়া গেছে — কাকে রাখবেন বাছুন (বাকিরা রিমুভ হবে)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = IndigoOffice
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    facesList.forEach { faceItem ->
+                                        val isSelected = settings.selectedFaceIndex == faceItem.index
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    color = bg.colorInt?.let { Color(it) } ?: SlateBg
-                                                )
-                                                .border(
-                                                    width = if (selected) 2.5.dp else 1.dp,
-                                                    color = if (selected) TealPrimary else SlateOutline,
-                                                    shape = CircleShape
-                                                ),
-                                            contentAlignment = Alignment.Center
+                                                .clickable {
+                                                    val hasMask = srcInfo?.personMask != null
+                                                    settings = settings.copy(
+                                                        selectedFaceIndex = faceItem.index,
+                                                        autoCrop = true,
+                                                        panX = 0f,
+                                                        panY = 0f,
+                                                        zoom = 1f,
+                                                        removeBg = hasMask || settings.removeBg,
+                                                        bgColor = if (hasMask && settings.bgColor.isOriginal) PassportBgColor.OFF_WHITE else settings.bgColor
+                                                    )
+                                                }
+                                                .testTag("passport_face_choice_${faceItem.index}")
                                         ) {
-                                            if (selected) {
-                                                Icon(
-                                                    Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                    tint = if (bg == PassportBgColor.SKY_BLUE) Color.White else TealDark,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            } else if (bg.isOriginal) {
-                                                Icon(Icons.Rounded.Face, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(15.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(56.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(Color.White)
+                                                    .border(
+                                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                                        color = if (isSelected) TealPrimary else SlateOutline,
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val thumb = faceItem.thumbnail
+                                                if (thumb != null && !thumb.isRecycled) {
+                                                    Image(
+                                                        bitmap = thumb.asImageBitmap(),
+                                                        contentDescription = "ব্যক্তি ${bn((faceItem.index + 1).toString())}",
+                                                        contentScale = ContentScale.Crop,
+                                                        alignment = Alignment.TopCenter,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    Icon(Icons.Rounded.Face, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(26.dp))
+                                                }
+                                                if (isSelected) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(2.dp)
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .background(TealPrimary),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                                    }
+                                                }
                                             }
+                                            Text(
+                                                text = "ব্যক্তি ${bn((faceItem.index + 1).toString())}",
+                                                fontSize = 9.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) TealDark else SlateText
+                                            )
                                         }
-                                        Text(
-                                            text = bg.labelBn,
-                                            fontSize = 9.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) TealDark else SlateMuted,
-                                            maxLines = 1
-                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Background Color Swatches (only active when background mask is available)
+                    if (srcInfo?.personMask != null || !isExistingPhoto) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("ব্যাকগ্রাউন্ড রঙ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SlateText)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    PassportBgColor.entries.forEach { bg ->
+                                        val selected = settings.bgColor == bg && (bg.isOriginal || settings.removeBg)
+                                        val hasMask = prepared?.personMask != null
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clickable(enabled = !isAnalyzing && (bg.isOriginal || hasMask)) {
+                                                    settings = settings.copy(
+                                                        bgColor = bg,
+                                                        removeBg = !bg.isOriginal
+                                                    )
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                .testTag("passport_bg_${bg.name.lowercase()}")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        color = bg.colorInt?.let { Color(it) } ?: SlateBg
+                                                    )
+                                                    .border(
+                                                        width = if (selected) 2.5.dp else 1.dp,
+                                                        color = if (selected) TealPrimary else SlateOutline,
+                                                        shape = CircleShape
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (selected) {
+                                                    Icon(
+                                                        Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        tint = if (bg == PassportBgColor.SKY_BLUE) Color.White else TealDark,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                } else if (bg.isOriginal) {
+                                                    Icon(Icons.Rounded.Face, contentDescription = null, tint = SlateMuted, modifier = Modifier.size(15.dp))
+                                                }
+                                            }
+                                            Text(
+                                                text = bg.labelBn,
+                                                fontSize = 9.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) TealDark else SlateMuted,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -443,17 +638,34 @@ fun PassportPhotoEditorDialog(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        if (isExistingPhoto && !hasRunAnalysis) {
+                            PassportMiniTogglePill(
+                                label = "অটো শনাক্ত",
+                                active = false,
+                                enabled = !isAnalyzing,
+                                icon = Icons.Rounded.AutoFixHigh,
+                                onClick = runAutoAnalysis
+                            )
+                        } else {
+                            PassportMiniTogglePill(
+                                label = "অটো ক্রপ",
+                                active = settings.autoCrop,
+                                enabled = prepared?.face != null,
+                                onClick = { settings = settings.copy(autoCrop = !settings.autoCrop, panX = 0f, panY = 0f, zoom = 1f) }
+                            )
+                            PassportMiniTogglePill(
+                                label = "মুখ ও ঘাড় সোজা",
+                                active = settings.autoStraighten,
+                                enabled = prepared?.face != null,
+                                onClick = { settings = settings.copy(autoStraighten = !settings.autoStraighten) }
+                            )
+                        }
                         PassportMiniTogglePill(
-                            label = "অটো ক্রপ",
-                            active = settings.autoCrop,
-                            enabled = prepared?.face != null,
-                            onClick = { settings = settings.copy(autoCrop = !settings.autoCrop, panX = 0f, panY = 0f, zoom = 1f) }
-                        )
-                        PassportMiniTogglePill(
-                            label = "অটো সোজা",
-                            active = settings.autoStraighten,
-                            enabled = prepared?.face != null,
-                            onClick = { settings = settings.copy(autoStraighten = !settings.autoStraighten) }
+                            label = "স্মার্ট ফিল্টার",
+                            active = settings.smartEnhance,
+                            enabled = !isAnalyzing,
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = { settings = settings.copy(smartEnhance = !settings.smartEnhance) }
                         )
                         PassportMiniTogglePill(
                             label = "গাইড",
@@ -493,6 +705,15 @@ fun PassportPhotoEditorDialog(
                                     range = 0.7f..2.6f,
                                     onChange = { settings = settings.copy(zoom = it) }
                                 )
+                                if (settings.smartEnhance) {
+                                    PassportCompactSlider(
+                                        label = "স্মার্ট ফিল্টার মাত্রা",
+                                        valueText = "${bn((settings.enhanceStrength * 100).roundToInt().toString())}%",
+                                        value = settings.enhanceStrength,
+                                        range = 0f..1f,
+                                        onChange = { settings = settings.copy(enhanceStrength = it) }
+                                    )
+                                }
                                 if (settings.removeBg && !settings.bgColor.isOriginal && prepared?.personMask != null) {
                                     PassportCompactSlider(
                                         label = "ধার মসৃণতা",
@@ -540,13 +761,26 @@ fun PassportPhotoEditorDialog(
                         }
                         OutlinedButton(
                             onClick = {
-                                val res = prepared
-                                settings = PassportEditSettings(
-                                    autoCrop = res?.face != null,
-                                    autoStraighten = res?.face != null,
-                                    removeBg = res?.personMask != null,
-                                    bgColor = if (res?.personMask != null) PassportBgColor.OFF_WHITE else PassportBgColor.ORIGINAL
-                                )
+                                if (isExistingPhoto && !hasRunAnalysis) {
+                                    settings = PassportEditSettings(
+                                        autoCrop = false,
+                                        autoStraighten = false,
+                                        removeBg = false,
+                                        bgColor = PassportBgColor.ORIGINAL,
+                                        smartEnhance = false
+                                    )
+                                } else {
+                                    val res = prepared
+                                    settings = PassportEditSettings(
+                                        autoCrop = res?.face != null,
+                                        autoStraighten = res?.face != null,
+                                        removeBg = res?.personMask != null,
+                                        bgColor = if (res?.personMask != null) PassportBgColor.OFF_WHITE else PassportBgColor.ORIGINAL,
+                                        selectedFaceIndex = res?.primaryFaceIndex ?: 0,
+                                        smartEnhance = true,
+                                        enhanceStrength = 0.65f
+                                    )
+                                }
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             shape = RoundedCornerShape(9.dp),

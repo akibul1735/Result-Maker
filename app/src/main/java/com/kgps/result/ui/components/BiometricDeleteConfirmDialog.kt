@@ -76,11 +76,14 @@ fun BiometricDeleteConfirmDialog(
     warningDescription: String = description,
     confirmActionLabel: String = "ডাবল ফিঙ্গারপ্রিন্ট দিয়ে মুছুন",
     confirmButtonTestTag: String = "biometric_confirm_delete_btn",
+    requiredSteps: Int = 2,
     onDismiss: () -> Unit,
     onConfirmedDelete: () -> Unit
 ) {
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val totalSteps = requiredSteps.coerceIn(1, 2)
+    val isSingleStep = totalSteps == 1
 
     var biometricAvailability by remember {
         mutableStateOf(BiometricResetAuthenticator.checkFingerprintAvailability(ctx))
@@ -88,7 +91,7 @@ fun BiometricDeleteConfirmDialog(
     var hasDeviceLockFallback by remember {
         mutableStateOf(BiometricResetAuthenticator.canUseDeviceCredentialFallback(ctx))
     }
-    // ডাবল ফিঙ্গারপ্রিন্ট যাচাইয়ের ধাপ: ০ = ১ম ধাপ বাকি, ১ = ১ম ধাপ সম্পন্ন (২য় ধাপ বাকি)
+    // ফিঙ্গারপ্রিন্ট যাচাইয়ের ধাপ: ০ = ১ম ধাপ বাকি, ১ = ১ম ধাপ সম্পন্ন (ডাবল মোডে ২য় ধাপ বাকি)
     var verifiedStepsCount by remember { mutableIntStateOf(0) }
     var authStatusMsg by remember { mutableStateOf<String?>(null) }
     var authStatusIsError by remember { mutableStateOf(false) }
@@ -120,7 +123,7 @@ fun BiometricDeleteConfirmDialog(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Fingerprint,
-                        contentDescription = "ডাবল ফিঙ্গারপ্রিন্ট অনুমতি",
+                        contentDescription = if (isSingleStep) "ফিঙ্গারপ্রিন্ট অনুমতি" else "ডাবল ফিঙ্গারপ্রিন্ট অনুমতি",
                         tint = if (verifiedStepsCount == 1) EmeraldGrade else RoseDanger,
                         modifier = Modifier.size(28.dp)
                     )
@@ -182,13 +185,17 @@ fun BiometricDeleteConfirmDialog(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "ডাবল ফিঙ্গারপ্রিন্ট নিরাপত্তা যাচাই",
+                                    text = if (isSingleStep) "ফিঙ্গারপ্রিন্ট নিরাপত্তা যাচাই" else "ডাবল ফিঙ্গারপ্রিন্ট নিরাপত্তা যাচাই",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.5.sp,
                                     color = SlateText
                                 )
                                 Text(
-                                    text = "যেকোনো তথ্য বা প্রোফাইল মুছে ফেলার আগে ২ বার ফিঙ্গারপ্রিন্ট যাচাই বাধ্যতামূলক।",
+                                    text = if (isSingleStep) {
+                                        "মুছে ফেলার আগে ১ বার ফিঙ্গারপ্রিন্ট যাচাই করুন।"
+                                    } else {
+                                        "যেকোনো তথ্য বা প্রোফাইল মুছে ফেলার আগে ২ বার ফিঙ্গারপ্রিন্ট যাচাই বাধ্যতামূলক।"
+                                    },
                                     fontSize = 11.sp,
                                     color = SlateMuted,
                                     lineHeight = 14.5.sp
@@ -196,66 +203,68 @@ fun BiometricDeleteConfirmDialog(
                             }
                         }
 
-                        // ২-ধাপ অগ্রগতি নির্দেশক
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            val step1Done = verifiedStepsCount >= 1
-                            Surface(
-                                color = if (step1Done) EmeraldSoft else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (step1Done) EmeraldGrade else TealPrimary.copy(alpha = 0.5f)
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
+                        // ২-ধাপ অগ্রগতি নির্দেশক (শুধু ডাবল ফিঙ্গারপ্রিন্ট মোডে)
+                        if (!isSingleStep) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                val step1Done = verifiedStepsCount >= 1
+                                Surface(
+                                    color = if (step1Done) EmeraldSoft else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (step1Done) EmeraldGrade else TealPrimary.copy(alpha = 0.5f)
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(
-                                        imageVector = if (step1Done) Icons.Rounded.CheckCircle else Icons.Rounded.Fingerprint,
-                                        contentDescription = null,
-                                        tint = if (step1Done) EmeraldGrade else TealPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = if (step1Done) "১ম ধাপ সম্পন্ন" else "১ম ফিঙ্গারপ্রিন্ট",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (step1Done) EmeraldGrade else TealDark
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (step1Done) Icons.Rounded.CheckCircle else Icons.Rounded.Fingerprint,
+                                            contentDescription = null,
+                                            tint = if (step1Done) EmeraldGrade else TealPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = if (step1Done) "১ম ধাপ সম্পন্ন" else "১ম ফিঙ্গারপ্রিন্ট",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (step1Done) EmeraldGrade else TealDark
+                                        )
+                                    }
                                 }
-                            }
-                            Surface(
-                                color = if (step1Done) RoseBg else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (step1Done) RoseDanger.copy(alpha = 0.65f) else SlateOutline
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                Surface(
+                                    color = if (step1Done) RoseBg else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (step1Done) RoseDanger.copy(alpha = 0.65f) else SlateOutline
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Fingerprint,
-                                        contentDescription = null,
-                                        tint = if (step1Done) RoseDanger else SlateMuted,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = "২য় ফিঙ্গারপ্রিন্ট",
-                                        fontSize = 11.sp,
-                                        fontWeight = if (step1Done) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (step1Done) RoseDanger else SlateMuted
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Fingerprint,
+                                            contentDescription = null,
+                                            tint = if (step1Done) RoseDanger else SlateMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "২য় ফিঙ্গারপ্রিন্ট",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (step1Done) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (step1Done) RoseDanger else SlateMuted
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -306,15 +315,15 @@ fun BiometricDeleteConfirmDialog(
                         }
 
                         if (biometricAvailability == BiometricAvailability.READY) {
-                            val currentStepTitle = if (verifiedStepsCount == 0) {
-                                "১ম ফিঙ্গারপ্রিন্ট যাচাই (১/২)"
-                            } else {
-                                "২য় ফিঙ্গারপ্রিন্ট যাচাই (২/২)"
+                            val currentStepTitle = when {
+                                isSingleStep -> "ফিঙ্গারপ্রিন্ট যাচাই"
+                                verifiedStepsCount == 0 -> "১ম ফিঙ্গারপ্রিন্ট যাচাই (১/২)"
+                                else -> "২য় ফিঙ্গারপ্রিন্ট যাচাই (২/২)"
                             }
-                            val btnText = if (verifiedStepsCount == 0) {
-                                "১ম ফিঙ্গারপ্রিন্ট দিন (১/২)"
-                            } else {
-                                "২য় ফিঙ্গারপ্রিন্ট দিয়ে মুছুন (২/২)"
+                            val btnText = when {
+                                isSingleStep -> confirmActionLabel
+                                verifiedStepsCount == 0 -> "১ম ফিঙ্গারপ্রিন্ট দিন (১/২)"
+                                else -> "২য় ফিঙ্গারপ্রিন্ট দিয়ে মুছুন (২/২)"
                             }
                             Button(
                                 onClick = {
@@ -328,7 +337,7 @@ fun BiometricDeleteConfirmDialog(
                                     ) { res ->
                                         when (res) {
                                             BiometricVerificationResult.Verified -> {
-                                                if (verifiedStepsCount == 0) {
+                                                if (!isSingleStep && verifiedStepsCount == 0) {
                                                     verifiedStepsCount = 1
                                                     authStatusMsg = null
                                                     authStatusIsError = false
@@ -406,15 +415,15 @@ fun BiometricDeleteConfirmDialog(
                             }
 
                             if (hasDeviceLockFallback) {
-                                val currentStepTitle = if (verifiedStepsCount == 0) {
-                                    "১ম নিরাপত্তা যাচাই (১/২)"
-                                } else {
-                                    "২য় নিরাপত্তা যাচাই (২/২)"
+                                val currentStepTitle = when {
+                                    isSingleStep -> "নিরাপত্তা যাচাই"
+                                    verifiedStepsCount == 0 -> "১ম নিরাপত্তা যাচাই (১/২)"
+                                    else -> "২য় নিরাপত্তা যাচাই (২/২)"
                                 }
-                                val btnText = if (verifiedStepsCount == 0) {
-                                    "১ম ডিভাইস লক যাচাই (১/২)"
-                                } else {
-                                    "২য় যাচাই দিয়ে মুছুন (২/২)"
+                                val btnText = when {
+                                    isSingleStep -> "ডিভাইস লক দিয়ে মুছুন"
+                                    verifiedStepsCount == 0 -> "১ম ডিভাইস লক যাচাই (১/২)"
+                                    else -> "২য় যাচাই দিয়ে মুছুন (২/২)"
                                 }
                                 Button(
                                     onClick = {
@@ -428,7 +437,7 @@ fun BiometricDeleteConfirmDialog(
                                         ) { res ->
                                             when (res) {
                                                 BiometricVerificationResult.Verified -> {
-                                                    if (verifiedStepsCount == 0) {
+                                                    if (!isSingleStep && verifiedStepsCount == 0) {
                                                         verifiedStepsCount = 1
                                                         authStatusMsg = null
                                                         authStatusIsError = false
@@ -491,10 +500,10 @@ fun BiometricDeleteConfirmDialog(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = if (verifiedStepsCount == 0) {
-                                                    "বিকল্প ২-ধাপ নিরাপত্তা যাচাই (১/২)"
-                                                } else {
-                                                    "চূড়ান্ত নিশ্চিতকরণ (২/২)"
+                                                text = when {
+                                                    isSingleStep -> "বিকল্প নিরাপত্তা যাচাই"
+                                                    verifiedStepsCount == 0 -> "বিকল্প ২-ধাপ নিরাপত্তা যাচাই (১/২)"
+                                                    else -> "চূড়ান্ত নিশ্চিতকরণ (২/২)"
                                                 },
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.sp,
@@ -502,10 +511,10 @@ fun BiometricDeleteConfirmDialog(
                                             )
                                         }
                                         Text(
-                                            text = if (verifiedStepsCount == 0) {
-                                                "ডিভাইসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন-লক না থাকায় ১ম ধাপে ইংরেজিতে DELETE লিখুন:"
-                                            } else {
-                                                "১ম ধাপ সম্পন্ন হয়েছে। স্থায়ীভাবে মুছে ফেলতে নিচের বোতামে ট্যাপ করুন।"
+                                            text = when {
+                                                isSingleStep -> "ডিভাইসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন-লক না থাকায় ইংরেজিতে DELETE লিখুন:"
+                                                verifiedStepsCount == 0 -> "ডিভাইসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন-লক না থাকায় ১ম ধাপে ইংরেজিতে DELETE লিখুন:"
+                                                else -> "১ম ধাপ সম্পন্ন হয়েছে। স্থায়ীভাবে মুছে ফেলতে নিচের বোতামে ট্যাপ করুন।"
                                             },
                                             fontSize = 11.5.sp,
                                             color = SlateText,
@@ -522,7 +531,7 @@ fun BiometricDeleteConfirmDialog(
                                         }
                                         Button(
                                             onClick = {
-                                                if (verifiedStepsCount == 0) {
+                                                if (!isSingleStep && verifiedStepsCount == 0) {
                                                     verifiedStepsCount = 1
                                                 } else {
                                                     onConfirmedDelete()
@@ -531,7 +540,7 @@ fun BiometricDeleteConfirmDialog(
                                             },
                                             enabled = verifiedStepsCount == 1 || fallbackTypedConfirm == "DELETE",
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (verifiedStepsCount == 1) RoseDanger else TealPrimary
+                                                containerColor = if (isSingleStep || verifiedStepsCount == 1) RoseDanger else TealPrimary
                                             ),
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
@@ -542,10 +551,10 @@ fun BiometricDeleteConfirmDialog(
                                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.size(6.dp))
                                             Text(
-                                                text = if (verifiedStepsCount == 0) {
-                                                    "১ম ধাপ নিশ্চিত করুন (১/২)"
-                                                } else {
-                                                    "২য় ধাপে স্থায়ীভাবে মুছুন (২/২)"
+                                                text = when {
+                                                    isSingleStep -> "স্থায়ীভাবে মুছুন"
+                                                    verifiedStepsCount == 0 -> "১ম ধাপ নিশ্চিত করুন (১/২)"
+                                                    else -> "২য় ধাপে স্থায়ীভাবে মুছুন (২/২)"
                                                 },
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.5.sp

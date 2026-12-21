@@ -1,6 +1,7 @@
 package com.kgps.result
 
 import com.kgps.result.photo.BatchPhotoExporter
+import com.kgps.result.photo.PassportPhotoEngine
 import com.kgps.result.photo.PhotoNamePattern
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,5 +53,32 @@ class PassportPhotoAndBatchExporterTest {
         assertEquals("2026/পঞ্চম/০১_রাফি_2.jpg", second)
         assertEquals("2026/পঞ্চম/০১_রাফি_3.jpg", third)
         assertTrue(used.size == 3)
+    }
+
+    @Test
+    fun combineHeadAndNeckRollDegBlendsAndClampsProperly() {
+        val aligned = PassportPhotoEngine.combineHeadAndNeckRollDeg(
+            eyeRollDeg = 6f,
+            jawRollDeg = 6f,
+            shoulderRollDeg = 4f,
+            neckLeanDeg = 0f
+        )
+        assertTrue("Expected blended angle between 4 and 6, got $aligned", aligned in 4.5f..6.0f)
+
+        val opposite = PassportPhotoEngine.combineHeadAndNeckRollDeg(
+            eyeRollDeg = 8f,
+            jawRollDeg = 8f,
+            shoulderRollDeg = -4f,
+            neckLeanDeg = 0f
+        )
+        assertTrue("Expected balanced angle closer to eyes, got $opposite", opposite in 3.5f..6.5f)
+
+        val clamped = PassportPhotoEngine.combineHeadAndNeckRollDeg(
+            eyeRollDeg = 35f,
+            jawRollDeg = 30f,
+            shoulderRollDeg = 28f,
+            neckLeanDeg = 10f
+        )
+        assertEquals(22f, clamped, 0.01f)
     }
 }

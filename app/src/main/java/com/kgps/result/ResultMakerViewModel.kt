@@ -1610,6 +1610,11 @@ class ResultMakerViewModel(
                     val school = activeSchool.value ?: return@collectLatest
                     val streamState = studentsAndMetaFlow.value
                     if (streamState.hadError || streamState.loadedSchoolId != school.id) return@collectLatest
+                    snapshot.forEach { (sid, wasDeleted) ->
+                        if (wasDeleted) {
+                            StudentPhotoDriveSyncManager.markPendingCleared(appContext, currentUserId, sid)
+                        }
+                    }
                     val curStatus = autoBackupManager.status.value
                     if (isLocalPreviewMode || !curStatus.photoSyncEnabled || curStatus.restoreGuardPending) {
                         return@collectLatest
@@ -4713,6 +4718,47 @@ class ResultMakerViewModel(
             accessToken = token,
             item = item
         ).getOrNull()
+    }
+
+    fun deletePhotoFromDrive(item: PhotoArchiveItem) {
+        viewModelScope.launch {
+            _photoArchiveLoading.value = true
+            _photoArchiveError.value = null
+            try {
+                val token = photoArchiveAccessToken ?: when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+                    is DriveAuthOutcome.Authorized -> auth.accessToken.also { photoArchiveAccessToken = it }
+                    is DriveAuthOutcome.NeedsConsent -> {
+                        _pendingDriveAction.value = PendingDriveAction.OpenPhotoArchive
+                        _pendingDriveConsent.value = auth.intentSender
+                        return@launch
+                    }
+                    is DriveAuthOutcome.Failed -> {
+                        showMessage(auth.message)
+                        return@launch
+                    }
+                }
+                val res = withContext(Dispatchers.IO) {
+                    StudentPhotoDriveSyncManager.deletePhotoFromDrive(
+                        ctx = appContext,
+                        userId = currentUserId,
+                        accessToken = token,
+                        item = item
+                    )
+                }
+                res.onSuccess { updatedIndex ->
+                    if (updatedIndex != null) {
+                        _photoArchiveIndex.value = updatedIndex
+                    }
+                    showMessage("${item.displayName}-এর ছবি Drive থেকে স্থায়ীভাবে মুছে ফেলা হয়েছে")
+                }.onFailure { err ->
+                    val msg = err.localizedMessage ?: "Drive থেকে ছবি মোছা যায়নি"
+                    _photoArchiveError.value = msg
+                    showMessage(msg)
+                }
+            } finally {
+                _photoArchiveLoading.value = false
+            }
+        }
     }
 
     fun saveArchivedPhotoToDevice(item: PhotoArchiveItem, applyToActiveStudent: Boolean) {

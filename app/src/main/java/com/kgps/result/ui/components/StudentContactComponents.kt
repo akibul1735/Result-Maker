@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.StudentPhotoStore
+import com.kgps.result.photo.PassportPhotoEngine
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
@@ -431,6 +433,7 @@ fun StudentPhotoAvatar(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি",
                 contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -471,6 +474,7 @@ fun StudentPhotoManagerDialog(
 
     var showCameraDialog by remember { mutableStateOf(false) }
     var pendingPassportBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingPassportIsExisting by remember { mutableStateOf(false) }
     var pendingManualCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingDeletePhoto by remember { mutableStateOf(false) }
 
@@ -480,6 +484,7 @@ fun StudentPhotoManagerDialog(
                 VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 1600)
             }
             if (decoded != null) {
+                pendingPassportIsExisting = false
                 pendingPassportBitmap = decoded
             } else {
                 onMessage("ছবি পড়া যায়নি — অন্য ছবি নির্বাচন করুন")
@@ -575,7 +580,8 @@ fun StudentPhotoManagerDialog(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(180.dp)
+                        .width(156.dp)
+                        .aspectRatio(PassportPhotoEngine.PASSPORT_ASPECT)
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (currentBitmap != null) SlateSurfaceVariant else TealSoft)
                         .border(1.2.dp, TealPrimary.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
@@ -585,7 +591,8 @@ fun StudentPhotoManagerDialog(
                         Image(
                             bitmap = currentBitmap.asImageBitmap(),
                             contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি",
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.TopCenter,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -666,7 +673,10 @@ fun StudentPhotoManagerDialog(
                         }
                         if (currentBitmap != null) {
                             OutlinedButton(
-                                onClick = { pendingPassportBitmap = currentBitmap },
+                                onClick = {
+                                    pendingPassportIsExisting = true
+                                    pendingPassportBitmap = currentBitmap
+                                },
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier
@@ -706,8 +716,10 @@ fun StudentPhotoManagerDialog(
         BiometricDeleteConfirmDialog(
             title = "শিক্ষার্থীর ছবি মুছবেন?",
             description = "$labelName-এর সংরক্ষিত প্রোফাইল ছবিটি স্থায়ীভাবে মুছে ফেলা হবে।",
-            warningDescription = "$labelName-এর প্রোফাইল ছবি মুছে ফেলতে ডাবল ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            warningDescription = "$labelName-এর প্রোফাইল ছবি মুছে ফেলতে ১ বার ফিঙ্গারপ্রিন্ট যাচাই সম্পন্ন করুন।",
+            confirmActionLabel = "ফিঙ্গারপ্রিন্ট দিয়ে মুছুন",
             confirmButtonTestTag = "student_photo_confirm_delete_btn",
+            requiredSteps = 1,
             onDismiss = { pendingDeletePhoto = false },
             onConfirmedDelete = {
                 StudentPhotoStore.deletePhoto(context, studentId)
@@ -733,6 +745,7 @@ fun StudentPhotoManagerDialog(
         PassportPhotoEditorDialog(
             rawBitmap = rawBmp,
             studentName = studentName,
+            isExistingPhoto = pendingPassportIsExisting,
             onApply = { finalBmp ->
                 val saved = StudentPhotoStore.savePhotoBitmap(context, studentId, finalBmp)
                 if (saved != null) {

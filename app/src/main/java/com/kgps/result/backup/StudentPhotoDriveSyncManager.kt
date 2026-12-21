@@ -116,6 +116,7 @@ object StudentPhotoDriveSyncManager {
     private const val PREFS_PHOTO_SYNC_PREFIX = "rm_photo_drive_sync_"
     private const val KEY_SYNCED_SIGNATURES = "synced_signatures_json"
     private const val KEY_LAST_INDEX_HASH = "last_index_hash"
+    private const val KEY_PENDING_CLEARED_IDS = "pending_cleared_student_ids"
 
     fun normalizeYearKey(rawYear: String): String {
         val ascii = fromBn(rawYear).trim()
@@ -409,12 +410,14 @@ object StudentPhotoDriveSyncManager {
             )
         }
 
-        // If user explicitly clicked "ছবি সরান" on an active student card, clear active pointer but keep historical appearances
+        // If user explicitly clicked "ছবি সরান" on an active student card, clear active pointer
+        // and mark as archived in the photo index so it no longer appears as a current active photo
         if (!explicitlyClearedStudentId.isNullOrBlank()) {
             val prev = mergedStudents[explicitlyClearedStudentId]
-            if (prev != null && prev.currentSha256.isNotBlank()) {
+            if (prev != null && (prev.currentSha256.isNotBlank() || !prev.archived)) {
                 mergedStudents[explicitlyClearedStudentId] = prev.copy(
                     currentSha256 = "",
+                    archived = true,
                     updatedAtMs = nowMs
                 )
             }
@@ -479,9 +482,10 @@ object StudentPhotoDriveSyncManager {
         val out = mutableListOf<PhotoArchiveItem>()
 
         index.students.values.forEach { entry ->
+            val isActivePhoto = !entry.archived && entry.currentSha256.isNotBlank()
             when (filter) {
-                PhotoArchiveFilter.ACTIVE_ONLY -> if (entry.archived) return@forEach
-                PhotoArchiveFilter.ARCHIVED_ONLY -> if (!entry.archived) return@forEach
+                PhotoArchiveFilter.ACTIVE_ONLY -> if (!isActivePhoto) return@forEach
+                PhotoArchiveFilter.ARCHIVED_ONLY -> if (isActivePhoto) return@forEach
                 PhotoArchiveFilter.ALL -> Unit
             }
 
@@ -527,7 +531,7 @@ object StudentPhotoDriveSyncManager {
                     cls = ap.cls,
                     classLabel = ap.classLabel.ifBlank { classNameBn(ap.cls, DEFAULT_SETTINGS) },
                     roll = ap.roll,
-                    archived = entry.archived,
+                    archived = !isActivePhoto,
                     sha256 = ap.sha256,
                     asset = asset,
                     historySummary = historySummary,
@@ -643,7 +647,14 @@ object StudentPhotoDriveSyncManager {
             )
         }
 
-        val nextIndex = reconcilePhotoIndex(
+        val pendingCleared = loadPendingClearedIds(ctx, userId).toMutableSet()
+        if (!explicitlyClearedStudentId.isNullOrBlank()) {
+            pendingCleared += explicitlyClearedStudentId
+        }
+        // Remove any student who now has a new local photo from pending cleared set
+        localHashes.keys.forEach { sid -> pendingCleared.remove(sid) }
+
+        var nextIndex = reconcilePhotoIndex(
             remoteIndex = remoteIndex,
             schoolCode = schoolCode,
             settings = settings,
@@ -654,6 +665,22 @@ object StudentPhotoDriveSyncManager {
             explicitlyClearedStudentId = explicitlyClearedStudentId,
             nowMs = nowMs
         )
+        // Flush any previously queued offline deletions against the reconciled index
+        pendingCleared.forEach { clearedId ->
+            if (clearedId != explicitlyClearedStudentId) {
+                nextIndex = reconcilePhotoIndex(
+                    remoteIndex = nextIndex,
+                    schoolCode = schoolCode,
+                    settings = settings,
+                    allActiveStudents = students,
+                    syncedLocalHashes = localHashes,
+                    newlyUploadedAssets = emptyMap(),
+                    targetStudentId = targetStudentId,
+                    explicitlyClearedStudentId = clearedId,
+                    nowMs = nowMs
+                )
+            }
+        }
 
         val encodedNext = encodeIndex(nextIndex)
         val encodedHash = StudentPhotoStore.computeSha256(encodedNext.toByteArray(Charsets.UTF_8))
@@ -680,10 +707,9 @@ object StudentPhotoDriveSyncManager {
                 localState[st.id] = buildStudentSyncSignature(sha, yearKey, st.cls, st.roll, st.name)
             }
         }
-        if (!explicitlyClearedStudentId.isNullOrBlank()) {
-            localState.remove(explicitlyClearedStudentId)
-        }
+        pendingCleared.forEach { localState.remove(it) }
         saveSyncedSignatures(ctx, userId, localState)
+        savePendingClearedIds(ctx, userId, emptySet())
 
         val linkedCount = localHashes.count { (sid, sha) ->
             remoteIndex?.assetsByHash?.containsKey(sha) == true &&
@@ -805,6 +831,109 @@ object StudentPhotoDriveSyncManager {
         bytes
     }
 
+    /**
+     * Pure testable helper: removes the targeted appearance from `index` and returns the updated
+     * index along with whether the underlying SHA-256 asset is now completely unreferenced.
+     */
+    internal fun removeAppearanceFromIndex(
+        index: PhotoDriveIndex,
+        studentId: String,
+        yearKey: String,
+        cls: Int,
+        sha256: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<PhotoDriveIndex, Boolean> {
+        val nextStudents = linkedMapOf<String, StudentPhotoIndexEntry>()
+        nextStudents.putAll(index.students)
+        val entry = nextStudents[studentId]
+        if (entry != null) {
+            val remaining = entry.appearances.filterNot {
+                it.yearKey == yearKey && it.cls == cls && it.sha256 == sha256
+            }
+            if (remaining.isEmpty()) {
+                nextStudents.remove(studentId)
+            } else {
+                val clearingCurrent = entry.currentSha256 == sha256
+                nextStudents[studentId] = entry.copy(
+                    currentSha256 = if (clearingCurrent) "" else entry.currentSha256,
+                    archived = if (clearingCurrent) true else entry.archived,
+                    appearances = remaining,
+                    updatedAtMs = nowMs
+                )
+            }
+        }
+
+        val stillReferenced = nextStudents.values.any { st ->
+            st.currentSha256 == sha256 || st.appearances.any { it.sha256 == sha256 }
+        }
+        val nextAssets = linkedMapOf<String, DrivePhotoAsset>()
+        nextAssets.putAll(index.assetsByHash)
+        if (!stillReferenced) {
+            nextAssets.remove(sha256)
+        }
+
+        return index.copy(
+            updatedAtMs = nowMs,
+            assetsByHash = nextAssets,
+            students = nextStudents
+        ) to !stillReferenced
+    }
+
+    suspend fun deletePhotoFromDrive(
+        ctx: Context,
+        userId: String,
+        accessToken: String,
+        item: PhotoArchiveItem
+    ): Result<PhotoDriveIndex?> = runCatching {
+        val photosRootId = GoogleDriveBackupClient.findStudentPhotosFolder(accessToken).getOrNull()
+            ?: return@runCatching null
+        val rawIndex = GoogleDriveBackupClient.downloadFileByNameInFolder(
+            accessToken,
+            photosRootId,
+            PHOTO_INDEX_FILE
+        ).getOrNull() ?: return@runCatching null
+        val remoteIndex = decodeIndex(rawIndex) ?: return@runCatching null
+
+        val (nextIndex, shouldDeleteBinary) = removeAppearanceFromIndex(
+            index = remoteIndex,
+            studentId = item.studentId,
+            yearKey = item.yearKey,
+            cls = item.cls,
+            sha256 = item.sha256
+        )
+
+        if (shouldDeleteBinary) {
+            val fileId = remoteIndex.assetsByHash[item.sha256]?.driveFileId ?: item.asset.driveFileId
+            if (fileId.isNotBlank()) {
+                GoogleDriveBackupClient.deleteDriveFile(accessToken, fileId).getOrThrow()
+            }
+            val cleanSha = item.sha256.trim().lowercase().replace(Regex("[^a-f0-9]"), "")
+            if (cleanSha.isNotBlank()) {
+                runCatching {
+                    java.io.File(StudentPhotoStore.archiveCacheDir(ctx), "$cleanSha.jpg").delete()
+                }
+            }
+        }
+
+        val encodedNext = encodeIndex(nextIndex)
+        val encodedHash = StudentPhotoStore.computeSha256(encodedNext.toByteArray(Charsets.UTF_8))
+        GoogleDriveBackupClient.uploadJsonToFolder(
+            accessToken = accessToken,
+            folderId = photosRootId,
+            fileName = PHOTO_INDEX_FILE,
+            jsonContent = encodedNext
+        ).getOrThrow()
+        saveLastIndexHash(ctx, userId, encodedHash)
+
+        // Update local synced signature map so deleted photo won't claim synced
+        val localState = loadSyncedSignatures(ctx, userId).toMutableMap()
+        if (localState[item.studentId]?.startsWith("${item.sha256}|") == true) {
+            localState.remove(item.studentId)
+            saveSyncedSignatures(ctx, userId, localState)
+        }
+        nextIndex
+    }
+
     private fun loadSyncedSignatures(ctx: Context, userId: String): Map<String, String> {
         val prefs = ctx.applicationContext.getSharedPreferences(PREFS_PHOTO_SYNC_PREFIX + userId, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_SYNCED_SIGNATURES, null) ?: return emptyMap()
@@ -837,6 +966,28 @@ object StudentPhotoDriveSyncManager {
         ctx.applicationContext.getSharedPreferences(PREFS_PHOTO_SYNC_PREFIX + userId, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_LAST_INDEX_HASH, hash)
+            .apply()
+    }
+
+    fun markPendingCleared(ctx: Context, userId: String, studentId: String) {
+        if (studentId.isBlank()) return
+        val next = loadPendingClearedIds(ctx, userId).toMutableSet()
+        next += studentId
+        savePendingClearedIds(ctx, userId, next)
+    }
+
+    private fun loadPendingClearedIds(ctx: Context, userId: String): Set<String> {
+        return ctx.applicationContext.getSharedPreferences(PREFS_PHOTO_SYNC_PREFIX + userId, Context.MODE_PRIVATE)
+            .getStringSet(KEY_PENDING_CLEARED_IDS, emptySet())
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            .orEmpty()
+    }
+
+    private fun savePendingClearedIds(ctx: Context, userId: String, ids: Set<String>) {
+        ctx.applicationContext.getSharedPreferences(PREFS_PHOTO_SYNC_PREFIX + userId, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_PENDING_CLEARED_IDS, ids)
             .apply()
     }
 }

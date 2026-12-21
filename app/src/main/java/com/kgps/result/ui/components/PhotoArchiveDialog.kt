@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.History
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -107,6 +109,7 @@ fun PhotoArchiveDialog(
     loadPhotoBytes: suspend (PhotoArchiveItem) -> ByteArray? = { null },
     onMessage: (String) -> Unit = {},
     onSaveToDevice: (PhotoArchiveItem, applyToActiveStudent: Boolean) -> Unit,
+    onDeleteFromDrive: (PhotoArchiveItem) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -114,6 +117,7 @@ fun PhotoArchiveDialog(
     var selectedYearKey by remember { mutableStateOf<String?>(null) }
     var selectedCls by remember { mutableStateOf<Int?>(null) }
     var detailItem by remember { mutableStateOf<PhotoArchiveItem?>(null) }
+    var pendingDeleteItem by remember { mutableStateOf<PhotoArchiveItem?>(null) }
     var showBatchDownload by remember { mutableStateOf(false) }
 
     val availableYears = remember(index) {
@@ -135,7 +139,7 @@ fun PhotoArchiveDialog(
     }
 
     val archivedTotal = remember(index) {
-        index?.students?.values?.count { it.archived } ?: 0
+        index?.students?.values?.count { it.archived || it.currentSha256.isBlank() } ?: 0
     }
 
     Dialog(
@@ -545,7 +549,24 @@ fun PhotoArchiveDialog(
                 onSaveToDevice(item, true)
                 detailItem = null
             },
+            onRequestDeleteFromDrive = { pendingDeleteItem = item },
             onDismiss = { detailItem = null }
+        )
+    }
+
+    pendingDeleteItem?.let { target ->
+        BiometricDeleteConfirmDialog(
+            title = "ড্রাইভ থেকে ছবি স্থায়ীভাবে মুছবেন?",
+            description = "${target.displayName} (রোল ${bn(target.roll.toString())}, ${target.classLabel} - ${target.yearLabel})-এর এই ছবিটি Google Drive সূচি থেকে মুছে যাবে। অন্য কোনো শিক্ষার্থী বা বছরে ব্যবহৃত না হলে ড্রাইভের মূল ফাইলটিও স্থায়ীভাবে মুছে যাবে।",
+            warningDescription = "সতর্কতা: এটি স্থায়ীভাবে Google Drive থেকে মুছে ফেলা হবে এবং আর ফিরিয়ে আনা যাবে না।",
+            confirmActionLabel = "ডাবল ফিঙ্গারপ্রিন্ট দিয়ে মুছুন",
+            confirmButtonTestTag = "photo_archive_confirm_delete_drive_btn",
+            onDismiss = { pendingDeleteItem = null },
+            onConfirmedDelete = {
+                pendingDeleteItem = null
+                detailItem = null
+                onDeleteFromDrive(target)
+            }
         )
     }
 
@@ -711,6 +732,7 @@ private fun PhotoArchiveDetailDialog(
     loadThumbnail: suspend (PhotoArchiveItem) -> Bitmap?,
     onSaveDownload: () -> Unit,
     onApplyToStudent: () -> Unit,
+    onRequestDeleteFromDrive: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val bmp by produceState<Bitmap?>(initialValue = null, item.sha256, item.asset.driveFileId) {
@@ -868,6 +890,27 @@ private fun PhotoArchiveDetailDialog(
                             Text("প্রোফাইলে নিন", fontSize = 12.sp, maxLines = 1)
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onRequestDeleteFromDrive,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseDanger),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("photo_archive_delete_drive_btn")
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        "ড্রাইভ থেকে স্থায়ীভাবে মুছুন",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
