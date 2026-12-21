@@ -298,6 +298,7 @@ fun SettingsScreen(
     onRefreshPhotoArchive: () -> Unit = {},
     onClosePhotoArchive: () -> Unit = {},
     onLoadPhotoArchiveThumbnail: suspend (PhotoArchiveItem) -> android.graphics.Bitmap? = { null },
+    onLoadPhotoArchiveBytes: suspend (PhotoArchiveItem) -> ByteArray? = { null },
     onSaveArchivedPhotoToDevice: (PhotoArchiveItem, Boolean) -> Unit = { _, _ -> },
     onToggleDriveAutoBackup: (Boolean) -> Unit,
     onToggleSecondaryDriveBackup: (Boolean) -> Unit = {},
@@ -3067,6 +3068,8 @@ fun SettingsScreen(
                 onSyncPhotosNow()
             },
             loadThumbnail = onLoadPhotoArchiveThumbnail,
+            loadPhotoBytes = onLoadPhotoArchiveBytes,
+            onMessage = onShowMessage,
             onSaveToDevice = onSaveArchivedPhotoToDevice,
             onDismiss = onClosePhotoArchive
         )

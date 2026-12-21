@@ -4696,6 +4696,25 @@ class ResultMakerViewModel(
         }.getOrNull()
     }
 
+    suspend fun loadPhotoArchiveBytes(item: PhotoArchiveItem): ByteArray? = withContext(Dispatchers.IO) {
+        val localMatch = StudentPhotoStore.computeLocalPhotoHash(appContext, item.studentId)
+        val cachedBytes = when {
+            localMatch == item.sha256 -> StudentPhotoStore.readPhotoBytes(appContext, item.studentId)
+            else -> StudentPhotoStore.readArchiveCachedBytes(appContext, item.sha256)
+        }
+        if (cachedBytes != null) return@withContext cachedBytes
+        val token = photoArchiveAccessToken ?: when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {
+            is DriveAuthOutcome.Authorized -> auth.accessToken.also { photoArchiveAccessToken = it }
+            else -> null
+        } ?: return@withContext null
+
+        StudentPhotoDriveSyncManager.loadArchiveThumbnailBytes(
+            ctx = appContext,
+            accessToken = token,
+            item = item
+        ).getOrNull()
+    }
+
     fun saveArchivedPhotoToDevice(item: PhotoArchiveItem, applyToActiveStudent: Boolean) {
         viewModelScope.launch {
             val token = photoArchiveAccessToken ?: when (val auth = GoogleDriveBackupClient.authorizeDrive(appContext)) {

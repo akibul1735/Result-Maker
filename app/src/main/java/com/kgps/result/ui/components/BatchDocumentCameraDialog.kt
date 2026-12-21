@@ -136,6 +136,7 @@ fun BatchDocumentCameraDialog(
     maxPhotos: Int,
     initialMode: CameraCaptureMode = CameraCaptureMode.SINGLE,
     enableEdgeDetection: Boolean = false,
+    showPassportGuide: Boolean = false,
     onPhotosCaptured: (List<Uri>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -733,6 +734,36 @@ fun BatchDocumentCameraDialog(
                             }
                         }
 
+                        if (showPassportGuide && cameraError == null) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val ovalW = size.width * 0.56f
+                                val ovalH = size.height * 0.42f
+                                val ovalLeft = (size.width - ovalW) * 0.5f
+                                val ovalTop = size.height * 0.19f
+                                drawOval(
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    topLeft = Offset(ovalLeft, ovalTop),
+                                    size = androidx.compose.ui.geometry.Size(ovalW, ovalH),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        width = 2.5.dp.toPx(),
+                                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(16f, 12f), 0f)
+                                    )
+                                )
+                                // Subtle 35:45 passport crop boundary
+                                val frameW = size.width * 0.78f
+                                val frameH = (frameW * (45f / 35f)).coerceAtMost(size.height * 0.78f)
+                                val frameLeft = (size.width - frameW) * 0.5f
+                                val frameTop = (ovalTop - frameH * 0.12f).coerceAtLeast(size.height * 0.08f)
+                                drawRoundRect(
+                                    color = Color(0xFF80CBC4).copy(alpha = 0.65f),
+                                    topLeft = Offset(frameLeft, frameTop),
+                                    size = androidx.compose.ui.geometry.Size(frameW, frameH),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+                                )
+                            }
+                        }
+
                         // Compact framing hint pill
                         Surface(
                             color = if (enableEdgeDetection && detectedEdgeQuad != null && cameraError == null) {
@@ -748,6 +779,7 @@ fun BatchDocumentCameraDialog(
                             Text(
                                 text = when {
                                     cameraError != null -> cameraError!!
+                                    showPassportGuide -> "মুখটি ওভাল ফ্রেমে সোজা রাখুন (অটো পাসপোর্ট হবে)"
                                     captureMode == CameraCaptureMode.BATCH ->
                                         "প্রতি পাতা তুলতে নিচের বাটনে চাপুন, শেষে 'সম্পন্ন' (${bn(capturedShots.size.toString())}/${bn(safeMaxPhotos.toString())}টি)"
                                     enableEdgeDetection && detectedEdgeQuad != null ->

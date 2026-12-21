@@ -23,8 +23,8 @@ import kotlin.math.roundToInt
 object StudentPhotoStore {
     private const val DIR_NAME = "student_photos"
     private const val ARCHIVE_CACHE_DIR_NAME = "student_photo_archive_cache"
-    private const val MAX_PORTRAIT_PX = 300
-    private const val JPEG_QUALITY = 76
+    private const val MAX_PORTRAIT_PX = 480
+    private const val JPEG_QUALITY = 84
     private const val MAX_ARCHIVE_CACHE_FILES = 80
 
     private val _photoVersion = MutableStateFlow(0)

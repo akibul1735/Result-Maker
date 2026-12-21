@@ -1,5 +1,6 @@
 package com.kgps.result.ui.components
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -29,9 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -467,26 +470,75 @@ fun StudentPhotoManagerDialog(
     val currentBitmap = currentBitmapState.value
 
     var showCameraDialog by remember { mutableStateOf(false) }
-    var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingPassportBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingManualCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingDeletePhoto by remember { mutableStateOf(false) }
 
-    val loadUriForCrop: (Uri) -> Unit = { uri ->
+    val loadUriForPassport: (Uri) -> Unit = { uri ->
         scope.launch {
             val decoded = withContext(Dispatchers.IO) {
                 VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 1600)
             }
             if (decoded != null) {
-                pendingCropBitmap = decoded
+                pendingPassportBitmap = decoded
             } else {
                 onMessage("ছবি পড়া যায়নি — অন্য ছবি নির্বাচন করুন")
             }
         }
     }
 
-    val galleryPicker = rememberLauncherForActivityResult(
+    // ACTION_GET_CONTENT keeps the Photo Picker 3-dot "Browse..." item enabled.
+    val galleryGetContentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) loadUriForPassport(uri) }
+
+    val galleryFallbackPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) loadUriForCrop(uri)
+    ) { uri -> if (uri != null) loadUriForPassport(uri) }
+
+    val docFallbackPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) loadUriForPassport(uri) }
+
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data
+            val uri = data?.data ?: data?.clipData?.let { clip ->
+                if (clip.itemCount > 0) clip.getItemAt(0)?.uri else null
+            }
+            if (uri != null) loadUriForPassport(uri)
+        }
+    }
+
+    val openGalleryWithBrowse: () -> Unit = {
+        runCatching {
+            galleryGetContentLauncher.launch("image/*")
+        }.onFailure {
+            runCatching {
+                galleryFallbackPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }.onFailure {
+                runCatching { docFallbackPicker.launch(arrayOf("image/*")) }
+                    .onFailure { onMessage("গ্যালারি খোলা যায়নি") }
+            }
+        }
+    }
+
+    val openFileManagerChooser: () -> Unit = {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            putExtra(Intent.EXTRA_LOCAL_ONLY, false)
+        }
+        runCatching {
+            fileChooserLauncher.launch(Intent.createChooser(intent, "ফাইল ম্যানেজার থেকে ছবি বাছুন"))
+        }.onFailure {
+            runCatching { docFallbackPicker.launch(arrayOf("image/*")) }
+                .onFailure { onMessage("ফাইল ম্যানেজার খোলা যায়নি") }
+        }
     }
 
     AlertDialog(
@@ -580,11 +632,7 @@ fun StudentPhotoManagerDialog(
                             Text("ক্যামেরা", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
-                            onClick = {
-                                galleryPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
+                            onClick = openGalleryWithBrowse,
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.6f)),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
@@ -596,6 +644,40 @@ fun StudentPhotoManagerDialog(
                             Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("গ্যালারি", fontSize = 12.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = openFileManagerChooser,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("student_photo_file_btn")
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("ফাইল ম্যানেজার", fontSize = 11.5.sp, color = TealDark, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        if (currentBitmap != null) {
+                            OutlinedButton(
+                                onClick = { pendingPassportBitmap = currentBitmap },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("student_photo_passport_edit_btn")
+                            ) {
+                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("পাসপোর্ট সাজান", fontSize = 11.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
                         }
                     }
 
@@ -638,15 +720,37 @@ fun StudentPhotoManagerDialog(
         BatchDocumentCameraDialog(
             maxPhotos = 1,
             initialMode = CameraCaptureMode.SINGLE,
+            showPassportGuide = true,
             onPhotosCaptured = { uris ->
                 showCameraDialog = false
-                uris.firstOrNull()?.let { loadUriForCrop(it) }
+                uris.firstOrNull()?.let { loadUriForPassport(it) }
             },
             onDismiss = { showCameraDialog = false }
         )
     }
 
-    pendingCropBitmap?.let { rawBmp ->
+    pendingPassportBitmap?.let { rawBmp ->
+        PassportPhotoEditorDialog(
+            rawBitmap = rawBmp,
+            studentName = studentName,
+            onApply = { finalBmp ->
+                val saved = StudentPhotoStore.savePhotoBitmap(context, studentId, finalBmp)
+                if (saved != null) {
+                    onMessage("পাসপোর্ট ছবি সংরক্ষিত হয়েছে")
+                } else {
+                    onMessage("ছবি সংরক্ষণ করা যায়নি")
+                }
+                pendingPassportBitmap = null
+            },
+            onOpenManualCrop = {
+                pendingManualCropBitmap = rawBmp
+                pendingPassportBitmap = null
+            },
+            onDismiss = { pendingPassportBitmap = null }
+        )
+    }
+
+    pendingManualCropBitmap?.let { rawBmp ->
         ImageCropDialog(
             bitmap = rawBmp,
             canRestoreOriginal = false,
@@ -672,9 +776,9 @@ fun StudentPhotoManagerDialog(
                 } else {
                     onMessage("ছবি সংরক্ষণ করা যায়নি")
                 }
-                pendingCropBitmap = null
+                pendingManualCropBitmap = null
             },
-            onDismiss = { pendingCropBitmap = null }
+            onDismiss = { pendingManualCropBitmap = null }
         )
     }
 }

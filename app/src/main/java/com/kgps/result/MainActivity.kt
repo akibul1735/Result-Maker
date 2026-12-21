@@ -4571,6 +4571,7 @@ private fun WorkspaceSettingsSection(
         onRefreshPhotoArchive = vm::refreshPhotoArchive,
         onClosePhotoArchive = vm::closePhotoArchive,
         onLoadPhotoArchiveThumbnail = vm::loadPhotoArchiveThumbnail,
+        onLoadPhotoArchiveBytes = vm::loadPhotoArchiveBytes,
         onSaveArchivedPhotoToDevice = vm::saveArchivedPhotoToDevice,
         onToggleDriveAutoBackup = vm::toggleDriveAutoBackup,
         onToggleSecondaryDriveBackup = vm::toggleSecondaryDriveBackup,

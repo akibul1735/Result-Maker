@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -103,6 +104,8 @@ fun PhotoArchiveDialog(
     onRefresh: () -> Unit,
     onSyncNow: () -> Unit,
     loadThumbnail: suspend (PhotoArchiveItem) -> Bitmap?,
+    loadPhotoBytes: suspend (PhotoArchiveItem) -> ByteArray? = { null },
+    onMessage: (String) -> Unit = {},
     onSaveToDevice: (PhotoArchiveItem, applyToActiveStudent: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -111,6 +114,7 @@ fun PhotoArchiveDialog(
     var selectedYearKey by remember { mutableStateOf<String?>(null) }
     var selectedCls by remember { mutableStateOf<Int?>(null) }
     var detailItem by remember { mutableStateOf<PhotoArchiveItem?>(null) }
+    var showBatchDownload by remember { mutableStateOf(false) }
 
     val availableYears = remember(index) {
         index?.let { StudentPhotoDriveSyncManager.buildArchiveYears(it) }.orEmpty()
@@ -185,6 +189,19 @@ fun PhotoArchiveDialog(
                                 fontSize = 11.sp,
                                 color = SlateMuted,
                                 lineHeight = 14.sp
+                            )
+                        }
+                        IconButton(
+                            onClick = { showBatchDownload = true },
+                            enabled = !loading && filteredItems.isNotEmpty(),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("photo_archive_batch_download_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderZip,
+                                contentDescription = "ব্যাচ ডাউনলোড (ZIP / ফোল্ডার)",
+                                tint = if (!loading && filteredItems.isNotEmpty()) TealPrimary else SlateMuted
                             )
                         }
                         IconButton(
@@ -529,6 +546,29 @@ fun PhotoArchiveDialog(
                 detailItem = null
             },
             onDismiss = { detailItem = null }
+        )
+    }
+
+    if (showBatchDownload) {
+        val exportItems = remember(filteredItems, loadPhotoBytes) {
+            filteredItems.map { item ->
+                com.kgps.result.photo.ExportableStudentPhoto(
+                    key = "${item.studentId}_${item.yearKey}_${item.cls}_${item.sha256}",
+                    studentId = item.studentId,
+                    name = item.displayName,
+                    yearLabel = item.yearLabel,
+                    classLabel = item.classLabel,
+                    roll = item.roll,
+                    archived = item.archived,
+                    bytesLoader = { loadPhotoBytes(item) }
+                )
+            }
+        }
+        BatchPhotoDownloadDialog(
+            items = exportItems,
+            title = "আর্কাইভ ছবি ব্যাচ ডাউনলোড",
+            onMessage = onMessage,
+            onDismiss = { showBatchDownload = false }
         )
     }
 }
