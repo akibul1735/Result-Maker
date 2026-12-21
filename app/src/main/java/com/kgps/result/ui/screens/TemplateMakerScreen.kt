@@ -1,5 +1,7 @@
 package com.kgps.result.ui.screens
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -350,22 +352,68 @@ fun TemplateMakerScreen(
         }
     }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
+    val photoGetContentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) analyzeUri(uri) }
+
+    val photoPickerFallbackLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) analyzeUri(uri) }
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
+    val filePickerFallbackLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) analyzeUri(uri) }
 
-    val logoPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data
+            val uri = data?.data ?: data?.clipData?.let { clip ->
+                if (clip.itemCount > 0) clip.getItemAt(0)?.uri else null
+            }
+            if (uri != null) analyzeUri(uri)
+        }
+    }
+
+    fun launchTemplatePhotoPicker() {
+        // ACTION_GET_CONTENT ("image/*") opens the media picker with the 3-dot "Browse..." option enabled.
+        runCatching {
+            photoGetContentLauncher.launch("image/*")
+        }.onFailure {
+            runCatching {
+                photoPickerFallbackLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }.onFailure {
+                runCatching { filePickerFallbackLauncher.launch(arrayOf("image/*")) }
+                    .onFailure { onShowMessage("গ্যালারি খোলা যায়নি") }
+            }
+        }
+    }
+
+    fun launchTemplateFilePicker() {
+        val getContentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "*/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf"))
+            putExtra(Intent.EXTRA_LOCAL_ONLY, false)
+        }
+        val chooser = Intent.createChooser(getContentIntent, "PDF বা ছবি ফাইল বাছুন")
+        runCatching {
+            fileChooserLauncher.launch(chooser)
+        }.onFailure {
+            runCatching { filePickerFallbackLauncher.launch(arrayOf("image/*", "application/pdf")) }
+                .onFailure { onShowMessage("ফাইল ম্যানেজার খোলা যায়নি") }
+        }
+    }
+
+    fun handlePickedLogoUri(uri: Uri?) {
         val targetTemplateId = pendingLogoTemplateId
         val targetSlotId = pendingLogoSlotId.ifBlank { null }
         pendingLogoTemplateId = ""
         pendingLogoSlotId = ""
-        if (uri == null || targetTemplateId.isBlank()) return@rememberLauncherForActivityResult
+        if (uri == null || targetTemplateId.isBlank()) return
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 TemplateMakerLocalStore.saveLogoFromUri(ctx, uri)
@@ -412,12 +460,33 @@ fun TemplateMakerScreen(
         }
     }
 
+    val logoGetContentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> handlePickedLogoUri(uri) }
+
+    val logoPickerFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> handlePickedLogoUri(uri) }
+
+    val logoDocFallbackLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> handlePickedLogoUri(uri) }
+
     fun launchLogoPicker(slotId: String?) {
         pendingLogoTemplateId = activeTemplate.id
         pendingLogoSlotId = slotId.orEmpty()
-        logoPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
+        runCatching {
+            logoGetContentLauncher.launch("image/*")
+        }.onFailure {
+            runCatching {
+                logoPickerFallbackLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }.onFailure {
+                runCatching { logoDocFallbackLauncher.launch(arrayOf("image/*")) }
+                    .onFailure { onShowMessage("গ্যালারি খোলা যায়নি") }
+            }
+        }
     }
 
     val liveYearKey = remember(selectedAcademicYear, settings.year) {
@@ -1074,14 +1143,8 @@ fun TemplateMakerScreen(
                                         focusScanRequest = focusScanRequest,
                                         onExtraNoteChange = { extraNote = it },
                                         onDocumentEnhanceChange = { documentEnhance = it },
-                                        onPickPhoto = {
-                                            photoPickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        },
-                                        onPickPdfOrFile = {
-                                            filePickerLauncher.launch(arrayOf("image/*", "application/pdf"))
-                                        },
+                                        onPickPhoto = ::launchTemplatePhotoPicker,
+                                        onPickPdfOrFile = ::launchTemplateFilePicker,
                                         onOpenAiSettings = onOpenAiSettings,
                                         onRenameActive = { updateActiveTemplate(activeTemplate.copy(name = it)) },
                                         onSelectTemplate = ::selectTemplate,
