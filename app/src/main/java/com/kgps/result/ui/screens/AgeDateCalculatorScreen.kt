@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,20 +49,22 @@ import androidx.compose.ui.unit.sp
 import com.kgps.result.AgeCalcNumeralMode
 import com.kgps.result.AgeCalcTab
 import com.kgps.result.AgeCalcWeekendMode
+import com.kgps.result.AgeDateCalculatorEngine
 import com.kgps.result.ChildSurveyLocalStore
 import com.kgps.result.Settings
 import com.kgps.result.SimpleCalendarDate
 import com.kgps.result.Student
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.activeClassIds
+import com.kgps.result.classShortBn
 import com.kgps.result.classSortOrder
+import com.kgps.result.ui.theme.IndigoOffice
+import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.SlateBg
-import com.kgps.result.ui.theme.SlateMuted
 import com.kgps.result.ui.theme.SlateOutline
 import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
-import com.kgps.result.ui.theme.TealSoft
 
 private fun ageCalcTabIcon(tab: AgeCalcTab): ImageVector = when (tab) {
     AgeCalcTab.AGE -> Icons.Rounded.Cake
@@ -103,7 +106,6 @@ fun AgeDateCalculatorScreen(
     var numeralMode by rememberSaveable { mutableStateOf(AgeCalcNumeralMode.BENGALI) }
     var weekendMode by rememberSaveable { mutableStateOf(AgeCalcWeekendMode.FRI_SAT) }
 
-    // Lazy-load Child Survey only when user opens a picker
     var surveyRequested by rememberSaveable { mutableStateOf(false) }
     val surveyDb = remember(ctx, settings, surveyRequested) {
         if (surveyRequested) ChildSurveyLocalStore.load(ctx, settings) else null
@@ -155,132 +157,21 @@ fun AgeDateCalculatorScreen(
     var classFilterId by rememberSaveable { mutableStateOf<Int?>(safeClassIds.firstOrNull()) }
     var classCutoffDate by remember { mutableStateOf(configuredBase) }
 
-    var pickerTarget by remember { mutableStateOf<String?>(null) } // "age", "cmpA", "cmpB"
+    var pickerTarget by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(SlateBg)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Header strip with Bangla / English numeral toggle (default Bangla)
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "বয়স ও তারিখ হিসাব",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SlateText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "শিক্ষার্থী বা যেকোনো তারিখে তাৎক্ষণিক হিসাব",
-                        fontSize = 10.5.sp,
-                        color = SlateMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                Surface(
-                    color = SlateBg,
-                    border = BorderStroke(1.dp, SlateOutline),
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Row(modifier = Modifier.padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AgeCalcNumeralMode.entries.forEach { m ->
-                            val selected = numeralMode == m
-                            Surface(
-                                onClick = { numeralMode = m },
-                                color = if (selected) TealPrimary else Color.Transparent,
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("age_calc_numeral_${m.name.lowercase()}")
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-                                    Text(
-                                        text = m.toggleShort,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) Color.White else SlateText
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5-Tab Bar (all visible without horizontal scrolling)
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, SlateOutline),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(4.dp).testTag("age_calc_tab_row"),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                AgeCalcTab.entries.forEach { tab ->
-                    val selected = activeTab == tab
-                    Surface(
-                        onClick = { activeTab = tab },
-                        color = if (selected) TealPrimary else Color.Transparent,
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("age_calc_tab_${tab.name.lowercase()}")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = ageCalcTabIcon(tab),
-                                contentDescription = null,
-                                tint = if (selected) Color.White else TealDark,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.height(1.dp))
-                            Text(
-                                text = tab.labelBn,
-                                fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (selected) Color.White else SlateText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Scrollable Tab Body
+        // Compact scrollable body fills almost the entire screen
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             when (activeTab) {
                 AgeCalcTab.AGE -> AgeCalcAgeTab(
@@ -304,14 +195,14 @@ fun AgeDateCalculatorScreen(
                         pickerTarget = "age"
                     },
                     onSelectStudentDirect = { st ->
-                        val parsed = com.kgps.result.AgeDateCalculatorEngine.parseFlexibleDate(
+                        val parsed = AgeDateCalculatorEngine.parseFlexibleDate(
                             StudentProfileHelper.resolveDob(st, settings)
                         )
                         ageSubject = AgeSubjectSelection(
                             kind = AgeSubjectKind.STUDENT,
                             id = st.id,
                             label = st.name.ifBlank { "নামহীন" },
-                            subLabel = "${com.kgps.result.classShortBn(st.cls, settings)} · রোল ${com.kgps.result.AgeDateCalculatorEngine.formatNum(st.roll, numeralMode)}",
+                            subLabel = "${classShortBn(st.cls, settings)} · রোল ${AgeDateCalculatorEngine.formatNum(st.roll, numeralMode)}",
                             dob = parsed,
                             missingDob = parsed == null
                         )
@@ -415,7 +306,7 @@ fun AgeDateCalculatorScreen(
                             kind = AgeSubjectKind.STUDENT,
                             id = st.id,
                             label = st.name.ifBlank { "নামহীন" },
-                            subLabel = "${com.kgps.result.classShortBn(st.cls, settings)} · রোল ${com.kgps.result.AgeDateCalculatorEngine.formatNum(st.roll, numeralMode)}",
+                            subLabel = "${classShortBn(st.cls, settings)} · রোল ${AgeDateCalculatorEngine.formatNum(st.roll, numeralMode)}",
                             dob = row.dob,
                             missingDob = row.dob == null
                         )
@@ -424,6 +315,96 @@ fun AgeDateCalculatorScreen(
                         activeTab = AgeCalcTab.AGE
                     }
                 )
+            }
+        }
+
+        // Bottom Tab Bar with 5 tabs + integrated ১২৩ / 123 toggle
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, SlateOutline),
+            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+            shadowElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("age_calc_tab_row"),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AgeCalcTab.entries.forEach { tab ->
+                    val selected = activeTab == tab
+                    Surface(
+                        onClick = { activeTab = tab },
+                        color = if (selected) TealPrimary else SlateBg,
+                        border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("age_calc_tab_${tab.name.lowercase()}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 1.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = ageCalcTabIcon(tab),
+                                contentDescription = null,
+                                tint = if (selected) Color.White else TealDark,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                text = tab.labelBn,
+                                fontSize = 9.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (selected) Color.White else SlateText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Integrated single-tap ১২৩ ↔ 123 numeral toggle in the tab bar
+                val isBn = numeralMode == AgeCalcNumeralMode.BENGALI
+                Surface(
+                    onClick = {
+                        numeralMode = if (isBn) AgeCalcNumeralMode.ENGLISH else AgeCalcNumeralMode.BENGALI
+                    },
+                    color = IndigoSoft,
+                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier
+                        .width(48.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("age_calc_numeral_toggle")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = if (isBn) "১২৩" else "123",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = IndigoOffice,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (isBn) "বাংলা" else "Eng",
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = IndigoOffice.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }

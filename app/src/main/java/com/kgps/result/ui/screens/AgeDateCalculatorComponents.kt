@@ -72,10 +72,9 @@ import com.kgps.result.SurveyHousehold
 import com.kgps.result.classShortBn
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberNotice
-import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.IndigoOffice
-import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
 import com.kgps.result.ui.theme.SlateMuted
@@ -113,46 +112,46 @@ internal fun AgeDatePickerField(
         onClick = { showPicker = true },
         color = SlateBg,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 48.dp)
             .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 9.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .background(accent.copy(alpha = 0.12f), RoundedCornerShape(9.dp)),
+                    .size(28.dp)
+                    .background(accent.copy(alpha = 0.12f), RoundedCornerShape(7.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(label, fontSize = 10.5.sp, color = SlateMuted)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
                 Text(
-                    text = AgeDateCalculatorEngine.formatDateReadable(date, numeralMode),
-                    fontSize = 13.5.sp,
+                    text = "$label · ${AgeDateCalculatorEngine.weekdayNameBn(date)}",
+                    fontSize = 9.5.sp,
+                    color = SlateMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${AgeDateCalculatorEngine.formatDateReadable(date, numeralMode)} (${AgeDateCalculatorEngine.formatDateNumeric(date, numeralMode)})",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = SlateText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "${AgeDateCalculatorEngine.formatDateNumeric(date, numeralMode)} · ${AgeDateCalculatorEngine.weekdayNameBn(date)}",
-                    fontSize = 10.5.sp,
-                    color = SlateMuted,
-                    maxLines = 1
-                )
             }
             IconButton(onClick = { showManual = true }) {
-                Icon(Icons.Rounded.Edit, contentDescription = "তারিখ লিখুন", tint = accent, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Edit, contentDescription = "তারিখ লিখুন", tint = accent, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -232,21 +231,21 @@ internal fun AgeMetricTile(
     label: String,
     value: String,
     accent: Color = TealDark,
-    bg: Color = SlateBg,
+    bg: Color = Color.White,
     modifier: Modifier = Modifier
 ) {
     Surface(
         color = bg,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.18f)),
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(9.dp),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            Text(label, fontSize = 10.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, fontSize = 9.5.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -260,7 +259,7 @@ internal fun AgeCopyShareRow(
     val ctx = LocalContext.current
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         OutlinedButton(
             onClick = {
@@ -269,12 +268,13 @@ internal fun AgeCopyShareRow(
                 onShowMessage("ফলাফল কপি হয়েছে")
             },
             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.5f)),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(9.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("age_calc_copy_btn")
         ) {
-            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp))
-            Text("কপি করুন", color = TealDark, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = TealDark, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("কপি করুন", color = TealDark, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, maxLines = 1)
         }
         Button(
             onClick = {
@@ -290,12 +290,13 @@ internal fun AgeCopyShareRow(
                 }
             },
             colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(9.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("age_calc_share_btn")
         ) {
-            Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp))
-            Text("শেয়ার করুন", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("শেয়ার করুন", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
         }
     }
 }
@@ -313,37 +314,35 @@ internal fun AgeSmallStepper(
     Surface(
         color = SlateBg,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         modifier = modifier
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) {
-            Text(label, fontSize = 10.sp, color = SlateMuted)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+            IconButton(
+                enabled = value > min,
+                onClick = { onChange((value - 1).coerceIn(min, max)) }
             ) {
-                IconButton(
-                    enabled = value > min,
-                    onClick = { onChange((value - 1).coerceIn(min, max)) }
-                ) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "$label কমান", tint = if (value > min) TealDark else SlateMuted, modifier = Modifier.size(18.dp))
-                }
+                Icon(Icons.Rounded.Remove, contentDescription = "$label কমান", tint = if (value > min) TealDark else SlateMuted, modifier = Modifier.size(16.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, fontSize = 9.sp, color = SlateMuted, maxLines = 1)
                 Text(
                     text = AgeDateCalculatorEngine.formatNum(value, numeralMode),
-                    fontSize = 15.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = SlateText
+                    color = SlateText,
+                    maxLines = 1
                 )
-                IconButton(
-                    enabled = value < max,
-                    onClick = { onChange((value + 1).coerceIn(min, max)) }
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "$label বাড়ান", tint = if (value < max) TealDark else SlateMuted, modifier = Modifier.size(18.dp))
-                }
+            }
+            IconButton(
+                enabled = value < max,
+                onClick = { onChange((value + 1).coerceIn(min, max)) }
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "$label বাড়ান", tint = if (value < max) TealDark else SlateMuted, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -385,11 +384,11 @@ internal fun AgeSubjectPickerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("age_calc_subject_picker_dialog"),
-        title = { Text(title, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = SlateText) },
+        title = { Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = SlateText) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AgeSmallTogglePill(
@@ -420,38 +419,25 @@ internal fun AgeSubjectPickerDialog(
                 if (!tabSurvey && availableClassIds.size > 1) {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        AgeSmallTogglePill(
-                            label = "সবাই",
-                            selected = classFilter == null,
-                            selectedColor = TealPrimary,
-                            onClick = { classFilter = null }
-                        )
+                        AgeSmallTogglePill("সবাই", classFilter == null, TealPrimary) { classFilter = null }
                         availableClassIds.forEach { cid ->
-                            AgeSmallTogglePill(
-                                label = classShortBn(cid, settings),
-                                selected = classFilter == cid,
-                                selectedColor = TealPrimary,
-                                onClick = { classFilter = cid }
-                            )
+                            AgeSmallTogglePill(classShortBn(cid, settings), classFilter == cid, TealPrimary) { classFilter = cid }
                         }
                     }
                 }
 
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (!tabSurvey) {
                         if (filteredStudents.isEmpty()) {
-                            item {
-                                Text("কোনো শিক্ষার্থী পাওয়া যায়নি", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.padding(12.dp))
-                            }
+                            item { Text("কোনো শিক্ষার্থী পাওয়া যায়নি", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.padding(10.dp)) }
                         } else {
                             items(filteredStudents, key = { "st_${it.id}" }) { st ->
-                                val rawDob = StudentProfileHelper.resolveDob(st, settings)
-                                val parsed = AgeDateCalculatorEngine.parseFlexibleDate(rawDob)
+                                val parsed = AgeDateCalculatorEngine.parseFlexibleDate(StudentProfileHelper.resolveDob(st, settings))
                                 val sub = "${classShortBn(st.cls, settings)} · রোল ${AgeDateCalculatorEngine.formatNum(st.roll, numeralMode)}"
                                 AgePickerRowCard(
                                     name = st.name.ifBlank { "নামহীন" },
@@ -459,16 +445,7 @@ internal fun AgeSubjectPickerDialog(
                                     dobLabel = parsed?.let { AgeDateCalculatorEngine.formatDateNumeric(it, numeralMode) },
                                     accent = TealPrimary,
                                     onClick = {
-                                        onPick(
-                                            AgeSubjectSelection(
-                                                kind = AgeSubjectKind.STUDENT,
-                                                id = st.id,
-                                                label = st.name.ifBlank { "নামহীন" },
-                                                subLabel = sub,
-                                                dob = parsed,
-                                                missingDob = parsed == null
-                                            )
-                                        )
+                                        onPick(AgeSubjectSelection(AgeSubjectKind.STUDENT, st.id, st.name.ifBlank { "নামহীন" }, sub, parsed, parsed == null))
                                         onDismiss()
                                     }
                                 )
@@ -476,9 +453,7 @@ internal fun AgeSubjectPickerDialog(
                         }
                     } else {
                         if (filteredSurvey.isEmpty()) {
-                            item {
-                                Text("শিশু জরিপে কোনো রেকর্ড পাওয়া যায়নি", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.padding(12.dp))
-                            }
+                            item { Text("শিশু জরিপে কোনো রেকর্ড পাওয়া যায়নি", fontSize = 12.sp, color = SlateMuted, modifier = Modifier.padding(10.dp)) }
                         } else {
                             items(filteredSurvey, key = { "sv_${it.id}" }) { ch ->
                                 val parsed = AgeDateCalculatorEngine.parseFlexibleDate(ch.dob)
@@ -493,16 +468,7 @@ internal fun AgeSubjectPickerDialog(
                                     dobLabel = parsed?.let { AgeDateCalculatorEngine.formatDateNumeric(it, numeralMode) },
                                     accent = IndigoOffice,
                                     onClick = {
-                                        onPick(
-                                            AgeSubjectSelection(
-                                                kind = AgeSubjectKind.SURVEY,
-                                                id = ch.id,
-                                                label = ch.name.ifBlank { "নামহীন" },
-                                                subLabel = sub,
-                                                dob = parsed,
-                                                missingDob = parsed == null
-                                            )
-                                        )
+                                        onPick(AgeSubjectSelection(AgeSubjectKind.SURVEY, ch.id, ch.name.ifBlank { "নামহীন" }, sub, parsed, parsed == null))
                                         onDismiss()
                                     }
                                 )
@@ -531,29 +497,26 @@ private fun AgePickerRowCard(
     Surface(
         color = SlateBg,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Icon(Icons.Rounded.Person, contentDescription = null, tint = if (dobLabel != null) accent else SlateMuted, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Person, contentDescription = null, tint = if (dobLabel != null) accent else SlateMuted, modifier = Modifier.size(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = SlateText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, fontSize = 10.5.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, fontSize = 10.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Surface(
-                color = if (dobLabel != null) EmeraldSoft else AmberBg,
-                shape = RoundedCornerShape(999.dp)
-            ) {
+            Surface(color = if (dobLabel != null) EmeraldSoft else AmberBg, shape = RoundedCornerShape(999.dp)) {
                 Text(
                     text = dobLabel ?: "তারিখ নেই",
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (dobLabel != null) EmeraldGrade else AmberNotice,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         }
@@ -569,23 +532,26 @@ internal fun AgeSmallTogglePill(
     testTag: String = "",
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        color = if (selected) selectedColor else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (selected) selectedColor else SlateOutline),
-        shape = RoundedCornerShape(999.dp),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = 48.dp)
             .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it }
+            .clickable(onClick = onClick)
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+        Surface(
+            color = if (selected) selectedColor else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, if (selected) selectedColor else SlateOutline),
+            shape = RoundedCornerShape(999.dp)
+        ) {
             Text(
                 text = label,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) Color.White else SlateText,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
     }
@@ -599,18 +565,28 @@ internal fun AgeChipRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         items.forEach { (label, onClick) ->
-            Surface(
-                onClick = onClick,
-                color = bg,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.heightIn(min = 48.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(onClick = onClick)
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 11.dp)) {
-                    Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+                Surface(
+                    color = bg,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
                 }
             }
         }

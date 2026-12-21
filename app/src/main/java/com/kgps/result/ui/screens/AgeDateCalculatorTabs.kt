@@ -1,6 +1,7 @@
 package com.kgps.result.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -114,17 +115,17 @@ internal fun AgeCalcAgeTab(
         )
     }
 
-    // 1. Input Card
+    // 1. Compact Input Card
     Surface(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val canPrev = subject.kind == AgeSubjectKind.STUDENT && selectedStudentIdx > 0
@@ -138,22 +139,23 @@ internal fun AgeCalcAgeTab(
                         shape = RoundedCornerShape(9.dp),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "আগের শিক্ষার্থী", tint = if (canPrev) TealDark else SlateMuted)
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "আগের শিক্ষার্থী", tint = if (canPrev) TealDark else SlateMuted, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
                 Button(
                     onClick = onPickStudentOrSurvey,
                     colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("age_calc_pick_student_btn")
                 ) {
-                    Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.PersonSearch, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (subject.kind == AgeSubjectKind.CUSTOM) "শিক্ষার্থী বা জরিপ থেকে বাছুন" else "বদলান: ${subject.label}",
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 1,
@@ -169,8 +171,8 @@ internal fun AgeCalcAgeTab(
                         shape = RoundedCornerShape(9.dp),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = "পরের শিক্ষার্থী", tint = if (canNext) TealDark else SlateMuted)
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = "পরের শিক্ষার্থী", tint = if (canNext) TealDark else SlateMuted, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -180,24 +182,25 @@ internal fun AgeCalcAgeTab(
                 Surface(
                     color = if (subject.missingDob) AmberBg else TealSoft.copy(alpha = 0.55f),
                     border = BorderStroke(1.dp, if (subject.missingDob) AmberBorder else TealPrimary.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                            Text(subject.label, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = SlateText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
+                            Text(subject.label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = SlateText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                text = if (subject.missingDob) "${subject.subLabel} · জন্মতারিখ দেওয়া নেই" else subject.subLabel,
-                                fontSize = 10.5.sp,
+                                text = if (subject.missingDob) "${subject.subLabel} · জন্মতারিখ নেই" else subject.subLabel,
+                                fontSize = 9.5.sp,
                                 color = if (subject.missingDob) AmberNotice else SlateMuted,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         IconButton(onClick = onClearSubject) {
-                            Icon(Icons.Rounded.Clear, contentDescription = "নির্বাচন বাতিল", tint = SlateMuted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Clear, contentDescription = "নির্বাচন বাতিল", tint = SlateMuted, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -233,47 +236,59 @@ internal fun AgeCalcAgeTab(
         }
     }
 
-    // 2. Hero Age Result Card
+    // 2. Compact Hero Age Result Card
     if (isInvalidRange || diff == null) {
         Surface(
             color = AmberBg,
             border = BorderStroke(1.dp, AmberBorder),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice)
-                Text("জন্মতারিখ হিসাবের তারিখের পরে হতে পারে না। সঠিক তারিখ বাছুন।", fontSize = 12.sp, color = SlateText, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
+                Text("জন্মতারিখ হিসাবের তারিখের পরে হতে পারে না। সঠিক তারিখ বাছুন।", fontSize = 11.5.sp, color = SlateText, fontWeight = FontWeight.SemiBold)
             }
         }
     } else {
         Surface(
             color = TealSoft.copy(alpha = 0.72f),
             border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().testTag("age_calc_result_card")
         ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (subject.label.isNotBlank() && subject.kind != AgeSubjectKind.CUSTOM) "${subject.label}-এর বয়স" else "মোট বয়স",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TealDark
-                )
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (subject.label.isNotBlank() && subject.kind != AgeSubjectKind.CUSTOM) "${subject.label}-এর বয়স" else "মোট বয়স",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TealDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(color = Color.White.copy(alpha = 0.85f), shape = RoundedCornerShape(999.dp)) {
+                        Text(
+                            text = "জন্মবার: ${AgeDateCalculatorEngine.weekdayNameBn(dob)}",
+                            fontSize = 9.5.sp,
+                            color = TealDark,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 Text(
                     text = AgeDateCalculatorEngine.formatYmd(diff.years, diff.months, diff.days, numeralMode),
-                    fontSize = 23.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = TealDark
                 )
-                Text(
-                    text = "জন্মবার: ${AgeDateCalculatorEngine.weekdayNameBn(dob)}",
-                    fontSize = 11.5.sp,
-                    color = SlateText,
-                    fontWeight = FontWeight.Medium
-                )
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     AgeMetricTile(
                         label = "মোট মাস",
                         value = "${AgeDateCalculatorEngine.formatNum(diff.totalMonths, numeralMode)} মাস",
@@ -285,7 +300,7 @@ internal fun AgeCalcAgeTab(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     AgeMetricTile(
                         label = "মোট দিন",
                         value = "${AgeDateCalculatorEngine.formatNum(diff.totalDays, numeralMode)} দিন",
@@ -298,23 +313,23 @@ internal fun AgeCalcAgeTab(
                     )
                 }
 
-                // Next birthday banner
+                // Compact Next birthday banner
                 Surface(
                     color = if (nextBday.isToday) EmeraldSoft else Color.White,
                     border = BorderStroke(1.dp, if (nextBday.isToday) EmeraldGrade.copy(alpha = 0.4f) else SlateOutline),
-                    shape = RoundedCornerShape(11.dp),
+                    shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             Icons.Rounded.Cake,
                             contentDescription = null,
                             tint = if (nextBday.isToday) EmeraldGrade else IndigoOffice,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -323,15 +338,19 @@ internal fun AgeCalcAgeTab(
                                 } else {
                                     "পরবর্তী জন্মদিন: ${AgeDateCalculatorEngine.formatDateReadable(nextBday.date, numeralMode)}"
                                 },
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (nextBday.isToday) EmeraldGrade else SlateText
+                                color = if (nextBday.isToday) EmeraldGrade else SlateText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (!nextBday.isToday) {
                                 Text(
                                     text = "${nextBday.weekdayBn} · ${AgeDateCalculatorEngine.formatNum(nextBday.daysRemaining, numeralMode)} দিন বাকি (${AgeDateCalculatorEngine.formatNum(nextBday.turningAge, numeralMode)} বছর হবে)",
-                                    fontSize = 10.5.sp,
-                                    color = SlateMuted
+                                    fontSize = 9.5.sp,
+                                    color = SlateMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -347,7 +366,7 @@ internal fun AgeCalcAgeTab(
         }
     }
 
-    // 3. Cutoff Age Eligibility Card
+    // 3. Compact Cutoff Age Eligibility Card
     AgeCalcCutoffCard(
         enabled = cutoffEnabled,
         cutoffDate = asOf,
@@ -380,16 +399,16 @@ internal fun AgeCalcCutoffCard(
     Surface(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().testTag("age_calc_cutoff_card")
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Verified, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(7.dp))
+                Icon(Icons.Rounded.Verified, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("বয়স সীমা যাচাই (ভর্তি / পরীক্ষা)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = SlateText)
-                    Text("তারিখ: ${AgeDateCalculatorEngine.formatDateNumeric(cutoffDate, numeralMode)}", fontSize = 10.5.sp, color = SlateMuted)
+                    Text("বয়স সীমা যাচাই (ভর্তি / পরীক্ষা)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = SlateText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("তারিখ: ${AgeDateCalculatorEngine.formatDateNumeric(cutoffDate, numeralMode)}", fontSize = 9.5.sp, color = SlateMuted)
                 }
                 Switch(checked = enabled, onCheckedChange = onToggleEnabled)
             }
@@ -397,7 +416,7 @@ internal fun AgeCalcCutoffCard(
             if (enabled) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     AgeSmallTogglePill("৪+ বছর", minYears == 4 && minMonths == 0 && !useMax, IndigoOffice) { onRuleChange(4, 0, false, maxYears, maxMonths) }
                     AgeSmallTogglePill("৫+ বছর", minYears == 5 && minMonths == 0 && !useMax, IndigoOffice) { onRuleChange(5, 0, false, maxYears, maxMonths) }
@@ -405,7 +424,7 @@ internal fun AgeCalcCutoffCard(
                     AgeSmallTogglePill("১০–১৩ বছর", minYears == 10 && useMax && maxYears == 13, IndigoOffice) { onRuleChange(10, 0, true, 13, 0) }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     AgeSmallStepper("সর্বনিম্ন বছর", minYears, 0, 80, numeralMode, Modifier.weight(1f)) { y ->
                         onRuleChange(y, minMonths, useMax, maxYears.coerceAtLeast(y), maxMonths)
                     }
@@ -415,12 +434,12 @@ internal fun AgeCalcCutoffCard(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("সর্বোচ্চ বয়স সীমা যোগ করুন", fontSize = 11.5.sp, color = SlateText, fontWeight = FontWeight.Medium)
+                    Text("সর্বোচ্চ বয়স সীমা যোগ করুন", fontSize = 11.sp, color = SlateText, fontWeight = FontWeight.Medium)
                     Switch(checked = useMax, onCheckedChange = { onRuleChange(minYears, minMonths, it, maxYears.coerceAtLeast(minYears), maxMonths) })
                 }
 
                 if (useMax) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         AgeSmallStepper("সর্বোচ্চ বছর", maxYears, minYears, 100, numeralMode, Modifier.weight(1f)) { y ->
                             onRuleChange(minYears, minMonths, true, y, maxMonths)
                         }
@@ -439,17 +458,17 @@ internal fun AgeCalcCutoffCard(
                     Surface(
                         color = bg,
                         border = BorderStroke(1.dp, fg.copy(alpha = 0.35f)),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = when (result.status) {
                                     CutoffStatus.ELIGIBLE -> "✓ ফলাফল: যোগ্য"
                                     CutoffStatus.TOO_YOUNG -> "⚠ ফলাফল: বয়স কম (${AgeDateCalculatorEngine.formatNum(result.daysGapFromBoundary, numeralMode)} দিন বাকি)"
                                     CutoffStatus.TOO_OLD -> "✕ ফলাফল: বয়স বেশি (${AgeDateCalculatorEngine.formatNum(result.daysGapFromBoundary, numeralMode)} দিন বেশি)"
                                 },
-                                fontSize = 12.5.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = fg
                             )
@@ -458,7 +477,7 @@ internal fun AgeCalcCutoffCard(
                             } else {
                                 "সর্বশেষ বৈধ জন্মতারিখ: ${AgeDateCalculatorEngine.formatDateNumeric(result.latestValidDob, numeralMode)} বা তার আগে"
                             }
-                            Text(dobWindowText, fontSize = 10.5.sp, color = SlateText)
+                            Text(dobWindowText, fontSize = 9.5.sp, color = SlateText)
                         }
                     }
                 }
@@ -494,43 +513,48 @@ internal fun AgeCalcCompareTab(
     Surface(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, SlateOutline),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("১ম ব্যক্তি (ক): $labelA", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("১ম (ক): $labelA", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 OutlinedButton(
                     onClick = onPickA,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("শিক্ষার্থী বাছুন", fontSize = 11.sp) }
+                ) { Text("বাছুন", fontSize = 10.5.sp) }
             }
             AgeDatePickerField("জন্মতারিখ (ক)", dobA, numeralMode, TealPrimary, "age_calc_cmp_a_date", onDobAChange)
 
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
-                Surface(
-                    onClick = onSwap,
-                    color = IndigoSoft,
-                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("age_calc_cmp_swap_btn")
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onSwap).testTag("age_calc_cmp_swap_btn")
                 ) {
-                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.SwapVert, contentDescription = "বদল করুন", tint = IndigoOffice, modifier = Modifier.size(16.dp))
-                        Text("অদল-বদল", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = IndigoOffice)
+                    Surface(
+                        color = IndigoSoft,
+                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.SwapVert, contentDescription = "বদল করুন", tint = IndigoOffice, modifier = Modifier.size(15.dp))
+                            Text("অদল-বদল", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = IndigoOffice)
+                        }
                     }
                 }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("২য় ব্যক্তি (খ): $labelB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IndigoOffice, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("২য় (খ): $labelB", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = IndigoOffice, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 OutlinedButton(
                     onClick = onPickB,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("শিক্ষার্থী বাছুন", fontSize = 11.sp) }
+                ) { Text("বাছুন", fontSize = 10.5.sp) }
             }
             AgeDatePickerField("জন্মতারিখ (খ)", dobB, numeralMode, IndigoOffice, "age_calc_cmp_b_date", onDobBChange)
 
@@ -548,29 +572,29 @@ internal fun AgeCalcCompareTab(
     Surface(
         color = IndigoSoft.copy(alpha = 0.7f),
         border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().testTag("age_calc_compare_result")
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (result.sameDay) {
-                Text("দুজনের জন্মতারিখ একই দিন!", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = IndigoOffice)
+                Text("দুজনের জন্মতারিখ একই দিন!", fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold, color = IndigoOffice)
             } else {
                 val olderName = if (result.olderIsA == true) result.labelA else result.labelB
                 val youngerName = if (result.olderIsA == true) result.labelB else result.labelA
-                Text("$olderName, $youngerName এর চেয়ে বড়", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                Text("$olderName, $youngerName এর চেয়ে বড়", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
                 Text(
                     text = AgeDateCalculatorEngine.formatYmd(result.gap.years, result.gap.months, result.gap.days, numeralMode),
-                    fontSize = 21.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = IndigoOffice
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     AgeMetricTile("মোট দিনের পার্থক্য", "${AgeDateCalculatorEngine.formatNum(result.gap.totalDays, numeralMode)} দিন", IndigoOffice, Color.White, Modifier.weight(1f))
                     AgeMetricTile("সপ্তাহ ও দিন", "${AgeDateCalculatorEngine.formatNum(result.gap.totalWeeks, numeralMode)} সপ্তাহ ${AgeDateCalculatorEngine.formatNum(result.gap.remainingDaysAfterWeeks, numeralMode)} দিন", IndigoOffice, Color.White, Modifier.weight(1f))
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 AgeMetricTile(
                     label = result.labelA,
                     value = result.ageA?.let { AgeDateCalculatorEngine.formatYmdCompact(it.years, it.months, it.days, numeralMode) } ?: "ভবিষ্যৎ তারিখ",
