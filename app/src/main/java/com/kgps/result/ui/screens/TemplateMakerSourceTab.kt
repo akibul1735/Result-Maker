@@ -20,13 +20,12 @@ import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.ToggleOn
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,11 +58,12 @@ import com.kgps.result.Student
 import com.kgps.result.SurveyChildRecord
 import com.kgps.result.SurveyHousehold
 import com.kgps.result.TabulationNumeralMode
+import com.kgps.result.TemplateDataMode
 import com.kgps.result.TemplateDataSource
 import com.kgps.result.TemplateDocumentSpec
 import com.kgps.result.TemplateFetchGroup
-import com.kgps.result.TemplateFieldCatalog
 import com.kgps.result.TemplateMakerDataBindings
+import com.kgps.result.TemplateMakerDataModeHelper
 import com.kgps.result.X_KEY_FATHER
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -73,8 +73,6 @@ import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
-import com.kgps.result.ui.theme.EmeraldGrade
-import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseDanger
@@ -112,19 +110,48 @@ internal fun TemplateMakerSourceTab(
     onRequestConfirm: (TmConfirmAction) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
-    val needsRecordDefault = !template.showTable ||
-        docSpec.usedTokens.any { it.startsWith("student_") || it.startsWith("survey_") }
+    val relevantGroups = remember(template, docSpec.usedTokens) {
+        TemplateMakerDataModeHelper.relevantGroups(template, docSpec.usedTokens)
+    }
+    val extraGroups = remember(relevantGroups) {
+        TemplateFetchGroup.entries.filter { it !in relevantGroups }
+    }
+    val overallMode = remember(template.disabledFetchGroups, relevantGroups) {
+        TemplateMakerDataModeHelper.overallMode(template, relevantGroups)
+    }
+    val unlinkedSampleCount = remember(template, relevantGroups) {
+        TemplateMakerDataModeHelper.unlinkedSampleHitCount(template, relevantGroups.toSet())
+    }
 
-    var expandSource by rememberSaveable(template.id) { mutableStateOf(!needsRecordDefault) }
-    var expandRecord by rememberSaveable(template.id) { mutableStateOf(needsRecordDefault) }
-    var expandGroups by rememberSaveable { mutableStateOf(false) }
-    var expandReplace by rememberSaveable { mutableStateOf(false) }
-    var expandFields by rememberSaveable { mutableStateOf(false) }
+    val needsStudentPicker = !template.showTable ||
+        template.selectedStudentId.isNotBlank() ||
+        docSpec.usedTokens.any { it.startsWith("student_") }
+    val needsSurveyPicker = template.dataSource == TemplateDataSource.CHILD_SURVEY ||
+        template.selectedSurveyChildId.isNotBlank() ||
+        docSpec.usedTokens.any { it.startsWith("survey_") }
+
+    var expandFilters by rememberSaveable(template.id) { mutableStateOf(template.showTable && !needsStudentPicker) }
+    var expandRecord by rememberSaveable(template.id) { mutableStateOf(needsStudentPicker || needsSurveyPicker) }
+    var showExtraSurveyPicker by rememberSaveable(template.id) { mutableStateOf(needsSurveyPicker) }
+    var showExtraGroups by rememberSaveable(template.id) { mutableStateOf(false) }
+    var expandReplace by rememberSaveable(template.id) { mutableStateOf(false) }
+
+    var expandedGroupNames by remember(template.id) {
+        val initial = buildSet {
+            add(TemplateFetchGroup.SCHOOL.name)
+            if (needsStudentPicker && TemplateFetchGroup.STUDENT in relevantGroups) {
+                add(TemplateFetchGroup.STUDENT.name)
+            }
+            if (needsSurveyPicker && TemplateFetchGroup.SURVEY in relevantGroups) {
+                add(TemplateFetchGroup.SURVEY.name)
+            }
+        }
+        mutableStateOf(initial)
+    }
 
     var findText by remember { mutableStateOf("") }
     var replaceText by remember { mutableStateOf("") }
     var showReplaceTokenPicker by remember { mutableStateOf(false) }
-    var showAllTokens by remember { mutableStateOf(false) }
 
     val selectedStudent = remember(allSortedStudents, template.selectedStudentId) {
         template.selectedStudentId.takeIf { it.isNotBlank() }?.let { sid ->
@@ -143,23 +170,59 @@ internal fun TemplateMakerSourceTab(
         selectedSurveyChild?.let { c -> surveyHouseholds.firstOrNull { it.id == c.householdId }?.houseNo.orEmpty() }.orEmpty()
     }
 
-    val allExpanded = expandSource && expandRecord && expandGroups && expandReplace && expandFields
-
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        TmTabExpandBar(
-            hint = "তথ্য, শিক্ষার্থী বাছাই ও লেখা বদলান",
-            allExpanded = allExpanded,
-            onToggleAll = {
-                val target = !allExpanded
-                expandSource = target; expandRecord = target; expandGroups = target
-                expandReplace = target; expandFields = target
+        // 1. Global Data Mode Switch: Own School Data vs Template Data
+        TmDataModeHeroCard(
+            mode = overallMode,
+            unlinkedSampleCount = unlinkedSampleCount,
+            onSelectSchoolMode = {
+                val apply: () -> Unit = {
+                    val (updated, hits) = TemplateMakerDataModeHelper.applyGlobalMode(
+                        template = template,
+                        groups = relevantGroups,
+                        useSchoolData = true
+                    )
+                    onUpdateTemplate(updated)
+                    onShowMessage(
+                        if (hits > 0) "নিজের স্কুলের তথ্য চালু — ${bn(hits.toString())}টি নমুনা বদলানো হয়েছে"
+                        else "সব অংশে নিজের স্কুলের তথ্য দেখানো হচ্ছে"
+                    )
+                }
+                if (unlinkedSampleCount > 0) {
+                    onRequestConfirm(
+                        TmConfirmAction(
+                            title = "নিজের স্কুলের তথ্য বসাবেন?",
+                            message = "লেখায় থাকা ${bn(unlinkedSampleCount.toString())}টি আগের নমুনা বদলে আপনার স্কুলের তথ্য বসবে। পরে চাইলে আবার 'টেমপ্লেটের তথ্য'-এ ফিরতে পারবেন।",
+                            confirmLabel = "বদলান",
+                            isDestructive = false,
+                            onConfirm = apply
+                        )
+                    )
+                } else {
+                    apply()
+                }
+            },
+            onSelectTemplateMode = {
+                if (overallMode != TemplateDataMode.TEMPLATE) {
+                    val (updated, _) = TemplateMakerDataModeHelper.applyGlobalMode(
+                        template = template,
+                        groups = relevantGroups,
+                        useSchoolData = false
+                    )
+                    onUpdateTemplate(updated)
+                    onShowMessage("সব অংশে টেমপ্লেটের আগের তথ্য দেখানো হচ্ছে")
+                }
             }
         )
 
+        // 2. Missing Info Alert (jumps straight to the group containing missing fields)
         if (docSpec.missingTokens.isNotEmpty()) {
+            val firstMissingGroup = relevantGroups.firstOrNull { grp ->
+                TemplateMakerDataModeHelper.groupMissingCount(docSpec, grp) > 0
+            }
             Surface(
                 color = AmberBg,
                 border = BorderStroke(1.dp, AmberBorder),
@@ -173,189 +236,288 @@ internal fun TemplateMakerSourceTab(
                     Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = AmberNotice, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "${bn(docSpec.missingTokens.size.toString())}টি তথ্য এখনো পাওয়া যায়নি (প্রিন্টে ফাঁকা থাকবে)",
-                        fontSize = 11.sp,
+                        text = "${bn(docSpec.missingTokens.size.toString())}টি ঘর এখনো ফাঁকা আছে",
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = SlateText,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(
-                        onClick = { expandFields = true },
+                        onClick = {
+                            if (firstMissingGroup != null) {
+                                expandedGroupNames = expandedGroupNames + firstMissingGroup.name
+                            }
+                        },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("লিখুন", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmberNotice)
+                        Text("ঠিক করুন", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmberNotice)
                     }
                 }
             }
         }
 
-        // 1. Single Student & Record Picker
+        // 3. Single Student / Survey Child Picker (only prominent when relevant)
         val recordSummary = selectedStudent?.let { "${it.name} (${classShortBn(it.cls, settings)})" }
             ?: selectedSurveyChild?.let { "জরিপ: ${it.name}" }
             ?: "প্রত্যয়ন পত্র বা একজনের ফরমের জন্য"
         TmCollapsibleGroupCard(
-            title = "একজন শিক্ষার্থী বা শিশু বাছুন",
+            title = if (needsSurveyPicker && !needsStudentPicker) "জরিপের শিশু বাছুন" else "একজন শিক্ষার্থী বাছুন",
             summary = recordSummary,
             icon = Icons.Rounded.PersonSearch,
             expanded = expandRecord,
             onToggle = { expandRecord = !expandRecord },
             testTag = "template_maker_group_record_picker"
         ) {
-            // Student picker card
-            Surface(
-                color = if (selectedStudent != null) TealSoft.copy(alpha = 0.55f) else SlateBg,
-                border = BorderStroke(1.dp, if (selectedStudent != null) TealPrimary.copy(alpha = 0.45f) else SlateOutline),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.weight(1f)) {
-                            Text("নির্বাচিত শিক্ষার্থী", fontSize = 10.sp, color = SlateMuted)
+            if (!needsSurveyPicker || needsStudentPicker) {
+                Surface(
+                    color = if (selectedStudent != null) TealSoft.copy(alpha = 0.55f) else SlateBg,
+                    border = BorderStroke(1.dp, if (selectedStudent != null) TealPrimary.copy(alpha = 0.45f) else SlateOutline),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f)) {
+                                Text("নির্বাচিত শিক্ষার্থী", fontSize = 10.sp, color = SlateMuted)
+                                if (selectedStudent != null) {
+                                    Text(
+                                        text = selectedStudent.name.ifBlank { "নামহীন" },
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TealDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val father = selectedStudent.x[X_KEY_FATHER].orEmpty().trim()
+                                    val sub = buildList {
+                                        add("রোল ${bn(selectedStudent.roll.toString())}")
+                                        add(classShortBn(selectedStudent.cls, settings))
+                                        if (father.isNotBlank()) add("পিতা: $father")
+                                    }.joinToString(" · ")
+                                    Text(sub, fontSize = 10.5.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                } else {
+                                    Text("কেউ নির্বাচিত নয়", fontSize = 12.sp, color = SlateMuted)
+                                }
+                            }
                             if (selectedStudent != null) {
-                                Text(
-                                    text = selectedStudent.name.ifBlank { "নামহীন" },
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TealDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val father = selectedStudent.x[X_KEY_FATHER].orEmpty().trim()
-                                val sub = buildList {
-                                    add("রোল ${bn(selectedStudent.roll.toString())}")
-                                    add(classShortBn(selectedStudent.cls, settings))
-                                    if (father.isNotBlank()) add("পিতা: $father")
-                                }.joinToString(" · ")
-                                Text(sub, fontSize = 10.5.sp, color = SlateMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            } else {
-                                Text("কেউ নির্বাচিত নয়", fontSize = 12.sp, color = SlateMuted)
+                                IconButton(
+                                    onClick = {
+                                        onRequestConfirm(
+                                            TmConfirmAction(
+                                                title = "শিক্ষার্থী নির্বাচন বাতিল করবেন?",
+                                                message = "\"${selectedStudent.name}\" সরিয়ে দেওয়া হবে।",
+                                                confirmLabel = "বাতিল করুন",
+                                                isDestructive = true,
+                                                onConfirm = { onUpdateTemplate(template.copy(selectedStudentId = "")) }
+                                            )
+                                        )
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.Clear, contentDescription = "শিক্ষার্থী নির্বাচন বাতিল", tint = RoseDanger, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
-                        if (selectedStudent != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val canPrev = allSortedStudents.isNotEmpty() && selectedStudentIdx > 0
+                            val canNext = allSortedStudents.isNotEmpty() && selectedStudentIdx < allSortedStudents.lastIndex
+                            Surface(
+                                onClick = { if (canPrev) onSelectStudentDirect(allSortedStudents[selectedStudentIdx - 1]) },
+                                enabled = canPrev,
+                                color = Color.White,
+                                border = BorderStroke(1.dp, SlateOutline),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "আগের শিক্ষার্থী", tint = if (canPrev) TealDark else SlateMuted)
+                                }
+                            }
+                            Button(
+                                onClick = onOpenStudentPicker,
+                                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("template_maker_pick_student_btn")
+                            ) {
+                                Text(
+                                    text = if (selectedStudent == null) "শিক্ষার্থী বাছুন" else "বদলান",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                            Surface(
+                                onClick = {
+                                    if (canNext) {
+                                        val nextIdx = if (selectedStudentIdx < 0) 0 else selectedStudentIdx + 1
+                                        onSelectStudentDirect(allSortedStudents[nextIdx])
+                                    }
+                                },
+                                enabled = canNext,
+                                color = Color.White,
+                                border = BorderStroke(1.dp, SlateOutline),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "পরের শিক্ষার্থী", tint = if (canNext) TealDark else SlateMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (needsSurveyPicker || showExtraSurveyPicker) {
+                Surface(
+                    color = if (selectedSurveyChild != null) IndigoSoft.copy(alpha = 0.55f) else SlateBg,
+                    border = BorderStroke(1.dp, if (selectedSurveyChild != null) IndigoOffice.copy(alpha = 0.4f) else SlateOutline),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("শিশু জরিপের তথ্য", fontSize = 10.sp, color = SlateMuted)
+                            if (selectedSurveyChild != null) {
+                                Text(selectedSurveyChild.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IndigoOffice, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val sub = buildList {
+                                    if (selectedSurveyHouse.isNotBlank()) add("খানা ${bn(selectedSurveyHouse)}")
+                                    if (selectedSurveyChild.fatherName.isNotBlank()) add("পিতা: ${selectedSurveyChild.fatherName}")
+                                }.joinToString(" · ")
+                                if (sub.isNotBlank()) Text(sub, fontSize = 10.sp, color = SlateMuted, maxLines = 1)
+                            } else {
+                                Text("কেউ নির্বাচিত নয়", fontSize = 11.5.sp, color = SlateMuted)
+                            }
+                        }
+                        if (selectedSurveyChild != null) {
                             IconButton(
                                 onClick = {
                                     onRequestConfirm(
                                         TmConfirmAction(
-                                            title = "শিক্ষার্থী নির্বাচন বাতিল করবেন?",
-                                            message = "\"${selectedStudent.name}\" সরিয়ে দেওয়া হবে।",
+                                            title = "শিশু নির্বাচন বাতিল করবেন?",
+                                            message = "\"${selectedSurveyChild.name}\" সরিয়ে দেওয়া হবে।",
                                             confirmLabel = "বাতিল করুন",
                                             isDestructive = true,
-                                            onConfirm = { onUpdateTemplate(template.copy(selectedStudentId = "")) }
+                                            onConfirm = { onUpdateTemplate(template.copy(selectedSurveyChildId = "")) }
                                         )
                                     )
                                 }
                             ) {
-                                Icon(Icons.Rounded.Clear, contentDescription = "শিক্ষার্থী নির্বাচন বাতিল", tint = RoseDanger, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Clear, contentDescription = "নির্বাচন বাতিল", tint = RoseDanger, modifier = Modifier.size(18.dp))
                             }
                         }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val canPrev = allSortedStudents.isNotEmpty() && selectedStudentIdx > 0
-                        val canNext = allSortedStudents.isNotEmpty() && selectedStudentIdx < allSortedStudents.lastIndex
-                        Surface(
-                            onClick = { if (canPrev) onSelectStudentDirect(allSortedStudents[selectedStudentIdx - 1]) },
-                            enabled = canPrev,
-                            color = Color.White,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            shape = RoundedCornerShape(8.dp),
+                        OutlinedButton(
+                            onClick = onOpenSurveyPicker,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "আগের শিক্ষার্থী", tint = if (canPrev) TealDark else SlateMuted)
-                            }
-                        }
-                        Button(
-                            onClick = onOpenStudentPicker,
-                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("template_maker_pick_student_btn")
-                        ) {
-                            Text(
-                                text = if (selectedStudent == null) "শিক্ষার্থী বাছুন" else "বদলান",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                        Surface(
-                            onClick = {
-                                if (canNext) {
-                                    val nextIdx = if (selectedStudentIdx < 0) 0 else selectedStudentIdx + 1
-                                    onSelectStudentDirect(allSortedStudents[nextIdx])
-                                }
-                            },
-                            enabled = canNext,
-                            color = Color.White,
-                            border = BorderStroke(1.dp, SlateOutline),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = "পরের শিক্ষার্থী", tint = if (canNext) TealDark else SlateMuted)
-                            }
+                            Text(if (selectedSurveyChild == null) "বাছুন" else "বদলান", fontSize = 11.5.sp)
                         }
                     }
                 }
-            }
-
-            // Survey child picker card
-            Surface(
-                color = if (selectedSurveyChild != null) IndigoSoft.copy(alpha = 0.55f) else SlateBg,
-                border = BorderStroke(1.dp, if (selectedSurveyChild != null) IndigoOffice.copy(alpha = 0.4f) else SlateOutline),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            } else {
+                TextButton(
+                    onClick = { showExtraSurveyPicker = true },
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("শিশু জরিপের তথ্য", fontSize = 10.sp, color = SlateMuted)
-                        if (selectedSurveyChild != null) {
-                            Text(selectedSurveyChild.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = IndigoOffice, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val sub = buildList {
-                                if (selectedSurveyHouse.isNotBlank()) add("খানা ${bn(selectedSurveyHouse)}")
-                                if (selectedSurveyChild.fatherName.isNotBlank()) add("পিতা: ${selectedSurveyChild.fatherName}")
-                            }.joinToString(" · ")
-                            if (sub.isNotBlank()) Text(sub, fontSize = 10.sp, color = SlateMuted, maxLines = 1)
-                        } else {
-                            Text("কেউ নির্বাচিত নয়", fontSize = 11.5.sp, color = SlateMuted)
-                        }
-                    }
-                    if (selectedSurveyChild != null) {
-                        IconButton(
-                            onClick = {
-                                onRequestConfirm(
-                                    TmConfirmAction(
-                                        title = "শিশু নির্বাচন বাতিল করবেন?",
-                                        message = "\"${selectedSurveyChild.name}\" সরিয়ে দেওয়া হবে।",
-                                        confirmLabel = "বাতিল করুন",
-                                        isDestructive = true,
-                                        onConfirm = { onUpdateTemplate(template.copy(selectedSurveyChildId = "")) }
-                                    )
-                                )
-                            }
-                        ) {
-                            Icon(Icons.Rounded.Clear, contentDescription = "নির্বাচন বাতিল", tint = RoseDanger, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onOpenSurveyPicker,
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text(if (selectedSurveyChild == null) "বাছুন" else "বদলান", fontSize = 11.5.sp)
-                    }
+                    Text("+ শিশু জরিপ থেকে বাছুন", fontSize = 11.sp, color = IndigoOffice, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        // 2. Base Source & Filters
+        // 4. Unified Grouped Data Editor (per-group mode toggle + field edits)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, start = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "গ্রুপ অনুযায়ী তথ্য পরিবর্তন",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = SlateText
+            )
+            Text(
+                text = "${bn(relevantGroups.size.toString())}টি গ্রুপ",
+                fontSize = 11.sp,
+                color = SlateMuted
+            )
+        }
+
+        relevantGroups.forEach { group ->
+            val isExpanded = group.name in expandedGroupNames
+            TmGroupedFieldCard(
+                group = group,
+                template = template,
+                docSpec = docSpec,
+                settings = settings,
+                expanded = isExpanded,
+                onToggleExpand = {
+                    expandedGroupNames = if (isExpanded) {
+                        expandedGroupNames - group.name
+                    } else {
+                        expandedGroupNames + group.name
+                    }
+                },
+                onUpdateTemplate = onUpdateTemplate,
+                onRequestConfirm = onRequestConfirm,
+                onShowMessage = onShowMessage
+            )
+        }
+
+        if (extraGroups.isNotEmpty()) {
+            OutlinedButton(
+                onClick = { showExtraGroups = !showExtraGroups },
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, SlateOutline),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = if (showExtraGroups) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = SlateMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (showExtraGroups) "অন্যান্য গ্রুপ লুকান" else "অন্যান্য গ্রুপ দেখুন (${bn(extraGroups.size.toString())})",
+                    fontSize = 11.5.sp,
+                    color = SlateText,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (showExtraGroups) {
+                extraGroups.forEach { group ->
+                    val isExpanded = group.name in expandedGroupNames
+                    TmGroupedFieldCard(
+                        group = group,
+                        template = template,
+                        docSpec = docSpec,
+                        settings = settings,
+                        expanded = isExpanded,
+                        onToggleExpand = {
+                            expandedGroupNames = if (isExpanded) {
+                                expandedGroupNames - group.name
+                            } else {
+                                expandedGroupNames + group.name
+                            }
+                        },
+                        onUpdateTemplate = onUpdateTemplate,
+                        onRequestConfirm = onRequestConfirm,
+                        onShowMessage = onShowMessage
+                    )
+                }
+            }
+        }
+
+        // 5. Base List & Filters
         val sourceSummary = buildString {
             append(template.dataSource.shortBn)
             append(" · ${docSpec.resolvedYearDisplay}")
@@ -364,11 +526,11 @@ internal fun TemplateMakerSourceTab(
             }
         }
         TmCollapsibleGroupCard(
-            title = "কোন তথ্য নেবেন",
+            title = "তালিকা, শ্রেণি ও বছর",
             summary = sourceSummary,
             icon = Icons.Rounded.FilterList,
-            expanded = expandSource,
-            onToggle = { expandSource = !expandSource },
+            expanded = expandFilters,
+            onToggle = { expandFilters = !expandFilters },
             testTag = "template_maker_group_source_filters"
         ) {
             CompactOptionDropdown(
@@ -484,36 +646,10 @@ internal fun TemplateMakerSourceTab(
             )
         }
 
-        // 3. Selective Fetch Groups
-        val enabledCount = TemplateFetchGroup.entries.count { template.isFetchGroupEnabled(it) }
+        // 6. Optional Find & Replace helper
         TmCollapsibleGroupCard(
-            title = "কোন তথ্য নিজে থেকেই বসবে",
-            summary = "${bn(enabledCount.toString())}/${bn(TemplateFetchGroup.entries.size.toString())}টি চালু",
-            badgeText = "${bn(enabledCount.toString())}/${bn(TemplateFetchGroup.entries.size.toString())}",
-            icon = Icons.Rounded.ToggleOn,
-            expanded = expandGroups,
-            onToggle = { expandGroups = !expandGroups },
-            testTag = "template_maker_group_fetch_toggles"
-        ) {
-            TemplateFetchGroup.entries.forEach { group ->
-                val enabled = template.isFetchGroupEnabled(group)
-                SummarySwitchRow(
-                    title = group.labelBn,
-                    subtitle = if (enabled) "চালু — আপনার তথ্য (${group.descBn})" else "বন্ধ — আগের লেখা বা ফাঁকা থাকবে",
-                    checked = enabled,
-                    onCheckedChange = { on ->
-                        val next = if (on) template.disabledFetchGroups - group.name else template.disabledFetchGroups + group.name
-                        onUpdateTemplate(template.copy(disabledFetchGroups = next))
-                    }
-                )
-            }
-        }
-
-        // 4. Replace Another School's Info / Find & Replace
-        TmCollapsibleGroupCard(
-            title = "অন্য স্কুলের তথ্য বদলান",
-            summary = if (template.detectedSamples.isEmpty()) "পুরোনো লেখা খুঁজে নিজেরটা বসান" else "${bn(template.detectedSamples.size.toString())}টি পুরোনো লেখা পাওয়া গেছে",
-            badgeText = if (template.detectedSamples.isEmpty()) null else bn(template.detectedSamples.size.toString()),
+            title = "পুরোনো লেখা খুঁজে বদলান",
+            summary = if (template.detectedSamples.isEmpty()) "যেকোনো লেখা একসাথে বদলান" else "${bn(template.detectedSamples.size.toString())}টি নমুনা পাওয়া গেছে",
             icon = Icons.Rounded.FindReplace,
             iconTint = IndigoOffice,
             iconBg = IndigoSoft,
@@ -549,38 +685,10 @@ internal fun TemplateMakerSourceTab(
                 }
             }
 
-            Button(
-                enabled = template.enabledFetchGroups().isNotEmpty(),
-                onClick = {
-                    val groups = template.enabledFetchGroups()
-                    onRequestConfirm(
-                        TmConfirmAction(
-                            title = "নিজের তথ্যে বদলাবেন?",
-                            message = "চালু থাকা ${bn(groups.size.toString())}টি অংশের পুরোনো নমুনা লেখা বদলে আপনার বিদ্যালয় ও শিক্ষার্থীর আসল তথ্য বসবে।",
-                            confirmLabel = "বদলান",
-                            isDestructive = false,
-                            onConfirm = {
-                                val (updated, hits) = TemplateMakerDataBindings.applySmartSampleReplacement(template, groups)
-                                onUpdateTemplate(updated)
-                                onShowMessage(
-                                    if (hits > 0) "${bn(hits.toString())}টি জায়গায় আপনার আসল তথ্য বসানো হয়েছে"
-                                    else "বদলানোর মতো নতুন নমুনা লেখা পাওয়া যায়নি"
-                                )
-                            }
-                        )
-                    )
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = IndigoOffice),
-                shape = RoundedCornerShape(9.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) {
-                Text("নিজের স্কুলের তথ্যে বদলান", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            }
-
             OutlinedTextField(
                 value = findText,
                 onValueChange = { findText = it },
-                label = { Text("পুরোনো লেখা খুঁজুন (স্কুল বা ছাত্রের নাম)", fontSize = 11.sp) },
+                label = { Text("পুরোনো লেখা খুঁজুন", fontSize = 11.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -592,7 +700,7 @@ internal fun TemplateMakerSourceTab(
                 OutlinedTextField(
                     value = replaceText,
                     onValueChange = { replaceText = it },
-                    label = { Text("নতুন লেখা বা স্বয়ংক্রিয় তথ্য", fontSize = 11.sp) },
+                    label = { Text("নতুন লেখা বসান", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -601,7 +709,7 @@ internal fun TemplateMakerSourceTab(
                     contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Icon(Icons.Rounded.AddCircleOutline, contentDescription = "স্বয়ংক্রিয় তথ্য যোগ করুন", tint = IndigoOffice, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.AddCircleOutline, contentDescription = "অ্যাপের তথ্য বসান", tint = IndigoOffice, modifier = Modifier.size(18.dp))
                 }
             }
             OutlinedButton(
@@ -630,111 +738,13 @@ internal fun TemplateMakerSourceTab(
             ) {
                 Text("সব জায়গায় বদলান", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
-
             OutlinedButton(
                 onClick = onRequestFetchData,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("নতুন করে তথ্য আনুন / আগের অবস্থায় ফিরুন", fontSize = 11.5.sp, color = TealDark)
-            }
-        }
-
-        // 5. Editable Fetched Fields
-        val displayKeys = remember(docSpec.usedTokens, showAllTokens, template.fetchedFieldOverrides) {
-            val set = linkedSetOf<String>()
-            set.addAll(docSpec.usedTokens)
-            set.addAll(template.fetchedFieldOverrides.keys)
-            if (showAllTokens) {
-                TemplateFieldCatalog.ALL_TOKENS.forEach { if (it.group != null) set.add(it.key) }
-            }
-            set.toList()
-        }
-        TmCollapsibleGroupCard(
-            title = "স্বয়ংক্রিয় তথ্য ঠিক করুন",
-            summary = "${bn(docSpec.usedTokens.size.toString())}টি ব্যবহৃত · ${bn(template.fetchedFieldOverrides.size.toString())}টি বদলানো",
-            badgeText = if (template.fetchedFieldOverrides.isEmpty()) null else bn(template.fetchedFieldOverrides.size.toString()),
-            icon = Icons.Rounded.EditNote,
-            expanded = expandFields,
-            onToggle = { expandFields = !expandFields },
-            testTag = "template_maker_group_fetched_fields"
-        ) {
-            SummarySwitchRow(
-                title = "সব তথ্যের ঘর দেখান",
-                checked = showAllTokens,
-                onCheckedChange = { showAllTokens = it }
-            )
-            if (displayKeys.isEmpty()) {
-                Text("এই টেমপ্লেটে এখনো কোনো স্বয়ংক্রিয় তথ্য যোগ করা হয়নি।", fontSize = 11.5.sp, color = SlateMuted)
-            } else {
-                displayKeys.forEach { key ->
-                    val isEdited = template.fetchedFieldOverrides.containsKey(key)
-                    val grp = TemplateFieldCatalog.tokenGroup(key)
-                    val isGroupOff = grp != null && !template.isFetchGroupEnabled(grp)
-                    val isMissing = key in docSpec.missingTokens
-                    val currentVal = if (isEdited) template.fetchedFieldOverrides[key].orEmpty() else docSpec.resolvedPlaceholders[key].orEmpty()
-                    val badge = when {
-                        isEdited -> "বদলানো" to (IndigoSoft to IndigoOffice)
-                        isGroupOff -> "বন্ধ" to (SlateBg to SlateMuted)
-                        isMissing || currentVal.isBlank() -> "ফাঁকা" to (AmberBg to AmberNotice)
-                        else -> "অটো" to (EmeraldSoft to EmeraldGrade)
-                    }
-                    OutlinedTextField(
-                        value = currentVal,
-                        onValueChange = { txt ->
-                            onUpdateTemplate(template.copy(fetchedFieldOverrides = template.fetchedFieldOverrides + (key to txt)))
-                        },
-                        label = {
-                            Text("${TemplateFieldCatalog.tokenLabel(key, settings)} (${badge.first})", fontSize = 10.5.sp)
-                        },
-                        trailingIcon = if (isEdited) {
-                            {
-                                IconButton(
-                                    onClick = {
-                                        onRequestConfirm(
-                                            TmConfirmAction(
-                                                title = "আগের তথ্যে ফিরবেন?",
-                                                message = "\"${TemplateFieldCatalog.tokenLabel(key, settings)}\" এর হাতে লেখা পরিবর্তন মুছে অ্যাপের আসল তথ্য বসবে।",
-                                                confirmLabel = "ফেরান",
-                                                isDestructive = true,
-                                                onConfirm = {
-                                                    onUpdateTemplate(template.copy(fetchedFieldOverrides = template.fetchedFieldOverrides - key))
-                                                }
-                                            )
-                                        )
-                                    }
-                                ) {
-                                    Icon(Icons.Rounded.RestartAlt, contentDescription = "আগের অটো তথ্য ফেরান", tint = TealPrimary, modifier = Modifier.size(17.dp))
-                                }
-                            }
-                        } else null,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-            if (template.fetchedFieldOverrides.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = {
-                        onRequestConfirm(
-                            TmConfirmAction(
-                                title = "সব পরিবর্তন মুছবেন?",
-                                message = "${bn(template.fetchedFieldOverrides.size.toString())}টি ঘরের হাতে লেখা পরিবর্তন মুছে অ্যাপের আসল তথ্য বসবে।",
-                                confirmLabel = "মুছুন",
-                                isDestructive = true,
-                                onConfirm = {
-                                    onUpdateTemplate(template.copy(fetchedFieldOverrides = emptyMap()))
-                                    onShowMessage("সব পরিবর্তন মুছে আগের তথ্য ফেরানো হয়েছে")
-                                }
-                            )
-                        )
-                    },
-                    border = BorderStroke(1.dp, RoseDanger.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) {
-                    Text("সব পরিবর্তন মুছে আগের তথ্য ফেরান (${bn(template.fetchedFieldOverrides.size.toString())})", color = RoseDanger, fontSize = 11.5.sp)
-                }
+                Text("তথ্য হালনাগাদ / আগের অবস্থায় ফিরুন", fontSize = 11.5.sp, color = TealDark)
             }
         }
     }

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -67,8 +69,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kgps.result.TemplateAlign
+import com.kgps.result.TemplateDataMode
 import com.kgps.result.TemplateDataSource
-import com.kgps.result.TemplateFetchGroup
 import com.kgps.result.ai.DirectGeminiAiRepository
 import com.kgps.result.ai.GeminiApiConfig
 import com.kgps.result.bn
@@ -599,19 +601,18 @@ private fun ModelOptionRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TmFetchDataDialog(
     dataSource: TemplateDataSource,
+    currentMode: TemplateDataMode,
     overrideCount: Int,
     fieldOverrideCount: Int,
     excludedRowCount: Int,
     customRowCount: Int,
     hiddenColumnCount: Int,
-    detectedSampleCount: Int,
-    enabledGroups: Set<TemplateFetchGroup>,
-    onToggleGroup: (TemplateFetchGroup, Boolean) -> Unit,
+    unlinkedSampleCount: Int,
     onReplaceSamplesWithOwn: () -> Unit,
+    onSwitchToTemplateData: () -> Unit,
     onOpenSourceTab: () -> Unit,
     onRefreshKeepEdits: () -> Unit,
     onResetAndFetch: () -> Unit,
@@ -631,84 +632,63 @@ internal fun TmFetchDataDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("template_maker_fetch_dialog"),
-        title = { Text("নতুন করে তথ্য আনুন", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = SlateText) },
+        title = { Text("তথ্য আনুন ও বদলান", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = SlateText) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text(
-                    text = "বর্তমান তালিকা: ${dataSource.labelBn}। কোন কোন তথ্য অ্যাপ থেকে নিজে থেকেই বসবে, নিচে চালু বা বন্ধ রাখুন।",
-                    fontSize = 12.sp,
-                    color = SlateText
-                )
-
-                Text(
-                    text = "যে তথ্যগুলো নিজে থেকেই বসবে:",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TealDark
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    color = SlateBg,
+                    border = BorderStroke(1.dp, SlateOutline),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    TemplateFetchGroup.entries.forEach { group ->
-                        val active = group in enabledGroups
-                        Surface(
-                            onClick = { onToggleGroup(group, !active) },
-                            color = if (active) TealSoft else SlateBg,
-                            border = BorderStroke(1.dp, if (active) TealPrimary else SlateOutline),
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (active) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                    contentDescription = null,
-                                    tint = if (active) TealPrimary else SlateMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = group.labelBn,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) TealDark else SlateMuted
-                                )
-                            }
-                        }
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("তালিকা: ${dataSource.labelBn}", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
+                        Text("এখন দেখানো হচ্ছে: ${currentMode.labelBn}", fontSize = 11.sp, color = TealDark)
                     }
                 }
 
-                OutlinedButton(
-                    enabled = enabledGroups.isNotEmpty(),
-                    onClick = {
-                        onDismiss()
-                        onRequestConfirm(
-                            TmConfirmAction(
-                                title = "অন্য স্কুলের তথ্য বদলাবেন?",
-                                message = if (detectedSampleCount > 0) {
-                                    "টেমপ্লেটে পাওয়া ${bn(detectedSampleCount.toString())}টি নমুনা লেখা ও পরিচিত ঘর বদলে আপনার আসল তথ্য বসবে।"
-                                } else {
-                                    "টেমপ্লেটে থাকা স্কুলের নাম ও পরিচিত লেখাগুলো বদলে আপনার আসল তথ্য বসবে।"
-                                },
-                                confirmLabel = "বদলান",
-                                isDestructive = false,
-                                onConfirm = onReplaceSamplesWithOwn
-                            )
-                        )
-                    },
-                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_fetch_replace_samples_btn")
-                ) {
-                    Icon(Icons.Rounded.FindReplace, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("নমুনা লেখা বদলে নিজের তথ্য বসান", color = IndigoOffice, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            if (unlinkedSampleCount > 0) {
+                                onRequestConfirm(
+                                    TmConfirmAction(
+                                        title = "নিজের স্কুলের তথ্য বসাবেন?",
+                                        message = "লেখায় থাকা ${bn(unlinkedSampleCount.toString())}টি আগের নমুনা বদলে আপনার স্কুলের তথ্য বসবে। পরে চাইলে আবার 'টেমপ্লেটের তথ্য'-এ ফিরতে পারবেন।",
+                                        confirmLabel = "বদলান",
+                                        isDestructive = false,
+                                        onConfirm = onReplaceSamplesWithOwn
+                                    )
+                                )
+                            } else {
+                                onReplaceSamplesWithOwn()
+                            }
+                        },
+                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("template_maker_fetch_replace_samples_btn")
+                    ) {
+                        Icon(Icons.Rounded.School, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("নিজের তথ্য", color = TealDark, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onSwitchToTemplateData()
+                        },
+                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.5f)),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Description, contentDescription = null, tint = IndigoOffice, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("টেমপ্লেটের তথ্য", color = IndigoOffice, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                    }
                 }
 
                 OutlinedButton(
@@ -717,7 +697,7 @@ internal fun TmFetchDataDialog(
                 ) {
                     Icon(Icons.Rounded.PersonSearch, contentDescription = null, tint = TealDark, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("শিক্ষার্থী বা তথ্যের তালিকা বাছুন", color = TealDark, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                    Text("গ্রুপ অনুযায়ী তথ্য ও শিক্ষার্থী সাজান", color = TealDark, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
                 }
 
                 if (hasManualChanges) {

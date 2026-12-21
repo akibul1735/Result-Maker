@@ -114,6 +114,33 @@ internal fun TemplateMakerTemplatesTab(
             }
         )
 
+        // Active Template quick rename card
+        Surface(
+            color = TealSoft.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "এখন খোলা আছে",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TealDark
+                )
+                OutlinedTextField(
+                    value = activeTemplate.name,
+                    onValueChange = onRenameActive,
+                    label = { Text("টেমপ্লেটের নাম", fontSize = 11.5.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("template_maker_name_input")
+                )
+            }
+        }
+
         // 1. AI Image / PDF Format Scanner
         TmCollapsibleGroupCard(
             title = "ছবি বা PDF থেকে বানান",
@@ -200,22 +227,15 @@ internal fun TemplateMakerTemplatesTab(
             }
         }
 
-        // 2. Saved Templates Library + Active Name
+        // 2. Saved Templates Library
         TmCollapsibleGroupCard(
             title = "সংরক্ষিত টেমপ্লেট",
-            summary = activeTemplate.name.ifBlank { "নামহীন" },
+            summary = "তালিকা থেকে যেকোনোটি খুলুন",
             icon = Icons.Rounded.FolderOpen,
             badgeText = "${bn(templates.size.toString())}টি",
             expanded = expandLibrary,
             onToggle = { expandLibrary = !expandLibrary }
         ) {
-            OutlinedTextField(
-                value = activeTemplate.name,
-                onValueChange = onRenameActive,
-                label = { Text("এই টেমপ্লেটের নাম", fontSize = 11.5.sp) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("template_maker_name_input")
-            )
             templates.forEach { tpl ->
                 val isSelected = tpl.id == activeTemplate.id
                 val visCols = tpl.columns.count { it.visible }.coerceAtLeast(if (tpl.columns.isEmpty()) 0 else 1)

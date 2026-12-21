@@ -651,4 +651,60 @@ class TemplateMakerPlannerTest {
         assertEquals(pagesNone.first().rowEndExclusive, pagesPending.first().rowEndExclusive)
         assertTrue(pagesBig.first().rowEndExclusive < pagesNone.first().rowEndExclusive)
     }
+
+    @Test
+    fun dataModeSwitchingAndPerGroupOverridesWorkCleanly() {
+        val otherSchool = "রহিমপুর সরকারি প্রাথমিক বিদ্যালয়"
+        val sampleStudent = "আরিফ হাসান"
+        val tpl = SavedTemplate(
+            id = "dm_1",
+            name = "প্রত্যয়ন পত্র",
+            showTable = false,
+            headerLines = listOf(TemplateHeaderLine(otherSchool)),
+            introBlocks = listOf(TemplateTextBlock("প্রত্যয়ন করা যাচ্ছে যে, {{student_name}} আমাদের ছাত্র।")),
+            detectedSamples = mapOf(
+                "school_name" to otherSchool,
+                "student_name" to sampleStudent
+            ),
+            fetchedFieldOverrides = mapOf(
+                "school_address" to "কাস্টম ঠিকানা",
+                "student_father" to "করিম মিয়া"
+            )
+        )
+        val settings = Settings(school = "নিজের স্কুল")
+        val student = Student(id = "s1", cls = 3, roll = 1, name = "তানভীর")
+        val runtime = TemplateRuntimeContext(settings = settings, resolvedYearText = "২০২৬", students = listOf(student))
+
+        val groups = TemplateMakerDataModeHelper.relevantGroups(tpl)
+        assertTrue(TemplateFetchGroup.SCHOOL in groups)
+        assertTrue(TemplateFetchGroup.STUDENT in groups)
+        assertEquals(TemplateDataMode.SCHOOL, TemplateMakerDataModeHelper.overallMode(tpl, groups))
+        assertTrue(TemplateMakerDataModeHelper.unlinkedSampleHitCount(tpl, setOf(TemplateFetchGroup.SCHOOL)) > 0)
+
+        // Switching SCHOOL to own school links the literal header while preserving detectedSamples
+        val (schoolLinked, hits) = TemplateMakerDataModeHelper.applyGroupMode(tpl, TemplateFetchGroup.SCHOOL, useSchoolData = true)
+        assertTrue(hits > 0)
+        assertEquals("{{school_name}}", schoolLinked.headerLines.first().text)
+        assertEquals(otherSchool, schoolLinked.detectedSamples["school_name"])
+        val docSchool = TemplateMakerPlanner.buildDocumentSpec(schoolLinked, runtime)
+        assertEquals("নিজের স্কুল", docSchool.headerLines.first().text)
+
+        // Flipping SCHOOL only to template mode produces MIXED mode and restores template school name
+        val (mixedTpl, _) = TemplateMakerDataModeHelper.applyGroupMode(schoolLinked, TemplateFetchGroup.SCHOOL, useSchoolData = false)
+        assertEquals(TemplateDataMode.MIXED, TemplateMakerDataModeHelper.overallMode(mixedTpl, groups))
+        val docMixed = TemplateMakerPlanner.buildDocumentSpec(mixedTpl, runtime)
+        assertEquals(otherSchool, docMixed.headerLines.first().text)
+        // Student overrides stay intact
+        assertEquals("করিম মিয়া", mixedTpl.fetchedFieldOverrides["student_father"])
+
+        // Clearing SCHOOL overrides removes only SCHOOL keys
+        val clearedSchool = TemplateMakerDataModeHelper.clearGroupOverrides(mixedTpl, TemplateFetchGroup.SCHOOL)
+        assertTrue("school_address" !in clearedSchool.fetchedFieldOverrides)
+        assertEquals("করিম মিয়া", clearedSchool.fetchedFieldOverrides["student_father"])
+
+        // Global switch to TEMPLATE sets overallMode to TEMPLATE
+        val (allTemplate, _) = TemplateMakerDataModeHelper.applyGlobalMode(clearedSchool, groups, useSchoolData = false)
+        assertEquals(TemplateDataMode.TEMPLATE, TemplateMakerDataModeHelper.overallMode(allTemplate, groups))
+    }
 }
+

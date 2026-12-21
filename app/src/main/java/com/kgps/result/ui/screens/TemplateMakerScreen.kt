@@ -56,14 +56,12 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TableRows
-import androidx.compose.material.icons.rounded.Title
-import androidx.compose.material.icons.rounded.ViewColumn
-import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -118,12 +116,14 @@ import com.kgps.result.SavedTemplate
 import com.kgps.result.Settings
 import com.kgps.result.SignatureHubStore
 import com.kgps.result.Student
+import com.kgps.result.TemplateDataMode
 import com.kgps.result.TemplateDocumentSpec
 import com.kgps.result.TemplateFetchGroup
 import com.kgps.result.TemplateFieldCatalog
 import com.kgps.result.TemplateLogoSlot
 import com.kgps.result.TemplateLogoSource
 import com.kgps.result.TemplateMakerDataBindings
+import com.kgps.result.TemplateMakerDataModeHelper
 import com.kgps.result.TemplateMakerLocalStore
 import com.kgps.result.TemplateMakerPdfGen
 import com.kgps.result.TemplateMakerPlanner
@@ -140,6 +140,7 @@ import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.EmeraldSoft
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseDanger
@@ -166,14 +167,26 @@ private enum class TemplateMakerPanelTab(
     val icon: ImageVector
 ) {
     TEMPLATES("টেমপ্লেট", "ছবি থেকে বানান বা সংরক্ষিতগুলো খুলুন", Icons.Rounded.AutoAwesome),
-    SOURCE("তথ্য", "শ্রেণি, পরীক্ষা ও শিক্ষার্থীর তথ্য বাছুন", Icons.Rounded.Storage),
-    PAGE("পৃষ্ঠা", "কাগজের মাপ, ফাঁকা জায়গা ও লেখার ধরন", Icons.Rounded.Description),
-    HEADER("প্যাড", "বিদ্যালয়ের নাম, সিল, শিরোনাম ও তারিখ", Icons.Rounded.Title),
-    TEXT("লেখা", "মূল অনুচ্ছেদ, লেখার আকার ও সাজসজ্জা", Icons.Rounded.Article),
-    COLUMNS("কলাম", "ছকের উপরের ঘর যোগ, বাদ বা সাজান", Icons.Rounded.ViewColumn),
-    ROWS("সারি", "ছকের প্রতিটি লাইনের লেখা ঠিক করুন", Icons.Rounded.ViewList),
-    TABLE("ছক", "ছকের লেখার আকার, দাগ ও মোট সারি", Icons.Rounded.TableRows),
-    SIGNATURE("স্বাক্ষর", "স্বাক্ষর, সিল, নিচের লেখা ও পৃষ্ঠা নম্বর", Icons.Rounded.Draw)
+    DATA("তথ্য", "নিজের স্কুলের বা টেমপ্লেটের তথ্য বাছুন ও বদলান", Icons.Rounded.Storage),
+    CONTENT("প্যাড ও লেখা", "বিদ্যালয়ের নাম, লোগো, শিরোনাম ও মূল লেখা", Icons.Rounded.Article),
+    TABLE("ছক", "কলাম, সারি ও ছকের সাজসজ্জা", Icons.Rounded.TableRows),
+    LAYOUT("পৃষ্ঠা ও সই", "কাগজের মাপ, ফন্ট, স্বাক্ষর ও নিচের লেখা", Icons.Rounded.Description)
+}
+
+private enum class TmContentSubTab(val labelBn: String) {
+    HEADER("প্যাড ও লোগো"),
+    TEXT("মূল লেখা")
+}
+
+private enum class TmTableSubTab(val labelBn: String) {
+    COLUMNS("কলাম"),
+    ROWS("সারি"),
+    STYLE("সাজ")
+}
+
+private enum class TmLayoutSubTab(val labelBn: String) {
+    PAGE("পৃষ্ঠা ও ফন্ট"),
+    SIGNATURE("স্বাক্ষর ও নিচ")
 }
 
 @Composable
@@ -261,6 +274,9 @@ fun TemplateMakerScreen(
 
     var panelExpanded by rememberSaveable { mutableStateOf(false) }
     var activeTab by rememberSaveable { mutableStateOf(TemplateMakerPanelTab.TEMPLATES) }
+    var contentSubTab by rememberSaveable { mutableStateOf(TmContentSubTab.HEADER) }
+    var tableSubTab by rememberSaveable { mutableStateOf(TmTableSubTab.ROWS) }
+    var layoutSubTab by rememberSaveable { mutableStateOf(TmLayoutSubTab.PAGE) }
     var currentPageIndex by rememberSaveable { mutableIntStateOf(0) }
     var showFullscreen by remember { mutableStateOf(false) }
     var panelHeightFraction by remember { mutableFloatStateOf(0.60f) }
@@ -472,7 +488,7 @@ fun TemplateMakerScreen(
     }
     val needsSurveyDb = remember(activeTemplate, activeTab, showSurveyPicker) {
         TemplateMakerDataBindings.templateNeedsSurveyData(activeTemplate) ||
-            activeTab == TemplateMakerPanelTab.SOURCE ||
+            activeTab == TemplateMakerPanelTab.DATA ||
             showSurveyPicker
     }
     val surveyDb = remember(ctx, resolvedSession.settings, needsSurveyDb, dataRefreshVersion) {
@@ -507,6 +523,12 @@ fun TemplateMakerScreen(
         )
     }
 
+    val relevantGroups = remember(activeTemplate, docSpec.usedTokens) {
+        TemplateMakerDataModeHelper.relevantGroups(activeTemplate, docSpec.usedTokens)
+    }
+    val currentDataMode = remember(activeTemplate.disabledFetchGroups, relevantGroups) {
+        TemplateMakerDataModeHelper.overallMode(activeTemplate, relevantGroups)
+    }
     val totalPages = docSpec.pages.size.coerceAtLeast(1)
     LaunchedEffect(activeTemplate.id, totalPages) {
         if (currentPageIndex >= totalPages) currentPageIndex = (totalPages - 1).coerceAtLeast(0)
@@ -638,7 +660,13 @@ fun TemplateMakerScreen(
                             tag = "template_maker_edit_btn",
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                activeTab = if (activeTemplate.showTable) TemplateMakerPanelTab.ROWS else TemplateMakerPanelTab.TEXT
+                                if (activeTemplate.showTable) {
+                                    activeTab = TemplateMakerPanelTab.TABLE
+                                    tableSubTab = TmTableSubTab.ROWS
+                                } else {
+                                    activeTab = TemplateMakerPanelTab.CONTENT
+                                    contentSubTab = TmContentSubTab.TEXT
+                                }
                                 panelExpanded = true
                             }
                         )
@@ -754,7 +782,8 @@ fun TemplateMakerScreen(
                             if (pendingNewLogos.isNotEmpty()) {
                                 Surface(
                                     onClick = {
-                                        activeTab = TemplateMakerPanelTab.HEADER
+                                        activeTab = TemplateMakerPanelTab.CONTENT
+                                        contentSubTab = TmContentSubTab.HEADER
                                         panelExpanded = true
                                         focusLogosRequest++
                                     },
@@ -883,43 +912,76 @@ fun TemplateMakerScreen(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (totalPages > 1) {
-                            IconButton(
-                                enabled = safePageIndex > 0,
-                                onClick = { currentPageIndex = safePageIndex - 1; resetPreviewZoom() },
-                                modifier = Modifier.testTag("template_maker_prev_page_btn")
-                            ) {
-                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "আগের পৃষ্ঠা", modifier = Modifier.size(22.dp))
-                            }
-                            Text(
-                                text = "পৃষ্ঠা ${bn((safePageIndex + 1).toString())} / ${bn(totalPages.toString())}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SlateText
-                            )
-                            IconButton(
-                                enabled = safePageIndex < totalPages - 1,
-                                onClick = { currentPageIndex = safePageIndex + 1; resetPreviewZoom() },
-                                modifier = Modifier.testTag("template_maker_next_page_btn")
-                            ) {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = "পরের পৃষ্ঠা", modifier = Modifier.size(22.dp))
-                            }
-                        } else {
-                            Text(
-                                text = "ট্যাপে বড় করে দেখুন · ২ আঙুলে জুম",
-                                fontSize = 10.5.sp,
-                                color = SlateMuted
-                            )
+                        val modePillColors = when (currentDataMode) {
+                            TemplateDataMode.SCHOOL -> Triple(EmeraldSoft, EmeraldGrade, Icons.Rounded.School)
+                            TemplateDataMode.TEMPLATE -> Triple(IndigoSoft, IndigoOffice, Icons.Rounded.Description)
+                            TemplateDataMode.MIXED -> Triple(AmberBg, AmberNotice, Icons.Rounded.Storage)
                         }
-                        IconButton(
-                            onClick = { showFullscreen = true },
-                            modifier = Modifier.testTag("template_maker_fullscreen_btn")
+                        Surface(
+                            onClick = {
+                                activeTab = TemplateMakerPanelTab.DATA
+                                panelExpanded = true
+                            },
+                            color = modePillColors.first,
+                            border = BorderStroke(1.dp, modePillColors.second.copy(alpha = 0.3f)),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("template_maker_preview_mode_chip")
                         ) {
-                            Icon(Icons.Rounded.Fullscreen, contentDescription = "পূর্ণ স্ক্রিন প্রিভিউ", tint = TealPrimary, modifier = Modifier.size(20.dp))
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(modePillColors.third, contentDescription = null, tint = modePillColors.second, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = currentDataMode.shortBn,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = modePillColors.second,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (totalPages > 1) {
+                                IconButton(
+                                    enabled = safePageIndex > 0,
+                                    onClick = { currentPageIndex = safePageIndex - 1; resetPreviewZoom() },
+                                    modifier = Modifier.testTag("template_maker_prev_page_btn")
+                                ) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "আগের পৃষ্ঠা", modifier = Modifier.size(22.dp))
+                                }
+                                Text(
+                                    text = "পৃষ্ঠা ${bn((safePageIndex + 1).toString())}/${bn(totalPages.toString())}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText
+                                )
+                                IconButton(
+                                    enabled = safePageIndex < totalPages - 1,
+                                    onClick = { currentPageIndex = safePageIndex + 1; resetPreviewZoom() },
+                                    modifier = Modifier.testTag("template_maker_next_page_btn")
+                                ) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "পরের পৃষ্ঠা", modifier = Modifier.size(22.dp))
+                                }
+                            } else {
+                                Text(
+                                    text = "ট্যাপে বড় · ২ আঙুলে জুম",
+                                    fontSize = 10.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                            IconButton(
+                                onClick = { showFullscreen = true },
+                                modifier = Modifier.testTag("template_maker_fullscreen_btn")
+                            ) {
+                                Icon(Icons.Rounded.Fullscreen, contentDescription = "পূর্ণ স্ক্রিন প্রিভিউ", tint = TealPrimary, modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                 }
@@ -1084,13 +1146,13 @@ fun TemplateMakerScreen(
                                             val fresh = TemplateStarterCatalog.certificateStarter(defaultBnFont, defaultEnFont)
                                                 .copy(id = UUID.randomUUID().toString())
                                             updateActiveTemplate(fresh)
-                                            activeTab = TemplateMakerPanelTab.SOURCE
+                                            activeTab = TemplateMakerPanelTab.DATA
                                             panelExpanded = true
-                                            onShowMessage("প্রত্যয়ন পত্র টেমপ্লেট তৈরি হয়েছে — এবার শিক্ষার্থী বাছুন")
+                                            onShowMessage("প্রত্যয়ন পত্র তৈরি হয়েছে — এবার শিক্ষার্থী বাছুন")
                                         }
                                     )
 
-                                    TemplateMakerPanelTab.SOURCE -> TemplateMakerSourceTab(
+                                    TemplateMakerPanelTab.DATA -> TemplateMakerSourceTab(
                                         template = activeTemplate,
                                         docSpec = docSpec,
                                         settings = resolvedSession.settings,
@@ -1130,66 +1192,110 @@ fun TemplateMakerScreen(
                                         onShowMessage = onShowMessage
                                     )
 
-                                    TemplateMakerPanelTab.PAGE -> TemplateMakerPageTab(
-                                        template = activeTemplate,
-                                        activeBnFontName = activeBnFontName,
-                                        activeEnFontName = activeEnFontName,
-                                        onUpdateTemplate = ::updateActiveTemplate,
-                                        onRequestConfirm = { pendingConfirm = it },
-                                        onShowMessage = onShowMessage
-                                    )
+                                    TemplateMakerPanelTab.CONTENT -> {
+                                        val hasPendingLogo = activeTemplate.pendingNewLogos().isNotEmpty()
+                                        TmPanelSubTabBar(
+                                            items = TmContentSubTab.entries,
+                                            selected = contentSubTab,
+                                            labelOf = { it.labelBn },
+                                            tagOf = { "template_maker_subtab_${it.name.lowercase()}" },
+                                            dotFor = { it == TmContentSubTab.HEADER && hasPendingLogo },
+                                            onSelect = { contentSubTab = it }
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        when (contentSubTab) {
+                                            TmContentSubTab.HEADER -> TemplateMakerHeaderTab(
+                                                template = activeTemplate,
+                                                settings = resolvedSession.settings,
+                                                docSpec = docSpec,
+                                                focusLogosRequest = focusLogosRequest,
+                                                onPickLogoForSlot = ::launchLogoPicker,
+                                                onUpdateTemplate = ::updateActiveTemplate,
+                                                onRequestConfirm = { pendingConfirm = it }
+                                            )
+                                            TmContentSubTab.TEXT -> TemplateMakerTextTab(
+                                                template = activeTemplate,
+                                                settings = resolvedSession.settings,
+                                                docSpec = docSpec,
+                                                onUpdateTemplate = ::updateActiveTemplate,
+                                                onRequestConfirm = { pendingConfirm = it }
+                                            )
+                                        }
+                                    }
 
-                                    TemplateMakerPanelTab.HEADER -> TemplateMakerHeaderTab(
-                                        template = activeTemplate,
-                                        settings = resolvedSession.settings,
-                                        docSpec = docSpec,
-                                        focusLogosRequest = focusLogosRequest,
-                                        onPickLogoForSlot = ::launchLogoPicker,
-                                        onUpdateTemplate = ::updateActiveTemplate,
-                                        onRequestConfirm = { pendingConfirm = it }
-                                    )
+                                    TemplateMakerPanelTab.TABLE -> {
+                                        if (!activeTemplate.showTable) {
+                                            TmEmptyTableCard(
+                                                onEnableTable = {
+                                                    updateActiveTemplate(activeTemplate.copy(showTable = true))
+                                                    tableSubTab = TmTableSubTab.COLUMNS
+                                                    onShowMessage("ছক চালু করা হয়েছে")
+                                                }
+                                            )
+                                        } else {
+                                            TmPanelSubTabBar(
+                                                items = TmTableSubTab.entries,
+                                                selected = tableSubTab,
+                                                labelOf = { it.labelBn },
+                                                tagOf = { "template_maker_subtab_${it.name.lowercase()}" },
+                                                onSelect = { tableSubTab = it }
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            when (tableSubTab) {
+                                                TmTableSubTab.COLUMNS -> TemplateMakerColumnsTab(
+                                                    template = activeTemplate,
+                                                    docSpec = docSpec,
+                                                    settings = resolvedSession.settings,
+                                                    onEnableTable = { updateActiveTemplate(activeTemplate.copy(showTable = true)) },
+                                                    onUpdateTemplate = ::updateActiveTemplate,
+                                                    onRequestConfirm = { pendingConfirm = it },
+                                                    onShowMessage = onShowMessage
+                                                )
+                                                TmTableSubTab.ROWS -> TemplateMakerRowsTab(
+                                                    template = activeTemplate,
+                                                    docSpec = docSpec,
+                                                    onEnableTable = { updateActiveTemplate(activeTemplate.copy(showTable = true)) },
+                                                    onUpdateTemplate = ::updateActiveTemplate,
+                                                    onRequestConfirm = { pendingConfirm = it },
+                                                    onShowMessage = onShowMessage
+                                                )
+                                                TmTableSubTab.STYLE -> TemplateMakerTableTab(
+                                                    template = activeTemplate,
+                                                    onEnableTable = { updateActiveTemplate(activeTemplate.copy(showTable = true)) },
+                                                    onUpdateTemplate = ::updateActiveTemplate,
+                                                    onRequestConfirm = { pendingConfirm = it },
+                                                    onShowMessage = onShowMessage
+                                                )
+                                            }
+                                        }
+                                    }
 
-                                    TemplateMakerPanelTab.TEXT -> TemplateMakerTextTab(
-                                        template = activeTemplate,
-                                        settings = resolvedSession.settings,
-                                        docSpec = docSpec,
-                                        onUpdateTemplate = ::updateActiveTemplate,
-                                        onRequestConfirm = { pendingConfirm = it }
-                                    )
-
-                                    TemplateMakerPanelTab.COLUMNS -> TemplateMakerColumnsTab(
-                                        template = activeTemplate,
-                                        docSpec = docSpec,
-                                        settings = resolvedSession.settings,
-                                        onEnableTable = { updateActiveTemplate(activeTemplate.copy(showTable = true)) },
-                                        onUpdateTemplate = ::updateActiveTemplate,
-                                        onRequestConfirm = { pendingConfirm = it },
-                                        onShowMessage = onShowMessage
-                                    )
-
-                                    TemplateMakerPanelTab.ROWS -> TemplateMakerRowsTab(
-                                        template = activeTemplate,
-                                        docSpec = docSpec,
-                                        onEnableTable = { updateActiveTemplate(activeTemplate.copy(showTable = true)) },
-                                        onUpdateTemplate = ::updateActiveTemplate,
-                                        onRequestConfirm = { pendingConfirm = it },
-                                        onShowMessage = onShowMessage
-                                    )
-
-                                    TemplateMakerPanelTab.TABLE -> TemplateMakerTableTab(
-                                        template = activeTemplate,
-                                        onEnableTable = { updateActiveTemplate(activeTemplate.copy(showTable = true)) },
-                                        onUpdateTemplate = ::updateActiveTemplate,
-                                        onRequestConfirm = { pendingConfirm = it },
-                                        onShowMessage = onShowMessage
-                                    )
-
-                                    TemplateMakerPanelTab.SIGNATURE -> TemplateMakerSignatureTab(
-                                        template = activeTemplate,
-                                        onUpdateTemplate = ::updateActiveTemplate,
-                                        onOpenSignatureHub = onOpenSignatureHub,
-                                        onRequestConfirm = { pendingConfirm = it }
-                                    )
+                                    TemplateMakerPanelTab.LAYOUT -> {
+                                        TmPanelSubTabBar(
+                                            items = TmLayoutSubTab.entries,
+                                            selected = layoutSubTab,
+                                            labelOf = { it.labelBn },
+                                            tagOf = { "template_maker_subtab_${it.name.lowercase()}" },
+                                            onSelect = { layoutSubTab = it }
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        when (layoutSubTab) {
+                                            TmLayoutSubTab.PAGE -> TemplateMakerPageTab(
+                                                template = activeTemplate,
+                                                activeBnFontName = activeBnFontName,
+                                                activeEnFontName = activeEnFontName,
+                                                onUpdateTemplate = ::updateActiveTemplate,
+                                                onRequestConfirm = { pendingConfirm = it },
+                                                onShowMessage = onShowMessage
+                                            )
+                                            TmLayoutSubTab.SIGNATURE -> TemplateMakerSignatureTab(
+                                                template = activeTemplate,
+                                                onUpdateTemplate = ::updateActiveTemplate,
+                                                onOpenSignatureHub = onOpenSignatureHub,
+                                                onRequestConfirm = { pendingConfirm = it }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1197,11 +1303,7 @@ fun TemplateMakerScreen(
                 }
             }
 
-            // 3. Bottom Horizontally Swipeable 9-Tab Bar (48.dp+ touch targets + navigationBarsPadding)
-            val tabListState = rememberLazyListState()
-            LaunchedEffect(activeTab) {
-                tabListState.animateScrollToItem(activeTab.ordinal.coerceAtLeast(0))
-            }
+            // 3. Clean 5-Tab Bottom Bar (fits on screen without scrolling, 48.dp+ touch targets)
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, if (panelExpanded) TealPrimary.copy(alpha = 0.45f) else SlateOutline),
@@ -1209,79 +1311,62 @@ fun TemplateMakerScreen(
                 shadowElevation = 6.dp,
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding()
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    LazyRow(
-                        state = tabListState,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().testTag("template_maker_tab_row")
-                    ) {
-                        items(TemplateMakerPanelTab.entries, key = { it.name }) { tab ->
-                            val selected = panelExpanded && activeTab == tab
-                            Surface(
-                                onClick = {
-                                    if (selected) panelExpanded = false else {
-                                        activeTab = tab; panelExpanded = true
-                                    }
-                                },
-                                color = if (selected) TealPrimary else SlateBg,
-                                border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .widthIn(min = 66.dp)
-                                    .heightIn(min = 50.dp)
-                                    .testTag("template_maker_tab_${tab.name.lowercase()}")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Box {
-                                        Icon(tab.icon, contentDescription = null, tint = if (selected) Color.White else TealDark, modifier = Modifier.size(17.dp))
-                                        if (tab == TemplateMakerPanelTab.HEADER && activeTemplate.pendingNewLogos().isNotEmpty()) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .size(6.dp)
-                                                    .background(AmberNotice, CircleShape)
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = tab.labelBn,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (selected) Color.White else SlateText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                        .testTag("template_maker_tab_row"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TemplateMakerPanelTab.entries.forEach { tab ->
+                        val selected = panelExpanded && activeTab == tab
+                        val showLogoDot = tab == TemplateMakerPanelTab.CONTENT && activeTemplate.pendingNewLogos().isNotEmpty()
+                        Surface(
+                            onClick = {
+                                if (selected) panelExpanded = false else {
+                                    activeTab = tab; panelExpanded = true
                                 }
+                            },
+                            color = if (selected) TealPrimary else SlateBg,
+                            border = BorderStroke(1.dp, if (selected) TealPrimary else SlateOutline),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 50.dp)
+                                .testTag("template_maker_tab_${tab.name.lowercase()}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Box {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = null,
+                                        tint = if (selected) Color.White else TealDark,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    if (showLogoDot) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(6.dp)
+                                                .background(AmberNotice, CircleShape)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = tab.labelBn,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (selected) Color.White else SlateText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        }
-                    }
-                    if (tabListState.canScrollBackward) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp))
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    if (tabListState.canScrollForward) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp))
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -1333,27 +1418,28 @@ fun TemplateMakerScreen(
     if (showFetchDialog) {
         TmFetchDataDialog(
             dataSource = activeTemplate.dataSource,
+            currentMode = currentDataMode,
             overrideCount = activeTemplate.cellOverrides.size,
             fieldOverrideCount = activeTemplate.fetchedFieldOverrides.size,
             excludedRowCount = docSpec.excludedRowCount,
             customRowCount = activeTemplate.customRows.size,
             hiddenColumnCount = docSpec.hiddenColumnCount,
-            detectedSampleCount = activeTemplate.detectedSamples.size,
-            enabledGroups = activeTemplate.enabledFetchGroups(),
-            onToggleGroup = { group, on ->
-                val next = if (on) activeTemplate.disabledFetchGroups - group.name else activeTemplate.disabledFetchGroups + group.name
-                updateActiveTemplate(activeTemplate.copy(disabledFetchGroups = next))
-            },
+            unlinkedSampleCount = TemplateMakerDataModeHelper.unlinkedSampleHitCount(activeTemplate, relevantGroups.toSet()),
             onReplaceSamplesWithOwn = {
-                val (updated, hits) = TemplateMakerDataBindings.applySmartSampleReplacement(activeTemplate, activeTemplate.enabledFetchGroups())
+                val (updated, hits) = TemplateMakerDataModeHelper.applyGlobalMode(activeTemplate, relevantGroups, useSchoolData = true)
                 updateActiveTemplate(updated)
                 onShowMessage(
-                    if (hits > 0) "${bn(hits.toString())}টি জায়গায় আপনার আসল তথ্য বসানো হয়েছে"
-                    else "বদলানোর মতো নতুন নমুনা লেখা পাওয়া যায়নি"
+                    if (hits > 0) "${bn(hits.toString())}টি জায়গায় নিজের স্কুলের তথ্য বসানো হয়েছে"
+                    else "সব অংশে নিজের স্কুলের তথ্য দেখানো হচ্ছে"
                 )
             },
+            onSwitchToTemplateData = {
+                val (updated, _) = TemplateMakerDataModeHelper.applyGlobalMode(activeTemplate, relevantGroups, useSchoolData = false)
+                updateActiveTemplate(updated)
+                onShowMessage("সব অংশে টেমপ্লেটের তথ্য দেখানো হচ্ছে")
+            },
             onOpenSourceTab = {
-                activeTab = TemplateMakerPanelTab.SOURCE
+                activeTab = TemplateMakerPanelTab.DATA
                 panelExpanded = true
             },
             onRefreshKeepEdits = {
@@ -1449,6 +1535,99 @@ fun TemplateMakerScreen(
             action = action,
             onDismiss = { pendingConfirm = null }
         )
+    }
+}
+
+@Composable
+private fun <T> TmPanelSubTabBar(
+    items: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    tagOf: (T) -> String,
+    dotFor: (T) -> Boolean = { false },
+    onSelect: (T) -> Unit
+) {
+    Surface(
+        color = SlateBg,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { item ->
+                val active = item == selected
+                Surface(
+                    onClick = { onSelect(item) },
+                    color = if (active) Color.White else Color.Transparent,
+                    border = if (active) BorderStroke(1.dp, TealPrimary.copy(alpha = 0.45f)) else null,
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag(tagOf(item))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = labelOf(item),
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) TealDark else SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (dotFor(item)) {
+                            Spacer(Modifier.width(4.dp))
+                            Box(Modifier.size(6.dp).background(AmberNotice, CircleShape))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TmEmptyTableCard(onEnableTable: () -> Unit) {
+    Surface(
+        color = SlateBg,
+        border = BorderStroke(1.dp, SlateOutline),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(Icons.Rounded.TableRows, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(30.dp))
+            Text(
+                text = "এই টেমপ্লেটে ছক বন্ধ আছে",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = SlateText
+            )
+            Text(
+                text = "প্রত্যয়ন পত্র বা চিঠিতে ছক না লাগলে এটি বন্ধ রাখুন। তালিকা বানাতে চাইলে নিচের বাটন চাপুন।",
+                fontSize = 11.5.sp,
+                color = SlateMuted
+            )
+            Button(
+                onClick = onEnableTable,
+                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("template_maker_enable_table_btn")
+            ) {
+                Text("ছক চালু করুন", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = Color.White)
+            }
+        }
     }
 }
 
