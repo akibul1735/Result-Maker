@@ -173,4 +173,72 @@ class LedgerEngineTest {
         )
         assertEquals("করিম মিয়া (দপ্তরি)", formatted)
     }
+
+    @Test
+    fun sharedBillMatchesScreenshotAugustSeptemberOctoberAndWeightedSplit() {
+        val augustRows = listOf(
+            SharedBillMemberRow(id = "r1", name = "শাহনাজ", prevBalanceMinor = -2000L, paidMinor = 10000L),
+            SharedBillMemberRow(id = "r2", name = "রাশিদা", prevBalanceMinor = -6000L, paidMinor = 12000L),
+            SharedBillMemberRow(id = "r3", name = "মারুফা", prevBalanceMinor = -4000L, paidMinor = 10000L),
+            SharedBillMemberRow(id = "r4", name = "মুক্তা", prevBalanceMinor = -6000L, paidMinor = 12000L),
+            SharedBillMemberRow(id = "r5", name = "শোভা", prevBalanceMinor = -6000L, paidMinor = 12000L),
+            SharedBillMemberRow(id = "r6", name = "আশিক", prevBalanceMinor = -6000L, paidMinor = 12000L),
+            SharedBillMemberRow(id = "r7", name = "আকিব", prevBalanceMinor = -6000L, paidMinor = 12000L),
+            SharedBillMemberRow(id = "r8", name = "আরাফাত", prevBalanceMinor = -9000L, paidMinor = 0L)
+        )
+        // মোট বিল ৫০০, হেড ম্যাডাম (শাহনাজ) ৮০, বাকি ৭ জন প্রত্যেকে ৬০
+        val splitRows = LedgerEngine.splitSharedBill(
+            rows = augustRows,
+            totalBillMinor = 50000L,
+            payerRowId = "r1",
+            customPayerShareMinor = 8000L
+        )
+        assertEquals(8000L, splitRows[0].shareMinor)
+        for (i in 1..7) assertEquals(6000L, splitRows[i].shareMinor)
+
+        val august = SharedBillMonth(monthLabel = "আগস্ট", payerName = "হেড ম্যাডাম", totalBillMinor = 50000L, rows = splitRows)
+        assertEquals(80000L, august.totalPaidMinor)
+        assertEquals(50000L, august.totalShareMinor)
+        assertEquals(-15000L, august.totalNewBalanceMinor)
+        assertEquals(80000L, august.effectiveSettledToPayerMinor)
+        assertEquals(0L, august.remainingToPayerMinor)
+
+        // সেপ্টেম্বর রোলওভার: আরাফাত -150 থেকে +100 -60 = -110
+        val septBase = LedgerEngine.rolloverSharedBillNextMonth(august)
+        assertEquals("সেপ্টেম্বর", septBase.monthLabel)
+        val septRows = septBase.rows.map { r ->
+            when (r.name) {
+                "শাহনাজ" -> r.copy(paidMinor = 8000L)
+                "আরাফাত" -> r.copy(paidMinor = 10000L)
+                else -> r.copy(paidMinor = 6000L)
+            }
+        }
+        val sept = septBase.copy(rows = septRows)
+        assertEquals(54000L, sept.totalPaidMinor)
+        assertEquals(50000L, sept.totalShareMinor)
+        assertEquals(-11000L, sept.totalNewBalanceMinor)
+        assertEquals(1, sept.unpaidMemberCount)
+
+        // অক্টোবর: ঋণাত্মক paid (-360) সমর্থিত
+        val octNeg = SharedBillMemberRow(name = "রাশিদা", prevBalanceMinor = 0L, paidMinor = -36000L, shareMinor = 0L)
+        assertEquals(-36000L, octNeg.newBalanceMinor)
+
+        // JSON রাউন্ড-ট্রিপ + Line Items মোট
+        val book = LedgerTemplates.createBookFromTemplate(LedgerTemplateKind.SHARED_BILL).copy(
+            sharedBillMonths = listOf(august, sept),
+            entries = listOf(
+                LedgerEntry(
+                    id = "li_test",
+                    lineItems = listOf(
+                        LedgerLineItem(label = "খাতা", amountMinor = 20000L),
+                        LedgerLineItem(label = "কলম", amountMinor = 10000L)
+                    )
+                )
+            )
+        )
+        val restored = LedgerBook.fromJsonObject(book.toJsonObject())
+        assertEquals(2, restored.sharedBillMonths.size)
+        assertEquals(-15000L, restored.sharedBillMonths[0].totalNewBalanceMinor)
+        assertEquals(30000L, restored.entries.first().lineItemsTotalMinor)
+    }
 }

@@ -70,16 +70,14 @@ fun LedgerClassPopulateDialog(
         title = { Text("শ্রেণি অনুযায়ী শিক্ষার্থী যোগ করুন", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text("শ্রেণি নির্বাচন করুন:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    classIds.forEach { cid ->
-                        FilterChip(
-                            selected = selectedCls == cid,
-                            onClick = { selectedCls = cid },
-                            label = { Text(classNameBn(cid, settings), fontSize = 11.5.sp) }
-                        )
-                    }
-                }
+                LedgerSelectDropdown(
+                    label = "শ্রেণি নির্বাচন করুন",
+                    options = classIds,
+                    selectedOption = selectedCls,
+                    optionLabel = { classNameBn(it, settings) },
+                    onSelect = { selectedCls = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = feeText,
                     onValueChange = { feeText = it },
@@ -89,16 +87,14 @@ fun LedgerClassPopulateDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (book.categories.isNotEmpty()) {
-                    Text("ফি-এর ধরন:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        book.categories.forEach { cat ->
-                            FilterChip(
-                                selected = selectedCategory == cat,
-                                onClick = { selectedCategory = cat },
-                                label = { Text(cat, fontSize = 11.sp) }
-                            )
-                        }
-                    }
+                    LedgerSelectDropdown(
+                        label = "ফি-এর ধরন",
+                        options = book.categories,
+                        selectedOption = selectedCategory.takeIf { it.isNotBlank() },
+                        optionLabel = { it },
+                        onSelect = { selectedCategory = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 Text(
                     "নতুন যোগ হবে: ${LedgerEngine.toBnDigits(matchingStudents.size.toString())} জন শিক্ষার্থী (আগে যুক্ত থাকা বাদে)",
@@ -164,11 +160,15 @@ fun LedgerTeacherStaffPopulateDialog(
         title = { Text("শিক্ষক ও কর্মচারী এক-ট্যাপে যোগ করুন", fontSize = 15.5.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("সবাই") })
-                    FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("শিক্ষক") })
-                    FilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("কর্মচারী/কর্মকর্তা") })
-                }
+                val modeLabels = remember { listOf(0 to "সবাই (শিক্ষক ও কর্মচারী)", 1 to "শুধু শিক্ষক", 2 to "শুধু কর্মচারী/কর্মকর্তা") }
+                LedgerSelectDropdown(
+                    label = "তালিকার ধরন",
+                    options = modeLabels,
+                    selectedOption = modeLabels.firstOrNull { it.first == mode },
+                    optionLabel = { it.second },
+                    onSelect = { mode = it.first },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = defaultQty,
@@ -188,15 +188,14 @@ fun LedgerTeacherStaffPopulateDialog(
                     )
                 }
                 if (book.categories.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        book.categories.forEach { cat ->
-                            FilterChip(
-                                selected = selectedCategory == cat,
-                                onClick = { selectedCategory = cat },
-                                label = { Text(cat, fontSize = 11.sp) }
-                            )
-                        }
-                    }
+                    LedgerSelectDropdown(
+                        label = "খাত / কাজের ধরন",
+                        options = book.categories,
+                        selectedOption = selectedCategory.takeIf { it.isNotBlank() },
+                        optionLabel = { it },
+                        onSelect = { selectedCategory = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 Text(
                     "নতুন যোগ হবে: ${LedgerEngine.toBnDigits(matches.size.toString())} জন",
@@ -267,11 +266,14 @@ fun LedgerQuickPaymentDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    methods.forEach { m ->
-                        FilterChip(selected = method == m, onClick = { method = m }, label = { Text(m, fontSize = 11.sp) })
-                    }
-                }
+                LedgerSelectDropdown(
+                    label = "পেমেন্ট মাধ্যম",
+                    options = methods,
+                    selectedOption = method,
+                    optionLabel = { it },
+                    onSelect = { method = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("তারিখ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("মন্তব্য / রসিদ নং") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }

@@ -483,6 +483,173 @@ object LedgerPdfGen {
         return outFile
     }
 
+    /**
+     * মাসিক যৌথ বিল / বণ্টন শিট PDF — ঠিক স্প্রেডশিট ছকের মতো:
+     * নাম | আগের ব্যালান্স | এই মাসে দিয়েছি | এই মাসের ভাগ | নতুন ব্যালান্স
+     * মোট সারি + To <বিলদাতা> / দেয়া বাকি সারি + বাংলা কথায় টাকা + স্বাক্ষর।
+     */
+    fun generateSharedBillPdf(
+        ctx: Context,
+        book: LedgerBook,
+        month: SharedBillMonth,
+        settings: Settings
+    ): File {
+        val pageW = 595
+        val pageH = 842
+        val marginX = 36f
+        val contentW = pageW - marginX * 2f
+
+        val bnFont = settings.pdfFont.ifBlank { "noto_serif" }
+        val regularTf = PdfGen.resolveTypeface(ctx, bnFont, bold = false)
+        val boldTf = PdfGen.resolveTypeface(ctx, bnFont, bold = true)
+        val hubPrefs = SignatureHubStore.loadHubPrefs(ctx)
+        val headSigBmp = SignatureHubStore.loadHeadmasterSignatureBitmap(ctx)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = boldTf; textSize = 14f; color = INK; textAlign = Paint.Align.CENTER }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regularTf; textSize = 9.5f; color = MUTED; textAlign = Paint.Align.CENTER }
+        val hdrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = boldTf; textSize = 9.5f; color = Color.WHITE; textAlign = Paint.Align.CENTER }
+        val cellLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regularTf; textSize = 9.5f; color = INK; textAlign = Paint.Align.LEFT }
+        val cellRight = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regularTf; textSize = 9.5f; color = INK; textAlign = Paint.Align.RIGHT }
+        val boldLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = boldTf; textSize = 9.8f; color = INK; textAlign = Paint.Align.LEFT }
+        val boldRight = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = boldTf; textSize = 9.8f; color = INK; textAlign = Paint.Align.RIGHT }
+        val boldCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = boldTf; textSize = 10f; color = INK; textAlign = Paint.Align.CENTER }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; style = Paint.Style.STROKE; strokeWidth = 0.8f }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+        val colWidths = listOf(contentW * 0.28f, contentW * 0.18f, contentW * 0.18f, contentW * 0.18f, contentW * 0.18f)
+        val headers = listOf("নাম", "আগের ব্যালান্স", "এই মাসে দিয়েছি", "এই মাসের ভাগ", "নতুন ব্যালান্স")
+
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
+        val c = page.canvas
+
+        var y = 38f
+        val schoolName = settings.school.trim().ifBlank { "বিদ্যালয় হিসাব খাতা" }
+        c.drawText(schoolName, pageW / 2f, y, titlePaint)
+        y += 18f
+        c.drawText("${book.title} · ${book.academicYear}", pageW / 2f, y, subPaint)
+        y += 18f
+
+        // মাস ব্যানার (ঠিক ছবির মতো বক্সে)
+        val badgeW = 240f
+        val badgeLeft = pageW / 2f - badgeW / 2f
+        fillPaint.color = SUMMARY_BG
+        c.drawRect(badgeLeft, y, badgeLeft + badgeW, y + 26f, fillPaint)
+        c.drawRect(badgeLeft, y, badgeLeft + badgeW, y + 26f, borderPaint)
+        c.drawText(month.monthLabel, pageW / 2f, y + 17f, boldCenter)
+        if (month.dateLabel.isNotBlank()) {
+            val dtP = Paint(subPaint).apply { textAlign = Paint.Align.RIGHT }
+            c.drawText(LedgerEngine.toBnDigits(month.dateLabel), pageW - marginX, y + 17f, dtP)
+        }
+        y += 38f
+
+        // টেবিল হেডার
+        val hdrH = 28f
+        fillPaint.color = HEADER_BG
+        c.drawRect(marginX, y, marginX + contentW, y + hdrH, fillPaint)
+        var x = marginX
+        headers.forEachIndexed { idx, h ->
+            c.drawText(h, x + colWidths[idx] / 2f, y + 18f, hdrPaint)
+            c.drawRect(x, y, x + colWidths[idx], y + hdrH, borderPaint)
+            x += colWidths[idx]
+        }
+        y += hdrH
+
+        // সদস্য সারি
+        val rowH = 23f
+        month.rows.forEachIndexed { i, r ->
+            if (i % 2 == 1) {
+                fillPaint.color = ZEBRA_BG
+                c.drawRect(marginX, y, marginX + contentW, y + rowH, fillPaint)
+            }
+            x = marginX
+            c.drawText(ellipsize(r.name, cellLeft, colWidths[0] - 10f), x + 6f, y + 15.5f, cellLeft)
+            c.drawRect(x, y, x + colWidths[0], y + rowH, borderPaint); x += colWidths[0]
+
+            val vals = listOf(
+                LedgerEngine.formatMoneyBn(r.prevBalanceMinor, book.unitLabel),
+                if (r.paidMinor == 0L) "" else LedgerEngine.formatMoneyBn(r.paidMinor, book.unitLabel),
+                if (r.shareMinor == 0L) "" else LedgerEngine.formatMoneyBn(r.shareMinor, book.unitLabel),
+                LedgerEngine.formatMoneyBn(r.newBalanceMinor, book.unitLabel)
+            )
+            vals.forEachIndexed { vi, v ->
+                val p = if (vi == 3 && r.newBalanceMinor < 0L) Paint(cellRight).apply { color = 0xFFB91C1C.toInt(); typeface = boldTf } else cellRight
+                if (v.isNotBlank()) c.drawText(v, x + colWidths[vi + 1] - 6f, y + 15.5f, p)
+                c.drawRect(x, y, x + colWidths[vi + 1], y + rowH, borderPaint)
+                x += colWidths[vi + 1]
+            }
+            y += rowH
+        }
+
+        // মোট সারি
+        fillPaint.color = SUMMARY_BG
+        c.drawRect(marginX, y, marginX + contentW, y + rowH + 2f, fillPaint)
+        x = marginX
+        val mergeW = colWidths[0] + colWidths[1]
+        c.drawText("মোট", x + mergeW / 2f, y + 16.5f, boldCenter)
+        c.drawRect(x, y, x + mergeW, y + rowH + 2f, borderPaint); x += mergeW
+        listOf(
+            LedgerEngine.formatMoneyBn(month.totalPaidMinor, book.unitLabel),
+            LedgerEngine.formatMoneyBn(month.totalShareMinor, book.unitLabel),
+            LedgerEngine.formatMoneyBn(month.totalNewBalanceMinor, book.unitLabel)
+        ).forEachIndexed { idx, txt ->
+            val cw = colWidths[idx + 2]
+            val p = if (idx == 2 && month.totalNewBalanceMinor < 0L) Paint(boldRight).apply { color = 0xFFB91C1C.toInt() } else boldRight
+            c.drawText(txt, x + cw - 6f, y + 16.5f, p)
+            c.drawRect(x, y, x + cw, y + rowH + 2f, borderPaint); x += cw
+        }
+        y += rowH + 2f
+
+        // To Madam (বিলদাতা) সারি
+        fillPaint.color = 0xFFEFF6FF.toInt()
+        c.drawRect(marginX, y, marginX + contentW, y + rowH + 2f, fillPaint)
+        x = marginX
+        c.drawText("To ${month.payerName}", x + mergeW / 2f, y + 16.5f, boldCenter)
+        c.drawRect(x, y, x + mergeW, y + rowH + 2f, borderPaint); x += mergeW
+        c.drawText(LedgerEngine.formatMoneyBn(month.effectiveSettledToPayerMinor, book.unitLabel), x + colWidths[2] - 6f, y + 16.5f, boldRight)
+        c.drawRect(x, y, x + colWidths[2], y + rowH + 2f, borderPaint); x += colWidths[2]
+        c.drawText("দেয়া বাকি", x + colWidths[3] / 2f, y + 16.5f, boldCenter)
+        c.drawRect(x, y, x + colWidths[3], y + rowH + 2f, borderPaint); x += colWidths[3]
+        c.drawText(LedgerEngine.formatMoneyBn(month.remainingToPayerMinor, book.unitLabel), x + colWidths[4] - 6f, y + 16.5f, boldRight)
+        c.drawRect(x, y, x + colWidths[4], y + rowH + 2f, borderPaint)
+        y += rowH + 22f
+
+        c.drawText("মোট আদায় (কথায়): ${LedgerEngine.amountInWordsBn(month.totalPaidMinor, book.unitLabel)}", marginX, y, boldLeft)
+        y += 16f
+        if (month.totalMemberDueMinor > 0L) {
+            c.drawText(
+                "সদস্যদের মোট বাকি: ${LedgerEngine.formatMoneyBn(month.totalMemberDueMinor, book.unitLabel)} (${LedgerEngine.toBnDigits(month.unpaidMemberCount.toString())} জন)",
+                marginX, y, Paint(subPaint).apply { textAlign = Paint.Align.LEFT; color = 0xFFB91C1C.toInt() }
+            )
+            y += 16f
+        }
+
+        // স্বাক্ষর ব্লক
+        y = maxOf(y + 42f, pageH - 92f)
+        val sigLineW = 148f
+        val leftX = marginX + 16f
+        val rightX = pageW - marginX - sigLineW - 16f
+        if (headSigBmp != null && !headSigBmp.isRecycled) {
+            val th = 26f
+            val tw = ((headSigBmp.width.toFloat() / headSigBmp.height.coerceAtLeast(1)) * th).coerceAtMost(sigLineW - 12f)
+            c.drawBitmap(headSigBmp, null, RectF(rightX + (sigLineW - tw) / 2f, y - th - 2f, rightX + (sigLineW + tw) / 2f, y - 2f), null)
+        }
+        val sigLine = Paint(borderPaint).apply { strokeWidth = 0.6f; color = MUTED }
+        c.drawLine(leftX, y, leftX + sigLineW, y, sigLine)
+        c.drawLine(rightX, y, rightX + sigLineW, y, sigLine)
+        c.drawText("হিসাব প্রস্তুতকারী", leftX + sigLineW / 2f, y + 13f, subPaint)
+        val headTitle = hubPrefs.headTeacherTitle.ifBlank { "প্রধান শিক্ষক" }
+        c.drawText(ellipsize(hubPrefs.headTeacherName.ifBlank { headTitle }, subPaint, sigLineW + 24f), rightX + sigLineW / 2f, y + 13f, subPaint)
+
+        doc.finishPage(page)
+        val dir = File(ctx.cacheDir, "ledger_exports").apply { if (!exists()) mkdirs() }
+        val safeName = "${book.title}_${month.monthLabel}".replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(36)
+        val outFile = File(dir, "${safeName}_${System.currentTimeMillis() / 1000L}.pdf")
+        FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
+        doc.close()
+        return outFile
+    }
+
     fun writeExportFile(ctx: Context, baseName: String, ext: String, content: String): File {
         val dir = File(ctx.cacheDir, "ledger_exports").apply { if (!exists()) mkdirs() }
         val safeName = baseName.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(32).ifBlank { "ledger" }

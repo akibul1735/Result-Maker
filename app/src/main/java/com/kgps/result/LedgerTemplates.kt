@@ -258,6 +258,61 @@ object LedgerTemplates {
                 updatedAtMs = now
             )
 
+            LedgerTemplateKind.SHARED_BILL -> {
+                val curMonth = LedgerEngine.currentBanglaMonthName()
+                LedgerBook(
+                    id = id,
+                    title = title,
+                    subtitle = "আগের ব্যালান্স, পরিশোধ, ভাগ (কম/বেশি সহ), নতুন ব্যালান্স ও To Madam হিসাব",
+                    templateKind = kind,
+                    academicYear = academicYear,
+                    unitLabel = unitLabelOverride?.ifBlank { "৳" } ?: "৳",
+                    openingBalanceMinor = openingBalanceMinor,
+                    balanceMode = LedgerBalanceMode.NONE,
+                    accentKey = kind.accentKey,
+                    categories = listOf("ওয়াইফাই বিল", "বিদ্যুৎ বিল", "আপ্যায়ন / চা-নাস্তা", "অনুষ্ঠান চাঁদা", "অন্যান্য"),
+                    fields = emptyList(),
+                    sharedBillMonths = listOf(
+                        SharedBillMonth(
+                            monthLabel = curMonth,
+                            dateLabel = todayIso(),
+                            payerName = "হেড ম্যাডাম",
+                            totalBillMinor = 0L,
+                            autoSettleToCollected = true,
+                            rows = emptyList()
+                        )
+                    ),
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            }
+
+            LedgerTemplateKind.ITEMIZED_TOTAL -> LedgerBook(
+                id = id,
+                title = title,
+                subtitle = "একই এন্ট্রিতে একাধিক আইটেম/ভ্যালু লিখে নিচে স্বয়ংক্রিয় মোট হিসাব",
+                templateKind = kind,
+                academicYear = academicYear,
+                unitLabel = unitLabelOverride?.ifBlank { "৳" } ?: "৳",
+                openingBalanceMinor = openingBalanceMinor,
+                balanceMode = LedgerBalanceMode.NONE,
+                expenseFieldId = "total",
+                primaryTitleFieldId = "title",
+                categoryFieldId = "category",
+                dateFieldId = "date",
+                accentKey = kind.accentKey,
+                categories = listOf("বাজার / কেনাকাটা", "স্টেশনারি", "আপ্যায়ন", "মেরামত", "অনুষ্ঠান খরচ", "অন্যান্য"),
+                fields = listOf(
+                    LedgerFieldDef("date", "তারিখ", LedgerFieldType.DATE, required = true),
+                    LedgerFieldDef("title", "ফর্দ / বিলের শিরোনাম", LedgerFieldType.TEXT, required = true),
+                    LedgerFieldDef("category", "খাত", LedgerFieldType.CATEGORY),
+                    LedgerFieldDef("total", "মোট টাকা", LedgerFieldType.EXPENSE, summaryMode = LedgerSummaryMode.SUM, isMoneyFormatted = true),
+                    LedgerFieldDef("note", "মন্তব্য / ভাউচার নং", LedgerFieldType.TEXT, showInCard = false)
+                ),
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+
             LedgerTemplateKind.CUSTOM_BLANK -> LedgerBook(
                 id = id,
                 title = title,

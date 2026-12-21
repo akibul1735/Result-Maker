@@ -66,6 +66,7 @@ import com.kgps.result.LedgerDatabase
 import com.kgps.result.LedgerEngine
 import com.kgps.result.LedgerLocalStore
 import com.kgps.result.LedgerStaffMember
+import com.kgps.result.LedgerTemplateKind
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.cloud.SchoolWorkspace
@@ -219,42 +220,74 @@ fun LedgerRootScreen(
     }
 
     if (activeBook != null) {
-        LedgerBookDetailScreen(
-            book = activeBook,
-            students = students,
-            settings = settings,
-            allTeachersAndStaff = allTeachersAndStaff,
-            onUpdateBook = { updated ->
-                saveDb(db.copy(books = db.books.map { if (it.id == updated.id) updated else it }))
-            },
-            onDuplicateBook = { src ->
-                val copy = src.copy(
-                    id = "bk_${UUID.randomUUID().toString().replace("-", "").take(10)}",
-                    title = "${src.title} (কপি)",
-                    entries = emptyList(),
-                    locked = false,
-                    archived = false,
-                    createdAtMs = System.currentTimeMillis(),
-                    updatedAtMs = System.currentTimeMillis()
-                )
-                saveDb(db.copy(books = listOf(copy) + db.books))
-                activeBookId = copy.id
-                onShowMessage("নতুন কপি তৈরি হয়েছে (খালি এন্ট্রিসহ)")
-            },
-            onRolloverBook = { nextYearBook ->
-                saveDb(db.copy(books = listOf(nextYearBook) + db.books))
-                activeBookId = nextYearBook.id
-                onShowMessage("নতুন বছরের হিসাব-বই তৈরি হয়েছে")
-            },
-            onDeleteBook = { target ->
-                saveDb(db.copy(books = db.books.filterNot { it.id == target.id }))
-                activeBookId = null
-                onShowMessage("'${target.title}' মুছে ফেলা হয়েছে")
-            },
-            onOpenStaffDirectory = { showStaffDirectory = true },
-            onShowMessage = onShowMessage,
-            onBack = { activeBookId = null }
-        )
+        if (activeBook.templateKind == LedgerTemplateKind.SHARED_BILL) {
+            LedgerSharedBillScreen(
+                book = activeBook,
+                settings = settings,
+                allTeachersAndStaff = allTeachersAndStaff,
+                onUpdateBook = { updated ->
+                    saveDb(db.copy(books = db.books.map { if (it.id == updated.id) updated else it }))
+                },
+                onDuplicateBook = { src ->
+                    val copy = src.copy(
+                        id = "bk_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+                        title = "${src.title} (কপি)",
+                        locked = false,
+                        archived = false,
+                        createdAtMs = System.currentTimeMillis(),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                    saveDb(db.copy(books = listOf(copy) + db.books))
+                    activeBookId = copy.id
+                    onShowMessage("নতুন কপি তৈরি হয়েছে")
+                },
+                onDeleteBook = { target ->
+                    saveDb(db.copy(books = db.books.filterNot { it.id == target.id }))
+                    activeBookId = null
+                    onShowMessage("'${target.title}' মুছে ফেলা হয়েছে")
+                },
+                onOpenStaffDirectory = { showStaffDirectory = true },
+                onShowMessage = onShowMessage,
+                onBack = { activeBookId = null }
+            )
+        } else {
+            LedgerBookDetailScreen(
+                book = activeBook,
+                students = students,
+                settings = settings,
+                allTeachersAndStaff = allTeachersAndStaff,
+                onUpdateBook = { updated ->
+                    saveDb(db.copy(books = db.books.map { if (it.id == updated.id) updated else it }))
+                },
+                onDuplicateBook = { src ->
+                    val copy = src.copy(
+                        id = "bk_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+                        title = "${src.title} (কপি)",
+                        entries = emptyList(),
+                        locked = false,
+                        archived = false,
+                        createdAtMs = System.currentTimeMillis(),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                    saveDb(db.copy(books = listOf(copy) + db.books))
+                    activeBookId = copy.id
+                    onShowMessage("নতুন কপি তৈরি হয়েছে (খালি এন্ট্রিসহ)")
+                },
+                onRolloverBook = { nextYearBook ->
+                    saveDb(db.copy(books = listOf(nextYearBook) + db.books))
+                    activeBookId = nextYearBook.id
+                    onShowMessage("নতুন বছরের হিসাব-বই তৈরি হয়েছে")
+                },
+                onDeleteBook = { target ->
+                    saveDb(db.copy(books = db.books.filterNot { it.id == target.id }))
+                    activeBookId = null
+                    onShowMessage("'${target.title}' মুছে ফেলা হয়েছে")
+                },
+                onOpenStaffDirectory = { showStaffDirectory = true },
+                onShowMessage = onShowMessage,
+                onBack = { activeBookId = null }
+            )
+        }
     } else {
         LedgerHubScreen(
             db = db,
@@ -450,25 +483,33 @@ private fun LedgerHubScreen(
                     }
                 }
 
-                // সার্চ
+                // সার্চ ও ফিল্টার Dropdown
                 item {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("হিসাব-বই খুঁজুন…") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                // ফিল্টার চিপ
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item { FilterChip(selected = filterMode == 0, onClick = { filterMode = 0 }, label = { Text("চালু (${LedgerEngine.toBnDigits(activeCount.toString())})") }) }
-                        item { FilterChip(selected = filterMode == 1, onClick = { filterMode = 1 }, label = { Text("সব (${LedgerEngine.toBnDigits(db.books.size.toString())})") }) }
-                        item { FilterChip(selected = filterMode == 2, onClick = { filterMode = 2 }, label = { Text("আর্কাইভ (${LedgerEngine.toBnDigits(db.books.count { it.archived }.toString())})") }) }
+                    val filterOpts = remember(activeCount, db.books.size) {
+                        listOf(
+                            0 to "চালু (${LedgerEngine.toBnDigits(activeCount.toString())})",
+                            1 to "সব (${LedgerEngine.toBnDigits(db.books.size.toString())})",
+                            2 to "আর্কাইভ (${LedgerEngine.toBnDigits(db.books.count { it.archived }.toString())})"
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("হিসাব-বই খুঁজুন…", fontSize = 12.5.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1.35f)
+                        )
+                        LedgerSelectDropdown(
+                            label = "দেখান",
+                            options = filterOpts,
+                            selectedOption = filterOpts.firstOrNull { it.first == filterMode },
+                            optionLabel = { it.second },
+                            onSelect = { filterMode = it.first },
+                            modifier = Modifier.weight(0.95f)
+                        )
                     }
                 }
 
@@ -536,17 +577,24 @@ private fun LedgerHubScreen(
                                             Icon(Icons.Rounded.Lock, contentDescription = "লকড", tint = AmberNotice, modifier = Modifier.size(14.dp))
                                         }
                                     }
+                                    val isSharedBill = book.templateKind == LedgerTemplateKind.SHARED_BILL
+                                    val latestMonth = if (isSharedBill) book.sharedBillMonths.lastOrNull() else null
+                                    val unpaidToShow = if (isSharedBill) latestMonth?.unpaidMemberCount ?: 0 else summary.unpaidCount
                                     Text(
-                                        "${book.templateKind.shortTitleBn} · ${book.academicYear} · ${LedgerEngine.toBnDigits(summary.entryCount.toString())} এন্ট্রি",
+                                        if (isSharedBill) {
+                                            "${latestMonth?.monthLabel ?: "যৌথ বিল"} · ${LedgerEngine.toBnDigits((latestMonth?.rows?.size ?: 0).toString())} জন · ${LedgerEngine.toBnDigits(book.sharedBillMonths.size.toString())} মাস"
+                                        } else {
+                                            "${book.templateKind.shortTitleBn} · ${book.academicYear} · ${LedgerEngine.toBnDigits(summary.entryCount.toString())} এন্ট্রি"
+                                        },
                                         fontSize = 11.sp,
                                         color = SlateMuted
                                     )
-                                    if (summary.unpaidCount > 0 || summary.lowStockCount > 0) {
+                                    if (unpaidToShow > 0 || summary.lowStockCount > 0) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            if (summary.unpaidCount > 0) {
+                                            if (unpaidToShow > 0) {
                                                 Surface(color = AmberBg, border = BorderStroke(1.dp, AmberBorder), shape = RoundedCornerShape(6.dp)) {
                                                     Text(
-                                                        "বাকি ${LedgerEngine.toBnDigits(summary.unpaidCount.toString())} জন",
+                                                        "বাকি ${LedgerEngine.toBnDigits(unpaidToShow.toString())} জন",
                                                         fontSize = 9.5.sp, color = AmberNotice, fontWeight = FontWeight.SemiBold,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                     )
@@ -568,13 +616,17 @@ private fun LedgerHubScreen(
                                     }
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
+                                    val isSharedBill = book.templateKind == LedgerTemplateKind.SHARED_BILL
+                                    val latestMonth = if (isSharedBill) book.sharedBillMonths.lastOrNull() else null
                                     val highlightMinor = when {
+                                        isSharedBill -> latestMonth?.totalNewBalanceMinor ?: 0L
                                         book.balanceMode != LedgerBalanceMode.NONE -> summary.closingBalanceMinor
                                         book.dueFormulaFieldId.isNotBlank() -> summary.totalIncomeMinor
                                         summary.totalExpenseMinor > 0L -> summary.totalExpenseMinor
                                         else -> summary.totalIncomeMinor
                                     }
                                     val highlightLabel = when {
+                                        isSharedBill -> "ব্যালান্স"
                                         book.balanceMode == LedgerBalanceMode.STOCK_FLOW -> "স্টক"
                                         book.balanceMode == LedgerBalanceMode.MONEY_FLOW -> "জের"
                                         book.dueFormulaFieldId.isNotBlank() -> "আদায়"

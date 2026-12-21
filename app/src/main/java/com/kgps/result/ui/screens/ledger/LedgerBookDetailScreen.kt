@@ -535,15 +535,27 @@ fun LedgerBookDetailScreen(
                 }
             }
 
-            // তারিখ রেঞ্জ ফিল্টার (সব ট্যাবেই কার্যকর)
+            // তারিখ রেঞ্জ ফিল্টার (Dropdown — সব ট্যাবেই কার্যকর)
             if (book.dateFieldId.isNotBlank()) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(LedgerDatePreset.entries) { preset ->
-                            FilterChip(
-                                selected = datePreset == preset,
-                                onClick = { datePreset = preset },
-                                label = { Text(preset.labelBn, fontSize = 11.sp) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LedgerSelectDropdown(
+                            label = "তারিখ রেঞ্জ",
+                            options = LedgerDatePreset.entries,
+                            selectedOption = datePreset,
+                            optionLabel = { it.labelBn },
+                            onSelect = { datePreset = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selectedTab != 2 && book.categories.isNotEmpty()) {
+                            val catOpts = remember(book.categories) { listOf<String?>(null) + book.categories }
+                            LedgerSelectDropdown(
+                                label = "খাত ফিল্টার",
+                                options = catOpts,
+                                selectedOption = selectedCategory,
+                                optionLabel = { it ?: "সব খাত" },
+                                onSelect = { selectedCategory = it },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -605,29 +617,24 @@ fun LedgerBookDetailScreen(
                             }
                         }
                     }
-                    if (book.categories.isNotEmpty() || book.dueFormulaFieldId.isNotBlank() || book.paidFieldId.isNotBlank()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (book.dueFormulaFieldId.isNotBlank() || book.paidFieldId.isNotBlank()) {
-                                item {
-                                    FilterChip(
-                                        selected = onlyUnpaidFilter,
-                                        onClick = { onlyUnpaidFilter = !onlyUnpaidFilter },
-                                        label = { Text("শুধু বাকি", fontSize = 11.sp) }
-                                    )
-                                }
-                            }
-                            item {
-                                FilterChip(
-                                    selected = selectedCategory == null,
-                                    onClick = { selectedCategory = null },
-                                    label = { Text("সব খাত", fontSize = 11.sp) }
+                    if (book.dueFormulaFieldId.isNotBlank() || book.paidFieldId.isNotBlank() || (book.dateFieldId.isBlank() && book.categories.isNotEmpty())) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (book.dateFieldId.isBlank() && book.categories.isNotEmpty()) {
+                                val catOpts = remember(book.categories) { listOf<String?>(null) + book.categories }
+                                LedgerSelectDropdown(
+                                    label = "খাত ফিল্টার",
+                                    options = catOpts,
+                                    selectedOption = selectedCategory,
+                                    optionLabel = { it ?: "সব খাত" },
+                                    onSelect = { selectedCategory = it },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            items(book.categories) { cat ->
+                            if (book.dueFormulaFieldId.isNotBlank() || book.paidFieldId.isNotBlank()) {
                                 FilterChip(
-                                    selected = selectedCategory == cat,
-                                    onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                                    label = { Text(cat, fontSize = 11.sp) }
+                                    selected = onlyUnpaidFilter,
+                                    onClick = { onlyUnpaidFilter = !onlyUnpaidFilter },
+                                    label = { Text("শুধু বাকি", fontSize = 11.sp) }
                                 )
                             }
                         }
@@ -952,9 +959,18 @@ private fun LedgerCardListView(
                         }
                     }
 
-                    // কিস্তি ও রসিদ ছবি ব্যাজ
-                    if (row.entry.receiptPaths.isNotEmpty() || row.entry.installments.isNotEmpty()) {
+                    // আইটেম ফর্দ, কিস্তি ও রসিদ ছবি ব্যাজ
+                    if (row.entry.lineItems.isNotEmpty() || row.entry.receiptPaths.isNotEmpty() || row.entry.installments.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (row.entry.lineItems.isNotEmpty()) {
+                                Surface(color = TealSoft, shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        "আইটেম ${LedgerEngine.toBnDigits(row.entry.lineItems.size.toString())}টি · মোট ${LedgerEngine.formatMoneyBn(row.entry.lineItemsTotalMinor, book.unitLabel)}",
+                                        fontSize = 10.sp, color = TealDark, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             if (row.entry.installments.isNotEmpty()) {
                                 Surface(color = TealSoft, shape = RoundedCornerShape(6.dp)) {
                                     Text(

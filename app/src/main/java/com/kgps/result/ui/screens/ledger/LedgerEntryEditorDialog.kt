@@ -81,7 +81,9 @@ import com.kgps.result.LedgerEngine
 import com.kgps.result.LedgerEntry
 import com.kgps.result.LedgerFieldType
 import com.kgps.result.LedgerInstallment
+import com.kgps.result.LedgerLineItem
 import com.kgps.result.LedgerLocalStore
+import com.kgps.result.LedgerTemplateKind
 import com.kgps.result.LedgerTemplates
 import com.kgps.result.LinkedTeacherOption
 import com.kgps.result.Settings
@@ -126,6 +128,24 @@ fun LedgerEntryEditorDialog(
     }
     var installments by remember(book.id, existingEntry?.id) {
         mutableStateOf(existingEntry?.installments.orEmpty())
+    }
+    var lineItems by remember(book.id, existingEntry?.id) {
+        mutableStateOf(existingEntry?.lineItems.orEmpty())
+    }
+    var lineItemLabelDraft by remember { mutableStateOf("") }
+    var lineItemAmountDraft by remember { mutableStateOf("") }
+    val numericTargetFields = remember(book.fields) {
+        book.fields.filter { it.type.isMoneyLike || it.type == LedgerFieldType.NUMBER }
+    }
+    var lineItemTargetFieldId by remember(book.id) {
+        mutableStateOf(
+            book.expenseFieldId.takeIf { id -> numericTargetFields.any { it.id == id } }
+                ?: book.incomeFieldId.takeIf { id -> numericTargetFields.any { it.id == id } }
+                ?: numericTargetFields.firstOrNull()?.id.orEmpty()
+        )
+    }
+    var showLineItemsSection by remember(book.id, existingEntry?.id) {
+        mutableStateOf(book.templateKind == LedgerTemplateKind.ITEMIZED_TOTAL || !existingEntry?.lineItems.isNullOrEmpty())
     }
     var pendingCamFile by remember { mutableStateOf<File?>(null) }
     var previewPhotoPath by remember { mutableStateOf<String?>(null) }
@@ -286,31 +306,25 @@ fun LedgerEntryEditorDialog(
                             }
 
                             LedgerFieldType.CATEGORY -> {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(field.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        book.categories.forEach { cat ->
-                                            val sel = values[field.id] == cat
-                                            FilterChip(selected = sel, onClick = { values[field.id] = if (sel) "" else cat }, label = { Text(cat, fontSize = 11.5.sp) })
-                                        }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        OutlinedTextField(
-                                            value = newCategoryInput,
-                                            onValueChange = { newCategoryInput = it },
-                                            placeholder = { Text("নতুন খাত লিখুন…", fontSize = 12.sp) },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    LedgerEditableDropdown(
+                                        label = field.label,
+                                        value = values[field.id].orEmpty(),
+                                        options = book.categories,
+                                        onValueChange = { values[field.id] = it },
+                                        placeholder = "খাত বাছাই করুন বা লিখুন",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    val typedCat = values[field.id].orEmpty().trim()
+                                    if (typedCat.isNotBlank() && typedCat !in book.categories) {
                                         OutlinedButton(
-                                            onClick = {
-                                                val clean = newCategoryInput.trim()
-                                                if (clean.isNotBlank()) {
-                                                    onAddCategory(clean); values[field.id] = clean; newCategoryInput = ""
-                                                }
-                                            },
+                                            onClick = { onAddCategory(typedCat) },
                                             modifier = Modifier.heightIn(min = 48.dp)
-                                        ) { Text("যোগ") }
+                                        ) { Text("সেভ", fontSize = 11.5.sp) }
                                     }
                                 }
                             }
@@ -354,12 +368,15 @@ fun LedgerEntryEditorDialog(
                                                     singleLine = true,
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
-                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                    item { FilterChip(selected = studentClassFilter == null, onClick = { studentClassFilter = null }, label = { Text("সব", fontSize = 10.5.sp) }) }
-                                                    items(clsIds) { cid ->
-                                                        FilterChip(selected = studentClassFilter == cid, onClick = { studentClassFilter = cid }, label = { Text(classNameBn(cid, settings), fontSize = 10.5.sp) })
-                                                    }
-                                                }
+                                                val classOptions = remember(clsIds, settings) { listOf<Int?>(null) + clsIds }
+                                                LedgerSelectDropdown(
+                                                    label = "শ্রেণি ফিল্টার",
+                                                    options = classOptions,
+                                                    selectedOption = studentClassFilter,
+                                                    optionLabel = { cid -> if (cid == null) "সব শ্রেণি" else classNameBn(cid, settings) },
+                                                    onSelect = { studentClassFilter = it },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
                                                 val matches = remember(students, studentQuery, studentClassFilter) {
                                                     val q = studentQuery.trim().lowercase()
                                                     val qd = LedgerEngine.normalizeDigits(q)
@@ -424,14 +441,19 @@ fun LedgerEntryEditorDialog(
                                                     singleLine = true,
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
-                                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                    FilterChip(selected = personTabFilter == 0, onClick = { personTabFilter = 0 }, label = { Text("সব", fontSize = 10.5.sp) })
-                                                    FilterChip(selected = personTabFilter == 1, onClick = { personTabFilter = 1 }, label = { Text("শিক্ষক", fontSize = 10.5.sp) })
-                                                    FilterChip(selected = personTabFilter == 2, onClick = { personTabFilter = 2 }, label = { Text("কর্মচারী", fontSize = 10.5.sp) })
-                                                    Spacer(Modifier.weight(1f))
-                                                    OutlinedButton(onClick = onOpenStaffDirectory, modifier = Modifier.heightIn(min = 38.dp)) {
-                                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                        Text("যোগ", fontSize = 10.5.sp)
+                                                val tabOpts = remember { listOf(0 to "সবাই", 1 to "শিক্ষক", 2 to "কর্মচারী/কর্মকর্তা") }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    LedgerSelectDropdown(
+                                                        label = "ধরন",
+                                                        options = tabOpts,
+                                                        selectedOption = tabOpts.firstOrNull { it.first == personTabFilter },
+                                                        optionLabel = { it.second },
+                                                        onSelect = { personTabFilter = it.first },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    OutlinedButton(onClick = onOpenStaffDirectory, modifier = Modifier.heightIn(min = 48.dp)) {
+                                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Text("যোগ", fontSize = 11.sp)
                                                     }
                                                 }
                                                 if (personQuery.isNotBlank()) {
@@ -521,6 +543,137 @@ fun LedgerEntryEditorDialog(
                                     label = { Text(field.label) },
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                            }
+                        }
+                    }
+
+                    // একাধিক আইটেম / ভ্যালু লিখে নিচে মোট হিসাব
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "একাধিক ভ্যালু / ফর্দ ও মোট (${LedgerEngine.toBnDigits(lineItems.size.toString())})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = TealDark
+                        )
+                        OutlinedButton(
+                            onClick = { showLineItemsSection = !showLineItemsSection },
+                            modifier = Modifier.heightIn(min = 40.dp).testTag("ledger_toggle_line_items_btn")
+                        ) {
+                            Text(if (showLineItemsSection) "লুকান" else "+ তালিকা", fontSize = 11.sp)
+                        }
+                    }
+                    if (showLineItemsSection) {
+                        val lineTotalMinor = lineItems.sumOf { it.effectiveAmountMinor }
+                        Surface(
+                            color = SlateBg,
+                            border = BorderStroke(1.dp, SlateOutline),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = lineItemLabelDraft,
+                                        onValueChange = { lineItemLabelDraft = it },
+                                        placeholder = { Text("আইটেম/বিবরণ", fontSize = 11.5.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1.2f)
+                                    )
+                                    OutlinedTextField(
+                                        value = lineItemAmountDraft,
+                                        onValueChange = { lineItemAmountDraft = it },
+                                        placeholder = { Text("মান / 5*40", fontSize = 11.5.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(0.9f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            val amt = LedgerEngine.parseMoneyMinor(lineItemAmountDraft)
+                                            val lbl = lineItemLabelDraft.trim().ifBlank { "আইটেম ${LedgerEngine.toBnDigits((lineItems.size + 1).toString())}" }
+                                            if (amt != 0L) {
+                                                val nextItems = lineItems + LedgerLineItem(label = lbl, amountMinor = amt)
+                                                lineItems = nextItems
+                                                if (book.templateKind == LedgerTemplateKind.ITEMIZED_TOTAL && lineItemTargetFieldId.isNotBlank()) {
+                                                    values[lineItemTargetFieldId] = LedgerEngine.formatAmountRaw(nextItems.sumOf { it.effectiveAmountMinor })
+                                                }
+                                                lineItemLabelDraft = ""
+                                                lineItemAmountDraft = ""
+                                            }
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("ledger_add_line_item_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = "যোগ করুন", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                lineItems.forEachIndexed { idx, li ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "${LedgerEngine.toBnDigits((idx + 1).toString())}. ${li.label}",
+                                            fontSize = 12.sp, color = SlateText, modifier = Modifier.weight(1f),
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            LedgerEngine.formatMoneyBn(li.effectiveAmountMinor, book.unitLabel),
+                                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TealDark
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                val nextItems = lineItems.filterNot { it.id == li.id }
+                                                lineItems = nextItems
+                                                if (book.templateKind == LedgerTemplateKind.ITEMIZED_TOTAL && lineItemTargetFieldId.isNotBlank()) {
+                                                    values[lineItemTargetFieldId] = LedgerEngine.formatAmountRaw(nextItems.sumOf { it.effectiveAmountMinor })
+                                                }
+                                            },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "মুছুন", tint = RoseDanger, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                                if (lineItems.isNotEmpty()) {
+                                    HorizontalDivider()
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("নিচে মোট", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = TealDark)
+                                        Text(
+                                            LedgerEngine.formatMoneyBn(lineTotalMinor, book.unitLabel),
+                                            fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = TealDark
+                                        )
+                                    }
+                                    Text(
+                                        LedgerEngine.amountInWordsBn(lineTotalMinor, book.unitLabel),
+                                        fontSize = 10.5.sp, color = SlateMuted
+                                    )
+                                    if (numericTargetFields.isNotEmpty()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            if (numericTargetFields.size > 1) {
+                                                LedgerSelectDropdown(
+                                                    label = "কোন কলামে বসবে",
+                                                    options = numericTargetFields,
+                                                    selectedOption = numericTargetFields.firstOrNull { it.id == lineItemTargetFieldId },
+                                                    optionLabel = { it.label },
+                                                    onSelect = { lineItemTargetFieldId = it.id },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (lineItemTargetFieldId.isNotBlank()) {
+                                                        values[lineItemTargetFieldId] = LedgerEngine.formatAmountRaw(lineTotalMinor)
+                                                    }
+                                                },
+                                                modifier = Modifier.heightIn(min = 46.dp)
+                                            ) { Text("মোট বসান", fontSize = 11.5.sp) }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -649,6 +802,7 @@ fun LedgerEntryEditorDialog(
                                     values = normalizedVals,
                                     receiptPaths = receiptPaths,
                                     installments = installments,
+                                    lineItems = lineItems,
                                     createdAtMs = existingEntry?.createdAtMs ?: System.currentTimeMillis(),
                                     updatedAtMs = System.currentTimeMillis()
                                 )

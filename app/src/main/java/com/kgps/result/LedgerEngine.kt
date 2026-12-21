@@ -660,6 +660,144 @@ object LedgerEngine {
         } else safe
     }
 
+    val BANGLA_MONTHS = listOf(
+        "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+        "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
+    )
+
+    fun currentBanglaMonthName(nowMs: Long = System.currentTimeMillis()): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        return BANGLA_MONTHS.getOrElse(cal.get(Calendar.MONTH)) { "জানুয়ারি" }
+    }
+
+    fun nextBanglaMonthName(currentLabel: String): String {
+        val idx = BANGLA_MONTHS.indexOfFirst { currentLabel.trim().startsWith(it) }
+        return if (idx >= 0) BANGLA_MONTHS[(idx + 1) % 12] else currentBanglaMonthName()
+    }
+
+    /**
+     * মোট বিল সবার মাঝে ভাগ করে — বিলদাতার (যেমন হেড ম্যাডাম) জন্য আলাদা/বেশি ভাগ রাখা যাবে।
+     * উদাহরণ: মোট ৫০০, ম্যাডাম ৮০, বাকি ৭ জন = (৫০০ - ৮০) / ৭ = ৬০ করে।
+     * দশমিক/ভাগশেষ থাকলে তা বিলদাতার সারিতে সমন্বয় করে মোট EXACT রাখা হয়।
+     */
+    fun splitSharedBill(
+        rows: List<SharedBillMemberRow>,
+        totalBillMinor: Long,
+        payerRowId: String?,
+        customPayerShareMinor: Long?
+    ): List<SharedBillMemberRow> {
+        if (rows.isEmpty() || totalBillMinor <= 0L) return rows
+        val payerIndex = if (!payerRowId.isNullOrBlank()) rows.indexOfFirst { it.id == payerRowId } else -1
+        if (payerIndex >= 0 && customPayerShareMinor != null && customPayerShareMinor >= 0L && rows.size > 1) {
+            val remaining = (totalBillMinor - customPayerShareMinor).coerceAtLeast(0L)
+            val otherCount = rows.size - 1
+            // পূর্ণ টাকায় ভাগ করলে দেখতে সুন্দর হয় (যেমন ৬০, ৬০, ৬০); পয়সা থাকলে তাও ঠিক থাকে
+            val eachWhole = (remaining / 100L) / otherCount
+            val exactWholeCheck = eachWhole * otherCount * 100L == remaining
+            val eachShare = if (exactWholeCheck) eachWhole * 100L else remaining / otherCount
+            val totalOthers = eachShare * otherCount
+            val payerShare = totalBillMinor - totalOthers
+            return rows.mapIndexed { idx, row ->
+                row.copy(shareMinor = if (idx == payerIndex) payerShare else eachShare)
+            }
+        }
+        val count = rows.size
+        val eachWhole = (totalBillMinor / 100L) / count
+        val exactWholeCheck = eachWhole * count * 100L == totalBillMinor
+        val eachShare = if (exactWholeCheck) eachWhole * 100L else totalBillMinor / count
+        val remainder = totalBillMinor - eachShare * count
+        val adjustIdx = if (payerIndex >= 0) payerIndex else 0
+        return rows.mapIndexed { idx, row ->
+            row.copy(shareMinor = if (idx == adjustIdx) eachShare + remainder else eachShare)
+        }
+    }
+
+    /**
+     * আগের মাসের 'নতুন ব্যালান্স' কে নতুন মাসের 'আগের ব্যালান্স' হিসেবে নিয়ে নতুন মাস তৈরি করে।
+     * বিলদাতা, মোট বিল এবং সবার ভাগের পরিমাণ (যেমন ম্যাডাম ৮০, বাকিরা ৬০) বহাল থাকে।
+     */
+    fun rolloverSharedBillNextMonth(
+        source: SharedBillMonth,
+        nextMonthLabel: String = nextBanglaMonthName(source.monthLabel),
+        dateLabel: String = LedgerTemplates.todayIso()
+    ): SharedBillMonth = SharedBillMonth(
+        monthLabel = nextMonthLabel,
+        dateLabel = dateLabel,
+        payerName = source.payerName,
+        payerPersonId = source.payerPersonId,
+        totalBillMinor = source.totalBillMinor,
+        settledToPayerMinor = 0L,
+        autoSettleToCollected = source.autoSettleToCollected,
+        note = "",
+        rows = source.rows.map { r ->
+            SharedBillMemberRow(
+                personId = r.personId,
+                name = r.name,
+                prevBalanceMinor = r.newBalanceMinor,
+                paidMinor = 0L,
+                shareMinor = r.shareMinor
+            )
+        }
+    )
+
+    fun exportSharedBillCsv(book: LedgerBook, month: SharedBillMonth): String {
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.appendLine("${csvCell(book.title)},${csvCell(month.monthLabel)},${csvCell(month.dateLabel)}")
+        sb.appendLine(listOf("নাম", "আগের ব্যালান্স", "এই মাসে দিয়েছি", "এই মাসের ভাগ", "নতুন ব্যালান্স").joinToString(",") { csvCell(it) })
+        month.rows.forEach { r ->
+            sb.appendLine(
+                listOf(
+                    r.name,
+                    formatAmountRaw(r.prevBalanceMinor),
+                    if (r.paidMinor == 0L) "" else formatAmountRaw(r.paidMinor),
+                    if (r.shareMinor == 0L) "" else formatAmountRaw(r.shareMinor),
+                    formatAmountRaw(r.newBalanceMinor)
+                ).joinToString(",") { csvCell(it) }
+            )
+        }
+        sb.appendLine(
+            listOf(
+                "মোট",
+                formatAmountRaw(month.totalPrevBalanceMinor),
+                formatAmountRaw(month.totalPaidMinor),
+                formatAmountRaw(month.totalShareMinor),
+                formatAmountRaw(month.totalNewBalanceMinor)
+            ).joinToString(",") { csvCell(it) }
+        )
+        sb.appendLine(
+            listOf(
+                "To ${month.payerName}",
+                "",
+                formatAmountRaw(month.effectiveSettledToPayerMinor),
+                "দেয়া বাকি",
+                formatAmountRaw(month.remainingToPayerMinor)
+            ).joinToString(",") { csvCell(it) }
+        )
+        return sb.toString()
+    }
+
+    fun buildSharedBillReminderBn(
+        schoolName: String,
+        bookTitle: String,
+        month: SharedBillMonth,
+        member: SharedBillMemberRow,
+        unitLabel: String = "৳"
+    ): String = buildString {
+        appendLine("আসসালামু আলাইকুম,")
+        appendLine("$schoolName — $bookTitle (${month.monthLabel})")
+        appendLine("নাম: ${member.name}")
+        appendLine("আগের ব্যালান্স: ${formatMoneyBn(member.prevBalanceMinor, unitLabel)}")
+        appendLine("এই মাসের ভাগ: ${formatMoneyBn(member.shareMinor, unitLabel)}")
+        appendLine("এই মাসে দিয়েছেন: ${formatMoneyBn(member.paidMinor, unitLabel)}")
+        if (member.newBalanceMinor < 0L) {
+            appendLine("বর্তমান বাকি: ${formatMoneyBn(-member.newBalanceMinor, unitLabel)}")
+            append("বিল পরিশোধকারী (${month.payerName}) কে বাকি টাকা পরিশোধ করার অনুরোধ রইল। ধন্যবাদ।")
+        } else {
+            append("নতুন ব্যালান্স: ${formatMoneyBn(member.newBalanceMinor, unitLabel)}। ধন্যবাদ।")
+        }
+    }
+
     private class SafeFormulaParser(
         private val input: String,
         private val variables: Map<String, Double>

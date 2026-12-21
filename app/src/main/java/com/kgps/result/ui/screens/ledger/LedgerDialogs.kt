@@ -312,16 +312,14 @@ fun LedgerColumnsEditorDialog(
                         )
                     }
 
-                    Text("চলমান জের মোড", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SlateText)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LedgerBalanceMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = balanceMode == mode,
-                                onClick = { balanceMode = mode },
-                                label = { Text(mode.labelBn, fontSize = 11.sp) }
-                            )
-                        }
-                    }
+                    LedgerSelectDropdown(
+                        label = "চলমান জের মোড",
+                        options = LedgerBalanceMode.entries,
+                        selectedOption = balanceMode,
+                        optionLabel = { it.labelBn },
+                        onSelect = { balanceMode = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     HorizontalDivider()
 
@@ -372,22 +370,22 @@ fun LedgerColumnsEditorDialog(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 if (isNew) {
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        LedgerFieldType.entries.forEach { t ->
-                                            FilterChip(
-                                                selected = fieldTypeDraft == t,
-                                                onClick = {
-                                                    fieldTypeDraft = t
-                                                    fieldSummaryDraft = when (t) {
-                                                        LedgerFieldType.NUMBER, LedgerFieldType.MONEY, LedgerFieldType.INCOME, LedgerFieldType.EXPENSE, LedgerFieldType.FORMULA -> LedgerSummaryMode.SUM
-                                                        LedgerFieldType.BOOLEAN -> LedgerSummaryMode.COUNT_TRUE
-                                                        else -> LedgerSummaryMode.NONE
-                                                    }
-                                                },
-                                                label = { Text(t.labelBn, fontSize = 10.5.sp) }
-                                            )
-                                        }
-                                    }
+                                    LedgerSelectDropdown(
+                                        label = "কলামের ধরন",
+                                        options = LedgerFieldType.entries,
+                                        selectedOption = fieldTypeDraft,
+                                        optionLabel = { it.labelBn },
+                                        supportingText = { it.hintBn },
+                                        onSelect = { t ->
+                                            fieldTypeDraft = t
+                                            fieldSummaryDraft = when (t) {
+                                                LedgerFieldType.NUMBER, LedgerFieldType.MONEY, LedgerFieldType.INCOME, LedgerFieldType.EXPENSE, LedgerFieldType.FORMULA -> LedgerSummaryMode.SUM
+                                                LedgerFieldType.BOOLEAN -> LedgerSummaryMode.COUNT_TRUE
+                                                else -> LedgerSummaryMode.NONE
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                                 if (fieldTypeDraft == LedgerFieldType.FORMULA) {
                                     Text("ফর্মুলা বানাতে নিচের কলাম ও চিহ্নে ট্যাপ করুন:", fontSize = 11.sp, color = TealDark, fontWeight = FontWeight.SemiBold)
@@ -421,16 +419,14 @@ fun LedgerColumnsEditorDialog(
                                         Switch(checked = fieldMoneyFmtDraft, onCheckedChange = { fieldMoneyFmtDraft = it })
                                     }
                                 }
-                                Text("নিচের মোট সারিতে:", fontSize = 11.sp, color = SlateMuted)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    LedgerSummaryMode.entries.forEach { sm ->
-                                        FilterChip(
-                                            selected = fieldSummaryDraft == sm,
-                                            onClick = { fieldSummaryDraft = sm },
-                                            label = { Text(sm.labelBn, fontSize = 10.5.sp) }
-                                        )
-                                    }
-                                }
+                                LedgerSelectDropdown(
+                                    label = "নিচের মোট সারিতে",
+                                    options = LedgerSummaryMode.entries,
+                                    selectedOption = fieldSummaryDraft,
+                                    optionLabel = { it.labelBn },
+                                    onSelect = { fieldSummaryDraft = it },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 formulaError?.let { Text(it, color = RoseDanger, fontSize = 11.sp) }
                                 Button(
                                     onClick = {
@@ -683,22 +679,14 @@ fun LedgerStaffDirectoryDialog(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("ledger_staff_name_input")
                             )
-                            OutlinedTextField(
+                            LedgerEditableDropdown(
+                                label = "পদবি / ধরন",
                                 value = designation,
+                                options = designationPresets,
                                 onValueChange = { designation = it },
-                                label = { Text("পদবি / ধরন") },
-                                singleLine = true,
+                                placeholder = "পদবি বাছাই করুন বা লিখুন",
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                designationPresets.forEach { preset ->
-                                    FilterChip(
-                                        selected = designation == preset,
-                                        onClick = { designation = preset },
-                                        label = { Text(preset, fontSize = 10.5.sp) }
-                                    )
-                                }
-                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = mobile,

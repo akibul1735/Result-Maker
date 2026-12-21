@@ -6,7 +6,9 @@ import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.TableChart
@@ -57,6 +59,8 @@ internal fun ledgerIconFor(kind: LedgerTemplateKind): ImageVector = when (kind) 
     LedgerTemplateKind.BUDGET_ACTUAL -> Icons.Rounded.Assessment
     LedgerTemplateKind.INVENTORY_STOCK -> Icons.Rounded.Inventory2
     LedgerTemplateKind.HONORARIUM_BILL -> Icons.Rounded.ReceiptLong
+    LedgerTemplateKind.SHARED_BILL -> Icons.Rounded.Groups
+    LedgerTemplateKind.ITEMIZED_TOTAL -> Icons.Rounded.PlaylistAddCheck
     LedgerTemplateKind.CUSTOM_BLANK -> Icons.Rounded.TableChart
 }
 
