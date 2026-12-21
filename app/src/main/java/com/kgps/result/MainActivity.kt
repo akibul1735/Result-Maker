@@ -220,6 +220,8 @@ import com.kgps.result.ui.theme.AppThemeMode
 import com.kgps.result.ui.theme.AppThemeState
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.HeroTealGradientColors
+import com.kgps.result.ui.theme.IndigoOffice
+import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.ResultMakerTheme
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
@@ -1544,6 +1546,7 @@ fun ResultMakerWorkspace(
     val isChildSurvey = section == NavSection.CHILD_SURVEY
     val isAttendance = section == NavSection.ATTENDANCE
     val isAgeCalc = section == NavSection.AGE_CALC
+    var ageCalcNumeralMode by rememberSaveable { mutableStateOf(AgeCalcNumeralMode.BENGALI) }
     val secondaryTitle = when {
         isSettings -> if (showCollaborationUi) "সেটিংস, সদস্য ও ব্যাকআপ" else "সেটিংস ও ব্যাকআপ"
         isBlankSheet -> "ফাঁকা ফর্ম / শিট PDF"
@@ -1613,8 +1616,38 @@ fun ResultMakerWorkspace(
                             isMonthlyReturn -> "monthly_return_back_btn"
                             isChildSurvey -> "child_survey_back_btn"
                             isAttendance -> "attendance_back_btn"
+                            isAgeCalc -> "age_calc_back_btn"
                             else -> "settings_back_btn"
                         },
+                        secondaryTrailingAction = if (isAgeCalc) {
+                            {
+                                val isBn = ageCalcNumeralMode == AgeCalcNumeralMode.BENGALI
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable {
+                                            ageCalcNumeralMode = if (isBn) AgeCalcNumeralMode.ENGLISH else AgeCalcNumeralMode.BENGALI
+                                        }
+                                        .testTag("age_calc_numeral_toggle")
+                                ) {
+                                    Surface(
+                                        color = IndigoSoft,
+                                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.45f)),
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isBn) "১২৩ / 123" else "123 / ১২৩",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = IndigoOffice,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else null,
                         onBackFromSecondary = vm::navigateBackFromTool,
                         onBackupNow = vm::backupNowAll,
                         onSyncNow = vm::syncDriveNow,
@@ -2421,7 +2454,8 @@ fun ResultMakerWorkspace(
                                                 )
                                             }
                                         }
-                                    }
+                                    },
+                                    ageCalcNumeralMode = ageCalcNumeralMode
                                 )
 
                                 NavSection.ASSISTANT -> WorkspaceAssistantSection(
@@ -2895,6 +2929,7 @@ private fun ResultMakerTopBar(
     onRelockYear: () -> Unit,
     secondaryTitle: String?,
     secondaryBackTag: String,
+    secondaryTrailingAction: (@Composable () -> Unit)? = null,
     onBackFromSecondary: () -> Unit,
     onBackupNow: () -> Unit,
     onSyncNow: () -> Unit,
@@ -3044,41 +3079,45 @@ private fun ResultMakerTopBar(
                             )
                         }
 
-                        Surface(
-                            onClick = {
-                                if (isViewingArchivedYear) {
-                                    if (isYearEditLocked) onRequestUnlockYear() else onRelockYear()
-                                }
-                            },
-                            enabled = isViewingArchivedYear,
-                            color = yrBg,
-                            border = BorderStroke(1.dp, yrBorder),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .height(24.dp)
-                                .testTag("top_bar_year_badge")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        if (secondaryTrailingAction != null) {
+                            secondaryTrailingAction()
+                        } else {
+                            Surface(
+                                onClick = {
+                                    if (isViewingArchivedYear) {
+                                        if (isYearEditLocked) onRequestUnlockYear() else onRelockYear()
+                                    }
+                                },
+                                enabled = isViewingArchivedYear,
+                                color = yrBg,
+                                border = BorderStroke(1.dp, yrBorder),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .height(24.dp)
+                                    .testTag("top_bar_year_badge")
                             ) {
-                                if (isViewingArchivedYear) {
-                                    Icon(
-                                        imageVector = if (isYearEditLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                        contentDescription = if (isYearEditLocked) "লকড শিক্ষাবর্ষ" else "আনলক করা শিক্ষাবর্ষ",
-                                        tint = yrFg,
-                                        modifier = Modifier.size(11.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isViewingArchivedYear) {
+                                        Icon(
+                                            imageVector = if (isYearEditLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                            contentDescription = if (isYearEditLocked) "লকড শিক্ষাবর্ষ" else "আনলক করা শিক্ষাবর্ষ",
+                                            tint = yrFg,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isArchivedYearUnlocked) "${bn(viewedYear)} · লক" else bn(viewedYear),
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = yrFg,
+                                        maxLines = 1
                                     )
                                 }
-                                Text(
-                                    text = if (isArchivedYearUnlocked) "${bn(viewedYear)} · লক" else bn(viewedYear),
-                                    fontSize = 10.sp,
-                                    lineHeight = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = yrFg,
-                                    maxLines = 1
-                                )
                             }
                         }
                     }
@@ -3614,6 +3653,7 @@ private fun WorkspaceSecondaryToolSection(
     onOpenChildSurveyBirthCertScanner: (((ExtractedBirthCertificate, String, String, Student?) -> Unit) -> Unit)? = null,
     onLaunchAttendancePdf: (AttendancePdfPayload, String) -> Unit = { _, _ -> },
     onEmailAttendancePdf: (AttendancePdfPayload, String) -> Unit = { _, _ -> },
+    ageCalcNumeralMode: AgeCalcNumeralMode = AgeCalcNumeralMode.BENGALI,
     backupStatus: com.kgps.result.backup.AutoBackupStatus = com.kgps.result.backup.AutoBackupStatus()
 ) {
     when (section) {
@@ -4301,6 +4341,7 @@ private fun WorkspaceSecondaryToolSection(
                     students = students,
                     settings = settings,
                     allowedClassIds = permissions.effectiveClasses(activeClassIds(settings)),
+                    numeralMode = ageCalcNumeralMode,
                     onShowMessage = vm::showMessage,
                     onBack = vm::navigateBackFromTool
                 )

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -103,6 +104,9 @@ internal fun AgeDatePickerField(
     numeralMode: AgeCalcNumeralMode,
     accent: Color = TealPrimary,
     testTag: String = "",
+    pickedLabel: String? = null,
+    onPickStudent: (() -> Unit)? = null,
+    studentPickTestTag: String = "",
     onSelect: (SimpleCalendarDate) -> Unit
 ) {
     var showPicker by remember { mutableStateOf(false) }
@@ -121,7 +125,7 @@ internal fun AgeDatePickerField(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 9.dp, end = 2.dp),
+                .padding(start = 8.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -132,23 +136,46 @@ internal fun AgeDatePickerField(
             ) {
                 Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
             Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
+                val topLine = buildString {
+                    append(label)
+                    if (!pickedLabel.isNullOrBlank()) {
+                        append(" · ")
+                        append(pickedLabel)
+                    }
+                    append(" · ")
+                    append(AgeDateCalculatorEngine.weekdayNameBn(date))
+                }
                 Text(
-                    text = "$label · ${AgeDateCalculatorEngine.weekdayNameBn(date)}",
+                    text = topLine,
                     fontSize = 9.5.sp,
-                    color = SlateMuted,
+                    color = if (!pickedLabel.isNullOrBlank()) accent else SlateMuted,
+                    fontWeight = if (!pickedLabel.isNullOrBlank()) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${AgeDateCalculatorEngine.formatDateReadable(date, numeralMode)} (${AgeDateCalculatorEngine.formatDateNumeric(date, numeralMode)})",
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = SlateText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (onPickStudent != null) {
+                IconButton(
+                    onClick = onPickStudent,
+                    modifier = if (studentPickTestTag.isNotEmpty()) Modifier.testTag(studentPickTestTag) else Modifier
+                ) {
+                    Icon(
+                        Icons.Rounded.PersonSearch,
+                        contentDescription = "শিক্ষার্থী বা শিশু বাছুন",
+                        tint = accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             IconButton(onClick = { showManual = true }) {
                 Icon(Icons.Rounded.Edit, contentDescription = "তারিখ লিখুন", tint = accent, modifier = Modifier.size(16.dp))

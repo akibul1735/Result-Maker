@@ -212,6 +212,9 @@ internal fun AgeCalcAgeTab(
                 numeralMode = numeralMode,
                 accent = TealPrimary,
                 testTag = "age_calc_dob_field",
+                pickedLabel = subject.label.takeIf { subject.kind != AgeSubjectKind.CUSTOM },
+                onPickStudent = onPickStudentOrSurvey,
+                studentPickTestTag = "age_calc_dob_pick_student",
                 onSelect = onDobChange
             )
 
@@ -517,16 +520,17 @@ internal fun AgeCalcCompareTab(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("১ম (ক): $labelA", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = TealDark, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                OutlinedButton(
-                    onClick = onPickA,
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("বাছুন", fontSize = 10.5.sp) }
-            }
-            AgeDatePickerField("জন্মতারিখ (ক)", dobA, numeralMode, TealPrimary, "age_calc_cmp_a_date", onDobAChange)
+            AgeDatePickerField(
+                label = "জন্মতারিখ (ক)",
+                date = dobA,
+                numeralMode = numeralMode,
+                accent = TealPrimary,
+                testTag = "age_calc_cmp_a_date",
+                pickedLabel = labelA,
+                onPickStudent = onPickA,
+                studentPickTestTag = "age_calc_cmp_a_pick_student",
+                onSelect = onDobAChange
+            )
 
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
@@ -547,16 +551,17 @@ internal fun AgeCalcCompareTab(
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("২য় (খ): $labelB", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = IndigoOffice, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                OutlinedButton(
-                    onClick = onPickB,
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("বাছুন", fontSize = 10.5.sp) }
-            }
-            AgeDatePickerField("জন্মতারিখ (খ)", dobB, numeralMode, IndigoOffice, "age_calc_cmp_b_date", onDobBChange)
+            AgeDatePickerField(
+                label = "জন্মতারিখ (খ)",
+                date = dobB,
+                numeralMode = numeralMode,
+                accent = IndigoOffice,
+                testTag = "age_calc_cmp_b_date",
+                pickedLabel = labelB,
+                onPickStudent = onPickB,
+                studentPickTestTag = "age_calc_cmp_b_pick_student",
+                onSelect = onDobBChange
+            )
 
             AgeChipRow(
                 items = listOf(

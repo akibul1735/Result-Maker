@@ -79,6 +79,7 @@ fun AgeDateCalculatorScreen(
     students: List<Student>,
     settings: Settings,
     allowedClassIds: List<Int>,
+    numeralMode: AgeCalcNumeralMode = AgeCalcNumeralMode.BENGALI,
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -103,7 +104,6 @@ fun AgeDateCalculatorScreen(
     }
 
     var activeTab by rememberSaveable { mutableStateOf(AgeCalcTab.AGE) }
-    var numeralMode by rememberSaveable { mutableStateOf(AgeCalcNumeralMode.BENGALI) }
     var weekendMode by rememberSaveable { mutableStateOf(AgeCalcWeekendMode.FRI_SAT) }
 
     var surveyRequested by rememberSaveable { mutableStateOf(false) }
@@ -142,10 +142,12 @@ fun AgeDateCalculatorScreen(
     var cmpAsOf by remember { mutableStateOf(today) }
 
     // Diff tab state
+    var diffStartSubject by remember { mutableStateOf(AgeSubjectSelection(kind = AgeSubjectKind.CUSTOM, dob = jan1Cutoff)) }
     var diffStart by remember { mutableStateOf(jan1Cutoff) }
     var diffEnd by remember { mutableStateOf(today) }
 
     // Add/Sub tab state
+    var shiftBaseSubject by remember { mutableStateOf(AgeSubjectSelection(kind = AgeSubjectKind.CUSTOM, dob = today)) }
     var shiftBase by remember { mutableStateOf(today) }
     var shiftSubtract by rememberSaveable { mutableStateOf(false) }
     var shiftY by rememberSaveable { mutableIntStateOf(0) }
@@ -252,20 +254,30 @@ fun AgeDateCalculatorScreen(
                 )
 
                 AgeCalcTab.DIFF -> AgeCalcDiffTab(
+                    startSubject = diffStartSubject,
                     start = diffStart,
                     end = diffEnd,
                     today = today,
                     jan1Cutoff = jan1Cutoff,
                     weekendMode = weekendMode,
                     numeralMode = numeralMode,
-                    onStartChange = { diffStart = it },
+                    onPickStartStudent = { surveyRequested = true; pickerTarget = "diffStart" },
+                    onClearStartSubject = { diffStartSubject = AgeSubjectSelection(kind = AgeSubjectKind.CUSTOM, dob = diffStart) },
+                    onStartChange = {
+                        diffStart = it
+                        diffStartSubject = AgeSubjectSelection(kind = AgeSubjectKind.CUSTOM, dob = it)
+                    },
                     onEndChange = { diffEnd = it },
-                    onSwap = { val t = diffStart; diffStart = diffEnd; diffEnd = t },
+                    onSwap = {
+                        val t = diffStart; diffStart = diffEnd; diffEnd = t
+                        diffStartSubject = AgeSubjectSelection(kind = AgeSubjectKind.CUSTOM, dob = diffStart)
+                    },
                     onWeekendModeChange = { weekendMode = it },
                     onShowMessage = onShowMessage
                 )
 
                 AgeCalcTab.ADD_SUB -> AgeCalcAddSubTab(
+                    baseSubject = shiftBaseSubject,
                     baseDate = shiftBase,
                     today = today,
                     subtract = shiftSubtract,
@@ -274,7 +286,12 @@ fun AgeDateCalculatorScreen(
                     weeks = shiftW,
                     days = shiftD,
                     numeralMode = numeralMode,
-                    onBaseChange = { shiftBase = it },
+                    onPickBaseStudent = { surveyRequested = true; pickerTarget = "shiftBase" },
+                    onClearBaseSubject = { shiftBaseSubject = AgeSubjectSelection(kind = AgeSubjectKind.CUSTOM, dob = shiftBase) },
+                    onBaseChange = {
+                        shiftBase = it
+                        shiftBaseSubject = AgeSubjectSelection(kind = AgeSubjectKind.CUSTOM, dob = it)
+                    },
                     onSubtractChange = { shiftSubtract = it },
                     onValuesChange = { y, m, w, d -> shiftY = y; shiftM = m; shiftW = w; shiftD = d },
                     onShowMessage = onShowMessage
@@ -318,7 +335,7 @@ fun AgeDateCalculatorScreen(
             }
         }
 
-        // Bottom Tab Bar with 5 tabs + integrated ১২৩ / 123 toggle
+        // Bottom Tab Bar with 5 equal-width tabs (১২৩ / 123 toggle lives in top header)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, SlateOutline),
@@ -347,7 +364,7 @@ fun AgeDateCalculatorScreen(
                             .testTag("age_calc_tab_${tab.name.lowercase()}")
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 1.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -360,49 +377,13 @@ fun AgeDateCalculatorScreen(
                             Spacer(Modifier.height(1.dp))
                             Text(
                                 text = tab.labelBn,
-                                fontSize = 9.5.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 color = if (selected) Color.White else SlateText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                }
-
-                // Integrated single-tap ১২৩ ↔ 123 numeral toggle in the tab bar
-                val isBn = numeralMode == AgeCalcNumeralMode.BENGALI
-                Surface(
-                    onClick = {
-                        numeralMode = if (isBn) AgeCalcNumeralMode.ENGLISH else AgeCalcNumeralMode.BENGALI
-                    },
-                    color = IndigoSoft,
-                    border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.45f)),
-                    shape = RoundedCornerShape(9.dp),
-                    modifier = Modifier
-                        .width(48.dp)
-                        .heightIn(min = 48.dp)
-                        .testTag("age_calc_numeral_toggle")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = if (isBn) "১২৩" else "123",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = IndigoOffice,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = if (isBn) "বাংলা" else "Eng",
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = IndigoOffice.copy(alpha = 0.8f),
-                            maxLines = 1
-                        )
                     }
                 }
             }
@@ -413,6 +394,8 @@ fun AgeDateCalculatorScreen(
         val title = when (target) {
             "cmpA" -> "১ম ব্যক্তি বাছুন"
             "cmpB" -> "২য় ব্যক্তি বাছুন"
+            "diffStart" -> "শুরুর তারিখের জন্য শিক্ষার্থী বাছুন"
+            "shiftBase" -> "শুরুর তারিখের জন্য শিক্ষার্থী বাছুন"
             else -> "শিক্ষার্থী বা শিশু বাছুন"
         }
         AgeSubjectPickerDialog(
@@ -439,6 +422,16 @@ fun AgeDateCalculatorScreen(
                         cmpSubjectB = sel
                         if (sel.dob != null) cmpDobB = sel.dob
                         else onShowMessage("২য় ব্যক্তির জন্মতারিখ দেওয়া নেই")
+                    }
+                    "diffStart" -> {
+                        diffStartSubject = sel
+                        if (sel.dob != null) diffStart = sel.dob
+                        else onShowMessage("এই রেকর্ডে জন্মতারিখ দেওয়া নেই")
+                    }
+                    "shiftBase" -> {
+                        shiftBaseSubject = sel
+                        if (sel.dob != null) shiftBase = sel.dob
+                        else onShowMessage("এই রেকর্ডে জন্মতারিখ দেওয়া নেই")
                     }
                 }
             },

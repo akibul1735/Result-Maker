@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -64,12 +66,15 @@ import kotlin.math.abs
 
 @Composable
 internal fun AgeCalcDiffTab(
+    startSubject: AgeSubjectSelection,
     start: SimpleCalendarDate,
     end: SimpleCalendarDate,
     today: SimpleCalendarDate,
     jan1Cutoff: SimpleCalendarDate,
     weekendMode: AgeCalcWeekendMode,
     numeralMode: AgeCalcNumeralMode,
+    onPickStartStudent: () -> Unit,
+    onClearStartSubject: () -> Unit,
     onStartChange: (SimpleCalendarDate) -> Unit,
     onEndChange: (SimpleCalendarDate) -> Unit,
     onSwap: () -> Unit,
@@ -88,7 +93,43 @@ internal fun AgeCalcDiffTab(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AgeDatePickerField("শুরুর তারিখ", start, numeralMode, TealPrimary, "age_calc_diff_start", onStartChange)
+            AgeDatePickerField(
+                label = "শুরুর তারিখ",
+                date = start,
+                numeralMode = numeralMode,
+                accent = TealPrimary,
+                testTag = "age_calc_diff_start",
+                pickedLabel = startSubject.label.takeIf { startSubject.kind != AgeSubjectKind.CUSTOM },
+                onPickStudent = onPickStartStudent,
+                studentPickTestTag = "age_calc_diff_start_pick_student",
+                onSelect = onStartChange
+            )
+            if (startSubject.kind != AgeSubjectKind.CUSTOM) {
+                Surface(
+                    color = TealSoft.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 0.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${startSubject.label}${if (startSubject.subLabel.isNotBlank()) " · ${startSubject.subLabel}" else ""}",
+                            fontSize = 10.sp,
+                            color = TealDark,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onClearStartSubject) {
+                            Icon(Icons.Rounded.Clear, contentDescription = "নির্বাচন বাতিল", tint = SlateMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
 
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 HorizontalDivider(color = SlateOutline.copy(alpha = 0.6f))
@@ -109,7 +150,7 @@ internal fun AgeCalcDiffTab(
                 }
             }
 
-            AgeDatePickerField("শেষ তারিখ", end, numeralMode, IndigoOffice, "age_calc_diff_end", onEndChange)
+            AgeDatePickerField("শেষ তারিখ", end, numeralMode, IndigoOffice, "age_calc_diff_end", onSelect = onEndChange)
 
             AgeChipRow(
                 items = listOf(
@@ -179,6 +220,7 @@ internal fun AgeCalcDiffTab(
 
 @Composable
 internal fun AgeCalcAddSubTab(
+    baseSubject: AgeSubjectSelection,
     baseDate: SimpleCalendarDate,
     today: SimpleCalendarDate,
     subtract: Boolean,
@@ -187,6 +229,8 @@ internal fun AgeCalcAddSubTab(
     weeks: Int,
     days: Int,
     numeralMode: AgeCalcNumeralMode,
+    onPickBaseStudent: () -> Unit,
+    onClearBaseSubject: () -> Unit,
     onBaseChange: (SimpleCalendarDate) -> Unit,
     onSubtractChange: (Boolean) -> Unit,
     onValuesChange: (Int, Int, Int, Int) -> Unit,
@@ -203,7 +247,43 @@ internal fun AgeCalcAddSubTab(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            AgeDatePickerField("শুরুর তারিখ", baseDate, numeralMode, TealPrimary, "age_calc_shift_base", onBaseChange)
+            AgeDatePickerField(
+                label = "শুরুর তারিখ",
+                date = baseDate,
+                numeralMode = numeralMode,
+                accent = TealPrimary,
+                testTag = "age_calc_shift_base",
+                pickedLabel = baseSubject.label.takeIf { baseSubject.kind != AgeSubjectKind.CUSTOM },
+                onPickStudent = onPickBaseStudent,
+                studentPickTestTag = "age_calc_shift_base_pick_student",
+                onSelect = onBaseChange
+            )
+            if (baseSubject.kind != AgeSubjectKind.CUSTOM) {
+                Surface(
+                    color = TealSoft.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.3f)),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 0.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${baseSubject.label}${if (baseSubject.subLabel.isNotBlank()) " · ${baseSubject.subLabel}" else ""}",
+                            fontSize = 10.sp,
+                            color = TealDark,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onClearBaseSubject) {
+                            Icon(Icons.Rounded.Clear, contentDescription = "নির্বাচন বাতিল", tint = SlateMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AgeSmallTogglePill(
@@ -257,7 +337,8 @@ internal fun AgeCalcAddSubTab(
     ) {
         val accent = if (subtract) IndigoOffice else TealDark
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(if (subtract) "বিয়োগের পরের তারিখ" else "যোগের পরের তারিখ", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = accent)
+            val headerPrefix = if (baseSubject.kind != AgeSubjectKind.CUSTOM && baseSubject.label.isNotBlank()) "${baseSubject.label} · " else ""
+            Text("$headerPrefix${if (subtract) "বিয়োগের পরের তারিখ" else "যোগের পরের তারিখ"}", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 text = AgeDateCalculatorEngine.formatDateReadable(result.resultDate, numeralMode),
                 fontSize = 19.sp,
@@ -356,7 +437,7 @@ internal fun AgeCalcClassCheckTab(
                 }
             }
 
-            AgeDatePickerField("হিসাব / বয়স সীমার তারিখ", cutoffDate, numeralMode, IndigoOffice, "age_calc_class_cutoff", onCutoffDateChange)
+            AgeDatePickerField("হিসাব / বয়স সীমার তারিখ", cutoffDate, numeralMode, IndigoOffice, "age_calc_class_cutoff", onSelect = onCutoffDateChange)
             AgeChipRow(
                 items = listOf(
                     "ভিত্তি তারিখ" to { onCutoffDateChange(configuredBase) },
