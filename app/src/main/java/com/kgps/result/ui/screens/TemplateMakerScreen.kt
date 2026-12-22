@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,6 +45,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -71,6 +74,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,17 +84,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -177,7 +185,14 @@ private enum class TemplateMakerPanelTab(
 
 private enum class TmContentSubTab(val labelBn: String) {
     HEADER("প্যাড ও লোগো"),
-    TEXT("মূল লেখা")
+    TEXT("মূল লেখা"),
+    EXTRA("অতিরিক্ত")
+}
+
+private enum class TmPreviewCompareMode(val labelBn: String) {
+    PDF("PDF"),
+    OVERLAY("তুলনা"),
+    ORIGINAL("মূল ছবি")
 }
 
 private enum class TmTableSubTab(val labelBn: String) {
@@ -224,7 +239,10 @@ fun TemplateMakerScreen(
     }
 
     val scope = rememberCoroutineScope()
-    fun updateActiveTemplate(next: SavedTemplate) {
+    var undoStack by remember { mutableStateOf<List<SavedTemplate>>(emptyList()) }
+    var redoStack by remember { mutableStateOf<List<SavedTemplate>>(emptyList()) }
+
+    fun applyTemplateDirect(next: SavedTemplate) {
         val prevFiles = templates.firstOrNull { it.id == next.id }?.logoSlots
             ?.mapNotNull { it.localFileName.takeIf { f -> f.isNotBlank() } }
             ?.toSet()
@@ -240,6 +258,34 @@ fun TemplateMakerScreen(
                 }
             }
         }
+    }
+
+    fun updateActiveTemplate(next: SavedTemplate) {
+        val current = templates.firstOrNull { it.id == activeTemplateId }
+        if (current != null && current.id == next.id && current != next) {
+            undoStack = (undoStack + current).takeLast(30)
+            redoStack = emptyList()
+        } else if (current?.id != next.id) {
+            undoStack = emptyList()
+            redoStack = emptyList()
+        }
+        applyTemplateDirect(next)
+    }
+
+    fun performUndo() {
+        val prev = undoStack.lastOrNull() ?: return
+        val current = activeTemplate
+        undoStack = undoStack.dropLast(1)
+        redoStack = (redoStack + current).takeLast(30)
+        applyTemplateDirect(prev)
+    }
+
+    fun performRedo() {
+        val next = redoStack.lastOrNull() ?: return
+        val current = activeTemplate
+        redoStack = redoStack.dropLast(1)
+        undoStack = (undoStack + current).takeLast(30)
+        applyTemplateDirect(next)
     }
 
     val directAiRepository = remember(ctx) { DirectGeminiAiRepository(ctx.applicationContext) }
@@ -262,7 +308,11 @@ fun TemplateMakerScreen(
     var aiError by remember { mutableStateOf<String?>(null) }
     var dismissedAiBannerForId by remember { mutableStateOf<String?>(null) }
     var extraNote by rememberSaveable { mutableStateOf("") }
-    var documentEnhance by rememberSaveable { mutableStateOf(true) }
+    var documentEnhance by rememberSaveable { mutableStateOf(false) }
+    var autoCropScan by rememberSaveable { mutableStateOf(false) }
+    var isRefining by remember { mutableStateOf(false) }
+    var compareMode by rememberSaveable { mutableStateOf(TmPreviewCompareMode.PDF) }
+    var overlayOpacity by rememberSaveable { mutableFloatStateOf(0.45f) }
     var pendingConfirm by remember { mutableStateOf<TmConfirmAction?>(null) }
     var showModelPicker by remember { mutableStateOf(false) }
     var showFetchDialog by remember { mutableStateOf(false) }
@@ -297,6 +347,9 @@ fun TemplateMakerScreen(
         activeTemplateId = target.id
         TemplateMakerLocalStore.saveActiveTemplateId(ctx, target.id)
         currentPageIndex = 0
+        undoStack = emptyList()
+        redoStack = emptyList()
+        compareMode = TmPreviewCompareMode.PDF
         resetPreviewZoom()
     }
 
@@ -319,10 +372,13 @@ fun TemplateMakerScreen(
             var decoded: android.graphics.Bitmap? = null
             try {
                 decoded = withContext(Dispatchers.IO) {
-                    TemplateMakerAiAnalyzer.decodeUriToBitmap(ctx, uri)
+                    TemplateMakerAiAnalyzer.decodeUriToBitmap(ctx, uri, autoCropAndDeskew = autoCropScan)
                 }
                 val bmp = decoded
                     ?: throw IllegalStateException("নির্বাচিত ছবি বা PDF পড়া যায়নি। পরিষ্কার একটি ছবি বা PDF দিন।")
+                val savedRefName = withContext(Dispatchers.IO) {
+                    TemplateMakerLocalStore.saveReferenceImageBitmap(ctx, bmp).orEmpty()
+                }
                 val analyzed = TemplateMakerAiAnalyzer.analyzeBitmap(
                     repository = directAiRepository,
                     bitmap = bmp,
@@ -333,13 +389,17 @@ fun TemplateMakerScreen(
                     documentEnhance = documentEnhance,
                     preferredModelId = preferredAiModel.ifBlank { null }
                 )
-                templates = TemplateMakerLocalStore.upsertTemplate(ctx, analyzed.template, templates)
-                activeTemplateId = analyzed.template.id
+                val finalTpl = analyzed.template.copy(referenceImageFileName = savedRefName)
+                templates = TemplateMakerLocalStore.upsertTemplate(ctx, finalTpl, templates)
+                activeTemplateId = finalTpl.id
                 currentPageIndex = 0
+                undoStack = emptyList()
+                redoStack = emptyList()
+                compareMode = TmPreviewCompareMode.PDF
                 resetPreviewZoom()
                 dismissedAiBannerForId = null
                 panelExpanded = false
-                onShowMessage("নতুন টেমপ্লেট তৈরি হয়েছে")
+                onShowMessage("নতুন টেমপ্লেট তৈরি হয়েছে — চাইলে 'তুলনা' বা 'AI মিলান' ব্যবহার করুন")
             } catch (t: Throwable) {
                 val msg = t.message?.takeIf { it.isNotBlank() }
                     ?: "ছবিটি পড়া যায়নি। আরেকটি পরিষ্কার ছবি দিয়ে চেষ্টা করুন।"
@@ -795,14 +855,19 @@ fun TemplateMakerScreen(
             }
 
             // Optional AI progress / summary / error banner
-            if (isAnalyzing) {
+            if (isAnalyzing || isRefining) {
                 Surface(
                     color = IndigoSoft,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 ) {
                     Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("ছবি দেখে নতুন টেমপ্লেট সাজানো হচ্ছে...", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                        Text(
+                            if (isRefining) "মূল ছবির সাথে মিলিয়ে লেআউট নিখুঁত করা হচ্ছে..." else "ছবি দেখে নতুন টেমপ্লেট সাজানো হচ্ছে...",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = IndigoOffice
+                        )
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = IndigoOffice)
                     }
                 }
@@ -945,21 +1010,41 @@ fun TemplateMakerScreen(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        CrispZoomablePdfPage(
-                            pageWidthPt = docSpec.pageWidthPt.toFloat(),
-                            pageHeightPt = docSpec.pageHeightPt.toFloat(),
-                            renderKey = renderKey,
-                            zoomScale = previewZoomScale,
-                            panOffset = previewPanOffset,
-                            isActivePage = true,
-                            renderBasePage = { scale, darkPreview ->
-                                TemplateMakerPdfGen.renderPageBitmap(ctx, docSpec, safePageIndex, scale, darkPreview)
-                            },
-                            renderRegionPage = { u0, v0, u1, v1, scale, darkPreview ->
-                                TemplateMakerPdfGen.renderPageRegionBitmap(ctx, docSpec, safePageIndex, u0, v0, u1, v1, scale, darkPreview)
-                            },
-                            modifier = Modifier.testTag("template_maker_preview_page")
-                        )
+                        val refBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, activeTemplate.referenceImageFileName) {
+                            val fileName = activeTemplate.referenceImageFileName
+                            value = if (fileName.isBlank()) null else withContext(Dispatchers.IO) {
+                                TemplateMakerLocalStore.loadReferenceImageBitmap(ctx, fileName, maxSidePx = 1600)
+                            }
+                        }
+
+                        if (compareMode != TmPreviewCompareMode.ORIGINAL || refBitmap == null) {
+                            CrispZoomablePdfPage(
+                                pageWidthPt = docSpec.pageWidthPt.toFloat(),
+                                pageHeightPt = docSpec.pageHeightPt.toFloat(),
+                                renderKey = renderKey,
+                                zoomScale = previewZoomScale,
+                                panOffset = previewPanOffset,
+                                isActivePage = true,
+                                renderBasePage = { scale, darkPreview ->
+                                    TemplateMakerPdfGen.renderPageBitmap(ctx, docSpec, safePageIndex, scale, darkPreview)
+                                },
+                                renderRegionPage = { u0, v0, u1, v1, scale, darkPreview ->
+                                    TemplateMakerPdfGen.renderPageRegionBitmap(ctx, docSpec, safePageIndex, u0, v0, u1, v1, scale, darkPreview)
+                                },
+                                modifier = Modifier.testTag("template_maker_preview_page")
+                            )
+                        }
+                        if (refBitmap != null && compareMode != TmPreviewCompareMode.PDF) {
+                            Image(
+                                bitmap = refBitmap!!.asImageBitmap(),
+                                contentDescription = "মূল রেফারেন্স ছবি",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .alpha(if (compareMode == TmPreviewCompareMode.OVERLAY) overlayOpacity else 1f)
+                                    .testTag("template_maker_ref_overlay")
+                            )
+                        }
 
                         if (previewZoomScale > 1.02f) {
                             Surface(
@@ -980,8 +1065,157 @@ fun TemplateMakerScreen(
                         }
                     }
 
+                    // Reference compare & 2-pass AI Refine bar (shown only when template has a scanned reference image)
+                    if (activeTemplate.referenceImageFileName.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    TmPreviewCompareMode.entries.forEach { m ->
+                                        val sel = compareMode == m
+                                        Surface(
+                                            onClick = { compareMode = m },
+                                            color = if (sel) TealPrimary else SlateBg,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("tm_compare_${m.name.lowercase()}")
+                                        ) {
+                                            Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = m.labelBn,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (sel) Color.White else SlateText
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    Surface(
+                                        onClick = {
+                                            if (isAnalyzing || isRefining) return@Surface
+                                            if (!GeminiApiConfig.isConfigured(ctx) || effectiveAiModel.isBlank()) {
+                                                showModelPicker = true
+                                                onShowMessage("আগে উপরের API বাটন থেকে কী ও মডেল দিন")
+                                                return@Surface
+                                            }
+                                            isRefining = true
+                                            aiError = null
+                                            scope.launch {
+                                                var origBmp: android.graphics.Bitmap? = null
+                                                var prevBmp: android.graphics.Bitmap? = null
+                                                try {
+                                                    origBmp = withContext(Dispatchers.IO) {
+                                                        TemplateMakerLocalStore.loadReferenceImageBitmap(ctx, activeTemplate.referenceImageFileName, maxSidePx = 2048)
+                                                    }
+                                                    val ref = origBmp ?: throw IllegalStateException("মূল রেফারেন্স ছবি পাওয়া যায়নি।")
+                                                    prevBmp = withContext(Dispatchers.Default) {
+                                                        TemplateMakerPdfGen.renderPageBitmap(ctx, docSpec, 0, scale = 2.0f, darkPreview = false)
+                                                    }
+                                                    val refined = TemplateMakerAiAnalyzer.refineTemplateWithPreview(
+                                                        repository = directAiRepository,
+                                                        originalBitmap = ref,
+                                                        renderedPreviewBitmap = prevBmp,
+                                                        currentTemplate = activeTemplate,
+                                                        settings = settings,
+                                                        userHint = extraNote,
+                                                        preferredModelId = preferredAiModel.ifBlank { null }
+                                                    )
+                                                    updateActiveTemplate(refined.template)
+                                                    compareMode = TmPreviewCompareMode.PDF
+                                                    dismissedAiBannerForId = null
+                                                    onShowMessage("মূল ছবির সাথে মিলিয়ে লেআউট নিখুঁত করা হয়েছে")
+                                                } catch (t: Throwable) {
+                                                    val msg = t.message?.takeIf { it.isNotBlank() } ?: "রিফাইন করা যায়নি। আবার চেষ্টা করুন।"
+                                                    aiError = msg
+                                                    onShowMessage(msg)
+                                                } finally {
+                                                    if (origBmp != null && !origBmp.isRecycled) origBmp.recycle()
+                                                    if (prevBmp != null && !prevBmp.isRecycled) prevBmp.recycle()
+                                                    isRefining = false
+                                                }
+                                            }
+                                        },
+                                        color = IndigoSoft,
+                                        border = BorderStroke(1.dp, IndigoOffice.copy(alpha = 0.35f)),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("tm_ai_refine_btn")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI মিলান", tint = IndigoOffice, modifier = Modifier.size(15.dp))
+                                            Text("AI মিলান", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = IndigoOffice)
+                                        }
+                                    }
+                                }
+                                if (compareMode == TmPreviewCompareMode.OVERLAY) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text("স্বচ্ছতা: ${bn((overlayOpacity * 100).roundToInt().toString())}%", fontSize = 10.5.sp, color = SlateMuted)
+                                        Slider(
+                                            value = overlayOpacity,
+                                            onValueChange = { overlayOpacity = it },
+                                            valueRange = 0.1f..0.9f,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick-jump chips + Undo/Redo + Pagination row
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item {
+                            val quickItems = listOf(
+                                Triple("প্যাড/লোগো", TemplateMakerPanelTab.CONTENT) { contentSubTab = TmContentSubTab.HEADER },
+                                Triple("মূল লেখা", TemplateMakerPanelTab.CONTENT) { contentSubTab = TmContentSubTab.TEXT },
+                                Triple("ছক", TemplateMakerPanelTab.TABLE) { tableSubTab = TmTableSubTab.COLUMNS },
+                                Triple("অতিরিক্ত", TemplateMakerPanelTab.CONTENT) { contentSubTab = TmContentSubTab.EXTRA },
+                                Triple("স্বাক্ষর", TemplateMakerPanelTab.LAYOUT) { layoutSubTab = TmLayoutSubTab.SIGNATURE }
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                quickItems.forEach { (label, targetTab, setSub) ->
+                                    Surface(
+                                        onClick = {
+                                            activeTab = targetTab
+                                            setSub()
+                                            panelExpanded = true
+                                        },
+                                        color = SlateBg,
+                                        border = BorderStroke(1.dp, SlateOutline),
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                            Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = SlateText, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -990,29 +1224,45 @@ fun TemplateMakerScreen(
                             TemplateDataMode.TEMPLATE -> Triple(IndigoSoft, IndigoOffice, Icons.Rounded.Description)
                             TemplateDataMode.MIXED -> Triple(AmberBg, AmberNotice, Icons.Rounded.Storage)
                         }
-                        Surface(
-                            onClick = {
-                                activeTab = TemplateMakerPanelTab.DATA
-                                panelExpanded = true
-                            },
-                            color = modePillColors.first,
-                            border = BorderStroke(1.dp, modePillColors.second.copy(alpha = 0.3f)),
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("template_maker_preview_mode_chip")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Surface(
+                                onClick = {
+                                    activeTab = TemplateMakerPanelTab.DATA
+                                    panelExpanded = true
+                                },
+                                color = modePillColors.first,
+                                border = BorderStroke(1.dp, modePillColors.second.copy(alpha = 0.3f)),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("template_maker_preview_mode_chip")
                             ) {
-                                Icon(modePillColors.third, contentDescription = null, tint = modePillColors.second, modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = currentDataMode.shortBn,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = modePillColors.second,
-                                    maxLines = 1
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(modePillColors.third, contentDescription = null, tint = modePillColors.second, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = currentDataMode.shortBn,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = modePillColors.second,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            IconButton(
+                                enabled = undoStack.isNotEmpty(),
+                                onClick = ::performUndo,
+                                modifier = Modifier.testTag("template_maker_undo_btn")
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "আগের অবস্থায় ফিরুন", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
+                                enabled = redoStack.isNotEmpty(),
+                                onClick = ::performRedo,
+                                modifier = Modifier.testTag("template_maker_redo_btn")
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "পরের অবস্থায় যান", modifier = Modifier.size(20.dp))
                             }
                         }
 
@@ -1026,7 +1276,7 @@ fun TemplateMakerScreen(
                                     Icon(Icons.Rounded.ChevronLeft, contentDescription = "আগের পৃষ্ঠা", modifier = Modifier.size(22.dp))
                                 }
                                 Text(
-                                    text = "পৃষ্ঠা ${bn((safePageIndex + 1).toString())}/${bn(totalPages.toString())}",
+                                    text = "${bn((safePageIndex + 1).toString())}/${bn(totalPages.toString())}",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = SlateText
@@ -1038,12 +1288,6 @@ fun TemplateMakerScreen(
                                 ) {
                                     Icon(Icons.Rounded.ChevronRight, contentDescription = "পরের পৃষ্ঠা", modifier = Modifier.size(22.dp))
                                 }
-                            } else {
-                                Text(
-                                    text = "ট্যাপে বড় · ২ আঙুলে জুম",
-                                    fontSize = 10.sp,
-                                    color = SlateMuted
-                                )
                             }
                             IconButton(
                                 onClick = { showFullscreen = true },
@@ -1140,24 +1384,30 @@ fun TemplateMakerScreen(
                                         isAnalyzing = isAnalyzing,
                                         extraNote = extraNote,
                                         documentEnhance = documentEnhance,
+                                        autoCropScan = autoCropScan,
                                         focusScanRequest = focusScanRequest,
                                         onExtraNoteChange = { extraNote = it },
                                         onDocumentEnhanceChange = { documentEnhance = it },
+                                        onAutoCropScanChange = { autoCropScan = it },
                                         onPickPhoto = ::launchTemplatePhotoPicker,
                                         onPickPdfOrFile = ::launchTemplateFilePicker,
                                         onOpenAiSettings = onOpenAiSettings,
                                         onRenameActive = { updateActiveTemplate(activeTemplate.copy(name = it)) },
                                         onSelectTemplate = ::selectTemplate,
                                         onDuplicateTemplate = { src ->
-                                            val hasAttached = src.logoSlots.any { it.localFileName.isNotBlank() }
+                                            val hasAttached = src.logoSlots.any { it.localFileName.isNotBlank() } || src.referenceImageFileName.isNotBlank()
                                             if (hasAttached) {
                                                 scope.launch {
                                                     val copiedSlots = withContext(Dispatchers.IO) {
                                                         TemplateMakerLocalStore.duplicateTemplateLogos(ctx, src.resolvedLogoSlots())
                                                     }
+                                                    val copiedRef = withContext(Dispatchers.IO) {
+                                                        TemplateMakerLocalStore.duplicateReferenceImage(ctx, src.referenceImageFileName)
+                                                    }
                                                     val copy = src.copy(
                                                         id = UUID.randomUUID().toString(),
-                                                        name = "${src.name.take(45)} (কপি)"
+                                                        name = "${src.name.take(45)} (কপি)",
+                                                        referenceImageFileName = copiedRef
                                                     ).withLogoSlots(copiedSlots)
                                                     updateActiveTemplate(copy)
                                                     onShowMessage("টেমপ্লেটের কপি তৈরি হয়েছে")
@@ -1282,6 +1532,10 @@ fun TemplateMakerScreen(
                                                 docSpec = docSpec,
                                                 onUpdateTemplate = ::updateActiveTemplate,
                                                 onRequestConfirm = { pendingConfirm = it }
+                                            )
+                                            TmContentSubTab.EXTRA -> TemplateMakerExtraSectionsEditor(
+                                                template = activeTemplate,
+                                                onUpdateTemplate = ::updateActiveTemplate
                                             )
                                         }
                                     }

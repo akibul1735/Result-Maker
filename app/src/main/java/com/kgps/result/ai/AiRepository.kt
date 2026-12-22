@@ -1969,6 +1969,57 @@ class DirectGeminiAiRepository(
         )
     }
 
+    internal suspend fun requestTemplateVisionJson(
+        bitmap: Bitmap,
+        prompt: String,
+        maxOutputTokens: Int = 8192,
+        enhanceColor: Boolean = false,
+        preferredModelId: String? = null
+    ): Pair<String, String> {
+        val apiKey = requireApiKey()
+        val cleanOverride = preferredModelId?.trim()?.removePrefix("models/")?.trim().orEmpty()
+        val modelId = cleanOverride.ifEmpty { resolveModelId(null) }
+        val encoded = withContext(Dispatchers.Default) {
+            VisionImageOptimizer.prepareForTemplateVisionUpload(bitmap, enhanceColor)
+        }
+        val payload = buildVisionJsonPayload(encoded.base64, prompt, maxOutputTokens = maxOutputTokens)
+        return callGenerateContentResilient(
+            apiKey = apiKey,
+            primaryModelId = modelId,
+            body = payload,
+            overridePrimaryModelId = cleanOverride.ifEmpty { null }
+        )
+    }
+
+    internal suspend fun requestDualVisionJson(
+        primaryBitmap: Bitmap,
+        secondaryBitmap: Bitmap,
+        prompt: String,
+        maxOutputTokens: Int = 8192,
+        preferredModelId: String? = null
+    ): Pair<String, String> {
+        val apiKey = requireApiKey()
+        val cleanOverride = preferredModelId?.trim()?.removePrefix("models/")?.trim().orEmpty()
+        val modelId = cleanOverride.ifEmpty { resolveModelId(null) }
+        val (encoded1, encoded2) = withContext(Dispatchers.Default) {
+            val e1 = VisionImageOptimizer.prepareForTemplateVisionUpload(primaryBitmap, enhanceColor = false)
+            val e2 = VisionImageOptimizer.prepareForTemplateVisionUpload(secondaryBitmap, enhanceColor = false)
+            e1 to e2
+        }
+        val payload = buildDualVisionJsonPayload(
+            imageBase64First = encoded1.base64,
+            imageBase64Second = encoded2.base64,
+            prompt = prompt,
+            maxOutputTokens = maxOutputTokens
+        )
+        return callGenerateContentResilient(
+            apiKey = apiKey,
+            primaryModelId = modelId,
+            body = payload,
+            overridePrimaryModelId = cleanOverride.ifEmpty { null }
+        )
+    }
+
     override suspend fun analyzeMarksheetImage(
         bitmap: Bitmap,
         teacherNote: String,
@@ -2340,6 +2391,43 @@ class DirectGeminiAiRepository(
                             put("inline_data", JSONObject().apply {
                                 put("mime_type", "image/jpeg")
                                 put("data", imageBase64)
+                            })
+                        })
+                        put(JSONObject().put("text", prompt))
+                    })
+                })
+            })
+            put("generationConfig", JSONObject().apply {
+                put("temperature", temperature)
+                put("maxOutputTokens", maxOutputTokens)
+                put("responseMimeType", "application/json")
+            })
+        }
+
+    private fun buildDualVisionJsonPayload(
+        imageBase64First: String,
+        imageBase64Second: String,
+        prompt: String,
+        maxOutputTokens: Int = 8192,
+        temperature: Double = 0.1
+    ): JSONObject =
+        JSONObject().apply {
+            put("contents", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().put("text", "ছবি ১ (মূল রেফারেন্স ডকুমেন্ট):"))
+                        put(JSONObject().apply {
+                            put("inline_data", JSONObject().apply {
+                                put("mime_type", "image/jpeg")
+                                put("data", imageBase64First)
+                            })
+                        })
+                        put(JSONObject().put("text", "ছবি ২ (বর্তমান জেনারেট করা PDF প্রিভিউ):"))
+                        put(JSONObject().apply {
+                            put("inline_data", JSONObject().apply {
+                                put("mime_type", "image/jpeg")
+                                put("data", imageBase64Second)
                             })
                         })
                         put(JSONObject().put("text", prompt))

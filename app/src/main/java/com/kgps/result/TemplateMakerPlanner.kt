@@ -28,6 +28,13 @@ data class TemplateResolvedRow(
     val previewLabel: String = ""
 )
 
+data class InlineRichRun(
+    val text: String,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false
+)
+
 data class TemplatePageSlice(
     val pageIndex: Int,
     val totalPages: Int,
@@ -35,7 +42,9 @@ data class TemplatePageSlice(
     val rowEndExclusive: Int,
     val includeHeader: Boolean,
     val includeTotals: Boolean,
-    val includeClosingAndSignatures: Boolean
+    val includeClosingAndSignatures: Boolean,
+    val introBlockStart: Int = 0,
+    val introBlockEndExclusive: Int = Int.MAX_VALUE
 )
 
 data class TemplateDocumentSpec(
@@ -68,7 +77,11 @@ data class TemplateDocumentSpec(
     val resolvedPlaceholders: Map<String, String> = emptyMap(),
     val autoPlaceholders: Map<String, String> = emptyMap(),
     val missingTokens: Set<String> = emptySet(),
-    val usedTokens: Set<String> = emptySet()
+    val usedTokens: Set<String> = emptySet(),
+    val rowHeights: List<Float> = emptyList(),
+    val headerLevelCount: Int = 0,
+    val bodyMerges: List<TemplateCellMerge> = emptyList(),
+    val extraSections: List<TemplateExtraSection> = emptyList()
 )
 
 object TemplateMakerPlanner {
@@ -311,9 +324,10 @@ object TemplateMakerPlanner {
             if (g.label.isBlank() || g.span < 2) return@mapNotNull null
             val mapped = (g.startCol until (g.startCol + g.span)).mapNotNull { origToVisible[it] }
             if (mapped.size < 2) return@mapNotNull null
-            TemplateColumnGroup(g.label, mapped.first(), mapped.size)
+            TemplateColumnGroup(g.label, mapped.first(), mapped.size, level = g.level.coerceIn(0, 2))
         }
         val safeGroups = sanitizeHeaderGroups(remappedGroups, safeColumns.size)
+        val headerLevelCount = if (safeGroups.isEmpty()) 0 else (safeGroups.maxOf { it.level } + 1).coerceIn(1, 3)
         val origSpan = template.totalLabelSpan.coerceIn(1, allSafeColumns.size)
         val effectiveSpan = (0 until origSpan).count { origToVisible.containsKey(it) }
             .coerceIn(1, safeColumns.size.coerceAtLeast(1))
@@ -330,7 +344,8 @@ object TemplateMakerPlanner {
             attendanceSummary = runtime.attendanceSummary,
             surveyChildren = runtime.surveyChildren,
             surveyHouseholds = runtime.surveyHouseholds,
-            mode = mode
+            mode = mode,
+            resolveText = { raw -> resolveText(raw) }
         )
 
         val combined = baseRows.toMutableList()
@@ -455,6 +470,25 @@ object TemplateMakerPlanner {
             )
         }
 
+        val resolvedExtraSections = template.extraSections.map { sec ->
+            sec.copy(
+                title = resolveText(sec.title),
+                bodyText = resolveText(sec.bodyText),
+                items = sec.items.map { resolveText(it) },
+                rows = sec.rows.map { r -> r.map { resolveText(it) } }
+            )
+        }
+        val safeBodyMerges = sanitizeBodyMerges(template.tableBodyMerges, resolvedRows.size, safeColumns.size)
+
+        val resolvedFooterLeft = resolveText(template.footerLeft, preservePageTokens = true)
+        val resolvedFooterCenter = resolveText(template.footerCenter, preservePageTokens = true)
+        val resolvedFooterRight = resolveText(template.footerRight, preservePageTokens = true)
+        val hasFooterText = template.showFooter && (
+            resolvedFooterLeft.isNotBlank() || resolvedFooterCenter.isNotBlank() || resolvedFooterRight.isNotBlank()
+        )
+
+        val computedRowHeights = computeRowHeights(template, safeColumns, resolvedRows, safeBodyMerges)
+
         val pages = paginate(
             template = template,
             headerLines = headerLines,
@@ -462,9 +496,13 @@ object TemplateMakerPlanner {
             metaRows = metaRows,
             introBlocks = introBlocks,
             hasHeaderGroups = safeGroups.isNotEmpty(),
+            headerLevelCount = headerLevelCount,
             rowCount = if (template.showTable) resolvedRows.size else 0,
+            rowHeights = computedRowHeights,
             closingBlocks = closingBlocks,
-            signatureSlots = signatureSlots
+            signatureSlots = signatureSlots,
+            extraSections = resolvedExtraSections,
+            hasFooterText = hasFooterText
         )
 
         val nonSerialCols = safeColumns.filterNot { it.fieldKey == "serial" }
@@ -486,9 +524,9 @@ object TemplateMakerPlanner {
             totalCells = totalCells,
             closingBlocks = closingBlocks,
             signatureSlots = signatureSlots,
-            footerLeft = resolveText(template.footerLeft, preservePageTokens = true),
-            footerCenter = resolveText(template.footerCenter, preservePageTokens = true),
-            footerRight = resolveText(template.footerRight, preservePageTokens = true),
+            footerLeft = resolvedFooterLeft,
+            footerCenter = resolvedFooterCenter,
+            footerRight = resolvedFooterRight,
             bnFontId = template.bnFontId.ifBlank { settings.pdfFont.ifBlank { "noto_serif" } },
             enFontId = template.enFontId.ifBlank { settings.pdfEnglishFont.ifBlank { "times_new_roman" } },
             pages = pages,
@@ -501,7 +539,11 @@ object TemplateMakerPlanner {
             resolvedPlaceholders = placeholders,
             autoPlaceholders = autoPlaceholders,
             missingTokens = missingTokens,
-            usedTokens = usedTokens
+            usedTokens = usedTokens,
+            rowHeights = computedRowHeights,
+            headerLevelCount = headerLevelCount,
+            bodyMerges = safeBodyMerges,
+            extraSections = resolvedExtraSections
         )
     }
 
@@ -511,21 +553,204 @@ object TemplateMakerPlanner {
         preservePageTokens: Boolean = false
     ): String = TemplateMakerDataBindings.resolvePlaceholders(raw, values, preservePageTokens)
 
+    fun parseInlineRichRuns(text: String): List<InlineRichRun> {
+        if (text.isEmpty()) return emptyList()
+        val out = mutableListOf<InlineRichRun>()
+        val buf = StringBuilder()
+        var i = 0
+        fun flush(bold: Boolean = false, italic: Boolean = false, underline: Boolean = false) {
+            if (buf.isNotEmpty()) {
+                out.add(InlineRichRun(buf.toString(), bold = bold, italic = italic, underline = underline))
+                buf.setLength(0)
+            }
+        }
+        while (i < text.length) {
+            when {
+                text.startsWith("**", i) -> {
+                    val close = text.indexOf("**", i + 2)
+                    if (close > i + 2) {
+                        flush()
+                        out.add(InlineRichRun(text.substring(i + 2, close), bold = true))
+                        i = close + 2
+                    } else {
+                        buf.append("**")
+                        i += 2
+                    }
+                }
+                text.startsWith("__", i) -> {
+                    val close = text.indexOf("__", i + 2)
+                    if (close > i + 2) {
+                        flush()
+                        out.add(InlineRichRun(text.substring(i + 2, close), underline = true))
+                        i = close + 2
+                    } else {
+                        buf.append("__")
+                        i += 2
+                    }
+                }
+                text[i] == '*' && !text.startsWith("**", i) -> {
+                    val close = text.indexOf('*', i + 1)
+                    if (close > i + 1) {
+                        flush()
+                        out.add(InlineRichRun(text.substring(i + 1, close), italic = true))
+                        i = close + 1
+                    } else {
+                        buf.append('*')
+                        i += 1
+                    }
+                }
+                else -> {
+                    buf.append(text[i])
+                    i += 1
+                }
+            }
+        }
+        flush()
+        return out
+    }
+
+    fun stripInlineMarkup(text: String): String =
+        if (!text.contains('*') && !text.contains("__")) text
+        else parseInlineRichRuns(text).joinToString("") { it.text }
+
+    internal fun estimateTextWidthPt(text: String, fontPt: Float): Float {
+        if (text.isEmpty()) return 0f
+        var units = 0f
+        for (ch in text) {
+            units += when {
+                ch == ' ' -> 0.28f
+                ch in '\u09BE'..'\u09CD' || ch == '\u09D7' || ch == '\u09BC' || ch == '\u0981' || ch == '\u0982' -> 0.18f
+                ch in '\u0980'..'\u09FF' -> 0.72f
+                ch in 'A'..'Z' -> 0.62f
+                ch in 'a'..'z' || ch in '0'..'9' -> 0.50f
+                else -> 0.42f
+            }
+        }
+        return units * fontPt
+    }
+
+    internal fun estimateWrappedLines(text: String, availWidthPt: Float, fontPt: Float, firstLineIndentPt: Float = 0f): Int {
+        if (text.isBlank()) return 1
+        val safeAvail = availWidthPt.coerceAtLeast(24f)
+        return text.split("\n").sumOf { para ->
+            if (para.isBlank()) {
+                1
+            } else {
+                val words = para.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (words.isEmpty()) 1
+                else {
+                    var lines = 1
+                    var curW = firstLineIndentPt.coerceAtLeast(0f)
+                    val spaceW = fontPt * 0.28f
+                    words.forEach { word ->
+                        val w = estimateTextWidthPt(word, fontPt)
+                        if (curW > firstLineIndentPt && curW + spaceW + w > safeAvail) {
+                            lines++
+                            curW = w
+                        } else if (curW == 0f || (lines == 1 && curW == firstLineIndentPt)) {
+                            curW += w
+                        } else {
+                            curW += spaceW + w
+                        }
+                        if (w > safeAvail) {
+                            lines += ((w / safeAvail).toInt()).coerceAtLeast(0)
+                        }
+                    }
+                    lines.coerceAtLeast(1)
+                }
+            }
+        }.coerceIn(1, 60)
+    }
+
     fun sanitizeHeaderGroups(groups: List<TemplateColumnGroup>, colCount: Int): List<TemplateColumnGroup> {
         if (groups.isEmpty() || colCount <= 1) return emptyList()
-        val used = BooleanArray(colCount)
         val out = mutableListOf<TemplateColumnGroup>()
-        groups.sortedBy { it.startCol }.forEach { g ->
-            val label = g.label.trim()
-            if (label.isEmpty() || g.span < 2) return@forEach
-            val start = g.startCol
-            val end = start + g.span - 1
-            if (start < 0 || end >= colCount) return@forEach
-            if ((start..end).any { used[it] }) return@forEach
-            (start..end).forEach { used[it] = true }
-            out.add(TemplateColumnGroup(label, start, g.span))
+        val byLevel = groups.groupBy { it.level.coerceIn(0, 2) }
+        byLevel.keys.sorted().forEach { lvl ->
+            val used = BooleanArray(colCount)
+            byLevel[lvl].orEmpty().sortedBy { it.startCol }.forEach { g ->
+                val label = g.label.trim()
+                if (label.isEmpty() || g.span < 2) return@forEach
+                val start = g.startCol
+                val end = start + g.span - 1
+                if (start < 0 || end >= colCount) return@forEach
+                if ((start..end).any { used[it] }) return@forEach
+                (start..end).forEach { used[it] = true }
+                out.add(TemplateColumnGroup(label, start, g.span, level = lvl))
+            }
         }
         return out
+    }
+
+    fun sanitizeBodyMerges(
+        merges: List<TemplateCellMerge>,
+        rowCount: Int,
+        colCount: Int
+    ): List<TemplateCellMerge> {
+        if (merges.isEmpty() || rowCount <= 0 || colCount <= 0) return emptyList()
+        val occupied = Array(rowCount) { BooleanArray(colCount) }
+        val out = mutableListOf<TemplateCellMerge>()
+        merges.sortedWith(compareBy({ it.rowIdx }, { it.colIdx })).forEach { m ->
+            if (m.rowIdx !in 0 until rowCount || m.colIdx !in 0 until colCount) return@forEach
+            val rSpan = m.rowSpan.coerceIn(1, rowCount - m.rowIdx)
+            val cSpan = m.colSpan.coerceIn(1, colCount - m.colIdx)
+            if (rSpan == 1 && cSpan == 1) return@forEach
+            var clash = false
+            for (r in m.rowIdx until m.rowIdx + rSpan) {
+                for (c in m.colIdx until m.colIdx + cSpan) {
+                    if (occupied[r][c]) { clash = true; break }
+                }
+                if (clash) break
+            }
+            if (clash) return@forEach
+            for (r in m.rowIdx until m.rowIdx + rSpan) {
+                for (c in m.colIdx until m.colIdx + cSpan) {
+                    occupied[r][c] = true
+                }
+            }
+            out.add(TemplateCellMerge(m.rowIdx, m.colIdx, rSpan, cSpan))
+        }
+        return out
+    }
+
+    private fun computeRowHeights(
+        template: SavedTemplate,
+        columns: List<TemplateColumnDef>,
+        rows: List<TemplateResolvedRow>,
+        bodyMerges: List<TemplateCellMerge>
+    ): List<Float> {
+        val baseH = template.safeRowHeightPt
+        if (rows.isEmpty()) return emptyList()
+        if (!template.autoRowHeight || columns.isEmpty()) return List(rows.size) { baseH }
+
+        val contentW = (template.pageWidthPt - template.safeMarginLeftPt - template.safeMarginRightPt).coerceAtLeast(120f)
+        val totalWeight = columns.sumOf { it.widthWeight.coerceAtLeast(0.25f).toDouble() }.toFloat().coerceAtLeast(0.25f)
+        val colWidths = columns.map { contentW * (it.widthWeight.coerceAtLeast(0.25f) / totalWeight) }
+        val fontPt = template.safeTableFontPt
+        val lineH = fontPt * 1.28f
+        val mergeByOrigin = bodyMerges.associateBy { it.rowIdx to it.colIdx }
+
+        return rows.mapIndexed { rIdx, row ->
+            var maxLines = 1
+            columns.indices.forEach { cIdx ->
+                val raw = row.cells.getOrNull(cIdx).orEmpty()
+                if (raw.isNotBlank()) {
+                    val merge = mergeByOrigin[rIdx to cIdx]
+                    val spanW = if (merge != null && merge.colSpan > 1) {
+                        (cIdx until (cIdx + merge.colSpan).coerceAtMost(colWidths.size)).sumOf { colWidths[it].toDouble() }.toFloat()
+                    } else {
+                        colWidths[cIdx]
+                    }
+                    val lines = estimateWrappedLines(stripInlineMarkup(raw), (spanW - 6f).coerceAtLeast(16f), fontPt)
+                    val effectiveLines = if (merge != null && merge.rowSpan > 1) {
+                        ceil(lines.toDouble() / merge.rowSpan).toInt()
+                    } else lines
+                    if (effectiveLines > maxLines) maxLines = effectiveLines
+                }
+            }
+            if (maxLines <= 1) baseH
+            else max(baseH, maxLines * lineH + 8f).coerceAtMost(160f)
+        }
     }
 
     private data class InternalRow(
@@ -547,7 +772,8 @@ object TemplateMakerPlanner {
         attendanceSummary: AttendanceMonthReportSummary?,
         surveyChildren: List<SurveyChildRecord>,
         surveyHouseholds: List<SurveyHousehold>,
-        mode: TabulationNumeralMode
+        mode: TabulationNumeralMode,
+        resolveText: (String) -> String = { it }
     ): List<InternalRow> {
         if (!template.showTable) return emptyList()
         val rows = mutableListOf<InternalRow>()
@@ -626,7 +852,8 @@ object TemplateMakerPlanner {
                             rowKey = "blank:$idx",
                             isCustom = false,
                             baseCells = columns.mapIndexed { cIdx, col ->
-                                val v = fixed.getOrNull(cIdx).orEmpty()
+                                val rawV = fixed.getOrNull(cIdx).orEmpty()
+                                val v = if (rawV.contains("{{")) resolveText(rawV) else rawV
                                 if (v.isNotEmpty()) v
                                 else if (col.fieldKey == "serial") ResultSummaryPlanner.formatDigits((idx + 1).toString(), mode)
                                 else ""
@@ -883,25 +1110,47 @@ object TemplateMakerPlanner {
         hasHeaderGroups: Boolean,
         rowCount: Int,
         closingBlocks: List<TemplateTextBlock>,
-        signatureSlots: List<TemplateSignatureSlot>
+        signatureSlots: List<TemplateSignatureSlot>,
+        headerLevelCount: Int = if (hasHeaderGroups) 1 else 0,
+        rowHeights: List<Float> = emptyList(),
+        extraSections: List<TemplateExtraSection> = emptyList(),
+        hasFooterText: Boolean = template.showFooter
     ): List<TemplatePageSlice> {
-        val footerReserve = if (template.showFooter || template.showPageNumbers) (template.safeFooterFontPt + 12f) else 0f
+        val footerReserve = if (hasFooterText || template.showPageNumbers) (template.safeFooterFontPt + 12f) else 0f
         val contentW = (template.pageWidthPt - template.safeMarginLeftPt - template.safeMarginRightPt).coerceAtLeast(120f)
         val bodyH = (template.pageHeightPt - template.safeMarginTopPt - template.safeMarginBottomPt - footerReserve)
             .coerceAtLeast(160f)
 
         fun estBlockH(b: TemplateTextBlock): Float {
             val effW = (contentW - b.leftIndentPt.coerceIn(0f, contentW * 0.35f) - b.rightIndentPt.coerceIn(0f, contentW * 0.35f)).coerceAtLeast(60f)
-            val charsPerLine = max(12.0, (effW / (b.fontPt.coerceIn(6f, 30f) * 0.56f)).toDouble())
-            val paras = b.text.split("\n")
-            val estLines = paras.sumOf { p ->
-                if (p.isBlank()) 1 else max(1, ceil((p.length + b.firstLineIndentPt / max(5f, b.fontPt)) / charsPerLine).toInt())
-            }.coerceAtMost(48)
-            val lh = b.fontPt.coerceIn(6f, 30f) * b.lineHeightMult.coerceIn(1.0f, 2.4f) * 1.08f
+            val estLines = estimateWrappedLines(
+                text = stripInlineMarkup(b.text),
+                availWidthPt = effW,
+                fontPt = b.fontPt.coerceIn(6f, 30f),
+                firstLineIndentPt = b.firstLineIndentPt.coerceIn(0f, 120f)
+            )
+            val lh = b.fontPt.coerceIn(6f, 30f) * b.lineHeightMult.coerceIn(1.0f, 2.4f) * 1.10f
             return b.spaceBeforePt.coerceIn(0f, 48f) + estLines * lh + b.spaceAfterPt.coerceIn(0f, 48f)
         }
 
-        val activeLogos = template.resolvedLogoSlots().filter { it.hasRenderableSource }
+        fun estExtraSectionH(sec: TemplateExtraSection): Float {
+            val titlePart = if (sec.title.isNotBlank()) 18f else 0f
+            val bodyPart = when (sec.kind) {
+                TemplateExtraSectionKind.TEXT -> {
+                    val lines = estimateWrappedLines(stripInlineMarkup(sec.bodyText), contentW, template.safeTableFontPt)
+                    lines * template.safeTableFontPt * 1.42f + 4f
+                }
+                TemplateExtraSectionKind.TABLE -> {
+                    val hdr = if (sec.columns.isNotEmpty()) 24f else 0f
+                    hdr + sec.rows.size.coerceAtLeast(1) * 22f + 6f
+                }
+                TemplateExtraSectionKind.CHECKLIST -> sec.items.size * 16f + 4f
+                TemplateExtraSectionKind.PHOTO_BOX -> 96f
+            }
+            return sec.spaceBeforePt.coerceIn(0f, 48f) + titlePart + bodyPart
+        }
+
+        val activeLogos = template.resolvedLogoSlots().filter { it.hasRenderableSource && !it.behindText }
         val headerLinesH = if (template.showHeader) {
             headerLines.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6f, 34f) * it.lineHeightMult.coerceIn(1.0f, 2.2f) + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
         } else 0f
@@ -916,9 +1165,11 @@ object TemplateMakerPlanner {
         val headerBandH = topCenterLogoH + max(headerLinesH, sideLogoH)
         val dividerH = if (template.showHeader) template.safePadDividerGapBelowPt + (if (template.showPadDivider) 5f else 0f) else 0f
         val titleH = titleLines.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6f, 34f) * it.lineHeightMult.coerceIn(1.0f, 2.2f) + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
-        val metaH = metaRows.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6.5f, 18f) * 1.48f + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
+        val metaH = metaRows.sumOf { (it.spaceBeforePt.coerceIn(0f, 48f) + it.fontPt.coerceIn(6.5f, 18f) * 1.56f + it.spaceAfterPt.coerceIn(0f, 48f)).toDouble() }.toFloat()
         val introH = introBlocks.sumOf { estBlockH(it).toDouble() }.toFloat()
-        val firstPageTopH = headerBandH + dividerH + titleH + metaH + introH +
+        val extraH = extraSections.sumOf { estExtraSectionH(it).toDouble() }.toFloat()
+        val firstPageHeaderMetaH = headerBandH + dividerH + titleH + metaH
+        val firstPageTopH = firstPageHeaderMetaH + introH +
             (if (template.showTable) template.safeTableTopGapPt else 0f)
 
         val closingH = closingBlocks.sumOf { estBlockH(it).toDouble() }.toFloat()
@@ -933,32 +1184,103 @@ object TemplateMakerPlanner {
                 it.position == TemplateLogoPosition.BOTTOM_CENTER ||
                 it.position == TemplateLogoPosition.BOTTOM_RIGHT
         }.maxOfOrNull { it.safeHeightPt + 8f } ?: 0f
-        val tailH = closingH + max(sigH, bottomLogoH)
+        val tailH = extraH + closingH + max(sigH, bottomLogoH)
 
         if (!template.showTable) {
-            return listOf(TemplatePageSlice(0, 1, 0, 0, includeHeader = true, includeTotals = false, includeClosingAndSignatures = true))
+            if (!template.allowMultiPageText || introBlocks.isEmpty()) {
+                val fitsTail = firstPageTopH + tailH <= bodyH + 6f
+                return if (!template.allowMultiPageText || fitsTail) {
+                    listOf(TemplatePageSlice(0, 1, 0, 0, includeHeader = true, includeTotals = false, includeClosingAndSignatures = true))
+                } else {
+                    listOf(
+                        TemplatePageSlice(0, 2, 0, 0, includeHeader = true, includeTotals = false, includeClosingAndSignatures = false, introBlockStart = 0, introBlockEndExclusive = introBlocks.size),
+                        TemplatePageSlice(1, 2, 0, 0, includeHeader = false, includeTotals = false, includeClosingAndSignatures = true, introBlockStart = introBlocks.size, introBlockEndExclusive = introBlocks.size)
+                    )
+                }
+            }
+            val blockSlices = mutableListOf<TemplatePageSlice>()
+            var bCursor = 0
+            var pageIdx = 0
+            while (pageIdx < 24) {
+                val isFirst = pageIdx == 0
+                val avail = if (isFirst) (bodyH - firstPageHeaderMetaH).coerceAtLeast(80f) else bodyH
+                var used = 0f
+                val start = bCursor
+                while (bCursor < introBlocks.size) {
+                    val bh = estBlockH(introBlocks[bCursor])
+                    if (bCursor > start && used + bh > avail) break
+                    used += bh
+                    bCursor++
+                }
+                val isLastText = bCursor >= introBlocks.size
+                val fitsTail = isLastText && (used + tailH <= avail + 6f)
+                blockSlices.add(
+                    TemplatePageSlice(
+                        pageIndex = pageIdx,
+                        totalPages = 1,
+                        rowStart = 0,
+                        rowEndExclusive = 0,
+                        includeHeader = isFirst,
+                        includeTotals = false,
+                        includeClosingAndSignatures = fitsTail,
+                        introBlockStart = start,
+                        introBlockEndExclusive = bCursor
+                    )
+                )
+                if (isLastText) {
+                    if (!fitsTail && tailH > 1f) {
+                        blockSlices.add(
+                            TemplatePageSlice(
+                                pageIndex = pageIdx + 1,
+                                totalPages = 1,
+                                rowStart = 0,
+                                rowEndExclusive = 0,
+                                includeHeader = false,
+                                includeTotals = false,
+                                includeClosingAndSignatures = true,
+                                introBlockStart = introBlocks.size,
+                                introBlockEndExclusive = introBlocks.size
+                            )
+                        )
+                    }
+                    break
+                }
+                pageIdx++
+            }
+            val count = blockSlices.size.coerceAtLeast(1)
+            return blockSlices.mapIndexed { i, s -> s.copy(pageIndex = i, totalPages = count) }
         }
 
-        val tHeaderH = if (hasHeaderGroups) max(template.safeHeaderHeightPt, 34f) else template.safeHeaderHeightPt
-        val rowH = template.safeRowHeightPt
-        val totalH = if (template.showTotalRow) max(rowH, 22f) else 0f
+        val levels = headerLevelCount.coerceIn(0, 3)
+        val tHeaderH = when {
+            levels >= 2 -> max(template.safeHeaderHeightPt, 24f + levels * 16f)
+            hasHeaderGroups -> max(template.safeHeaderHeightPt, 36f)
+            else -> template.safeHeaderHeightPt
+        }
+        val baseRowH = template.safeRowHeightPt
+        fun rowHAt(idx: Int): Float = rowHeights.getOrNull(idx) ?: baseRowH
+        val totalH = if (template.showTotalRow) max(baseRowH, 22f) else 0f
 
         val rawSlices = mutableListOf<TemplatePageSlice>()
         var cursor = 0
         var pageIdx = 0
         while (pageIdx < 40) {
             val isFirst = pageIdx == 0
-            val avail = if (isFirst) (bodyH - firstPageTopH - tHeaderH).coerceAtLeast(rowH) else (bodyH - tHeaderH).coerceAtLeast(rowH)
-            val remaining = rowCount - cursor
-            val fitRows = (avail / rowH).toInt().coerceAtLeast(1)
-            val take = remaining.coerceAtMost(fitRows)
-            val nextCursor = cursor + take
+            val avail = if (isFirst) (bodyH - firstPageTopH - tHeaderH).coerceAtLeast(baseRowH) else (bodyH - tHeaderH).coerceAtLeast(baseRowH)
+            var used = 0f
+            var nextCursor = cursor
+            while (nextCursor < rowCount) {
+                val rh = rowHAt(nextCursor)
+                if (nextCursor > cursor && used + rh > avail) break
+                used += rh
+                nextCursor++
+            }
             val isLastData = nextCursor >= rowCount
-            val usedAfterRows = take * rowH + (if (isLastData) totalH else 0f)
+            val usedAfterRows = used + (if (isLastData) totalH else 0f)
             val fitsTail = isLastData && (usedAfterRows + tailH <= avail + 6f)
-            val fitsTotal = isLastData && (take * rowH + totalH <= avail + 4f)
+            val fitsTotal = isLastData && (used + totalH <= avail + 4f)
 
-            if (isLastData && !fitsTotal && take > 1) {
+            if (isLastData && !fitsTotal && (nextCursor - cursor) > 1) {
                 rawSlices.add(TemplatePageSlice(pageIdx, 1, cursor, nextCursor - 1, isFirst, includeTotals = false, includeClosingAndSignatures = false))
                 cursor = nextCursor - 1
             } else {

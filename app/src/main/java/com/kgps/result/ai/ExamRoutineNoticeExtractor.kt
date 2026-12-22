@@ -61,6 +61,27 @@ object ExamRoutineNoticeExtractor {
         }
     }
 
+    suspend fun decodeTemplateUriToBitmap(
+        context: Context,
+        uri: Uri,
+        autoCropAndDeskew: Boolean = false
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        if (isPdfUri(context, uri)) {
+            decodeFirstPdfPageBitmap(context, uri, maxSide = 2400f)
+        } else {
+            val raw = VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 2400) ?: return@withContext null
+            if (!autoCropAndDeskew) {
+                raw
+            } else {
+                val auto = VisionImageOptimizer.autoStraightenAndCrop(raw)
+                if (auto.bitmap !== raw && !raw.isRecycled) {
+                    raw.recycle()
+                }
+                auto.bitmap
+            }
+        }
+    }
+
     private fun queryDisplayName(context: Context, uri: Uri): String = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
@@ -71,15 +92,14 @@ object ExamRoutineNoticeExtractor {
         ""
     }.getOrDefault("")
 
-    private fun decodeFirstPdfPageBitmap(context: Context, uri: Uri): Bitmap? {
+    private fun decodeFirstPdfPageBitmap(context: Context, uri: Uri, maxSide: Float = 2200f): Bitmap? {
         return runCatching {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
                     if (renderer.pageCount <= 0) return@runCatching null
                     renderer.openPage(0).use { page ->
-                        val maxSide = 2200f
                         val longest = maxOf(page.width, page.height).coerceAtLeast(1)
-                        val scale = (maxSide / longest).coerceIn(1.5f, 3.5f)
+                        val scale = (maxSide / longest).coerceIn(1.5f, 3.8f)
                         val w = (page.width * scale).roundToInt().coerceAtLeast(1)
                         val h = (page.height * scale).roundToInt().coerceAtLeast(1)
                         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

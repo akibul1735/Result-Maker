@@ -83,7 +83,9 @@ internal fun TemplateMakerTemplatesTab(
     onCreateBlank: () -> Unit,
     onCreateRosterStarter: () -> Unit,
     onCreateSummaryStarter: () -> Unit,
-    onCreateCertificateStarter: () -> Unit
+    onCreateCertificateStarter: () -> Unit,
+    autoCropScan: Boolean = false,
+    onAutoCropScanChange: (Boolean) -> Unit = {}
 ) {
     var expandAi by rememberSaveable { mutableStateOf(true) }
     var expandLibrary by rememberSaveable { mutableStateOf(true) }
@@ -191,9 +193,14 @@ internal fun TemplateMakerTemplatesTab(
                 )
 
                 SummarySwitchRow(
-                    title = "ছবি সোজা ও পরিষ্কার করুন",
+                    title = "রঙিন ছবি পরিষ্কার করুন",
                     checked = documentEnhance,
                     onCheckedChange = { if (!isAnalyzing) onDocumentEnhanceChange(it) }
+                )
+                SummarySwitchRow(
+                    title = "মার্জিন নিজে থেকে ক্রপ করুন",
+                    checked = autoCropScan,
+                    onCheckedChange = { if (!isAnalyzing) onAutoCropScanChange(it) }
                 )
 
                 if (isAnalyzing) {

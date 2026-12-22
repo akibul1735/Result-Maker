@@ -30,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,12 +96,12 @@ internal fun scaleLogoProportionally(slot: TemplateLogoSlot, widthDelta: Float):
     val curW = slot.safeWidthPt
     val curH = slot.safeHeightPt
     val ratio = if (curW > 1f) curH / curW else 1f
-    val candW = (curW + widthDelta).coerceIn(18f, 220f)
-    val candH = (candW * ratio).coerceIn(18f, 160f)
-    val finalW = if (ratio > 0.01f) (candH / ratio).coerceIn(18f, 220f) else candW
+    val candW = (curW + widthDelta).coerceIn(18f, 360f)
+    val candH = (candW * ratio).coerceIn(18f, 360f)
+    val finalW = if (ratio > 0.01f) (candH / ratio).coerceIn(18f, 360f) else candW
     return slot.copy(
-        widthPt = finalW.roundToInt().toFloat().coerceIn(18f, 220f),
-        heightPt = candH.roundToInt().toFloat().coerceIn(18f, 160f)
+        widthPt = finalW.roundToInt().toFloat().coerceIn(18f, 360f),
+        heightPt = candH.roundToInt().toFloat().coerceIn(18f, 360f)
     )
 }
 
@@ -331,6 +332,8 @@ private fun TmLogoSlotCard(
                     }
                     val sub = buildString {
                         append("${slot.position.shortBn} · মাপ $sizeText")
+                        if (slot.behindText) append(" · জলছাপ")
+                        if (slot.safeOpacity < 0.99f) append(" · ${bn((slot.safeOpacity * 100f).roundToInt().toString())}%")
                         if (statusSuffix.isNotEmpty()) append(" · $statusSuffix")
                     }
                     Text(
@@ -472,30 +475,83 @@ private fun TmLogoSlotCard(
                         )
 
                         if (slot.lockAspect) {
+                            val step = if (slot.behindText) 12f else 4f
                             SummaryStepperRow(
                                 label = "আকার",
                                 valueText = tmNum(maxOf(slot.safeWidthPt, slot.safeHeightPt)),
-                                onDecrement = { onChange(scaleLogoProportionally(slot, -4f)) },
-                                onIncrement = { onChange(scaleLogoProportionally(slot, 4f)) },
+                                onDecrement = { onChange(scaleLogoProportionally(slot, -step)) },
+                                onIncrement = { onChange(scaleLogoProportionally(slot, step)) },
                                 canDecrement = slot.safeWidthPt > 18.5f && slot.safeHeightPt > 18.5f,
-                                canIncrement = slot.safeWidthPt < 219.5f && slot.safeHeightPt < 159.5f
+                                canIncrement = slot.safeWidthPt < 359.5f && slot.safeHeightPt < 359.5f
                             )
                         } else {
+                            val step = if (slot.behindText) 12f else 4f
                             SummaryStepperRow(
                                 label = "চওড়া",
                                 valueText = tmNum(slot.safeWidthPt),
-                                onDecrement = { onChange(slot.copy(widthPt = (slot.safeWidthPt - 4f).coerceAtLeast(18f))) },
-                                onIncrement = { onChange(slot.copy(widthPt = (slot.safeWidthPt + 4f).coerceAtMost(220f))) },
+                                onDecrement = { onChange(slot.copy(widthPt = (slot.safeWidthPt - step).coerceAtLeast(18f))) },
+                                onIncrement = { onChange(slot.copy(widthPt = (slot.safeWidthPt + step).coerceAtMost(360f))) },
                                 canDecrement = slot.safeWidthPt > 18.5f,
-                                canIncrement = slot.safeWidthPt < 219.5f
+                                canIncrement = slot.safeWidthPt < 359.5f
                             )
                             SummaryStepperRow(
                                 label = "উচ্চতা",
                                 valueText = tmNum(slot.safeHeightPt),
-                                onDecrement = { onChange(slot.copy(heightPt = (slot.safeHeightPt - 4f).coerceAtLeast(18f))) },
-                                onIncrement = { onChange(slot.copy(heightPt = (slot.safeHeightPt + 4f).coerceAtMost(160f))) },
+                                onDecrement = { onChange(slot.copy(heightPt = (slot.safeHeightPt - step).coerceAtLeast(18f))) },
+                                onIncrement = { onChange(slot.copy(heightPt = (slot.safeHeightPt + step).coerceAtMost(360f))) },
                                 canDecrement = slot.safeHeightPt > 18.5f,
-                                canIncrement = slot.safeHeightPt < 159.5f
+                                canIncrement = slot.safeHeightPt < 359.5f
+                            )
+                        }
+
+                        SummarySwitchRow(
+                            title = "পেছনে জলছাপ (Watermark)",
+                            checked = slot.behindText,
+                            onCheckedChange = { isWm ->
+                                val nextOpacity = if (isWm && slot.opacity >= 0.99f) 0.18f else slot.opacity
+                                val nextPos = if (isWm && slot.position.isHeaderPosition) TemplateLogoPosition.CUSTOM else slot.position
+                                onChange(
+                                    slot.copy(
+                                        behindText = isWm,
+                                        opacity = nextOpacity,
+                                        position = nextPos,
+                                        freeXFrac = if (isWm && slot.position.isHeaderPosition) 0.25f else slot.freeXFrac,
+                                        freeYFrac = if (isWm && slot.position.isHeaderPosition) 0.30f else slot.freeYFrac
+                                    )
+                                )
+                            }
+                        )
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            val pct = (slot.safeOpacity.coerceIn(0.10f, 1f) * 100f).roundToInt()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "স্বচ্ছতা (অপাসিটি)",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = SlateText
+                                )
+                                Text(
+                                    text = "${bn(pct.toString())}%",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark
+                                )
+                            }
+                            Slider(
+                                value = slot.safeOpacity.coerceIn(0.10f, 1f),
+                                onValueChange = { v ->
+                                    val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(0.10f, 1f)
+                                    onChange(slot.copy(opacity = snapped))
+                                },
+                                valueRange = 0.10f..1f,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("template_maker_logo_opacity_${slot.id}")
                             )
                         }
 

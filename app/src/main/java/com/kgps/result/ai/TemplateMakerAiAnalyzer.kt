@@ -29,6 +29,12 @@ import com.kgps.result.TemplatePageSize
 import com.kgps.result.TemplateSignatureSlot
 import com.kgps.result.TemplateTextBlock
 import com.kgps.result.TemplateTotalMode
+import com.kgps.result.TemplateBlankFillStyle
+import com.kgps.result.TemplateBorderStyle
+import com.kgps.result.TemplateCellMerge
+import com.kgps.result.TemplateExtraSection
+import com.kgps.result.TemplateExtraSectionKind
+import com.kgps.result.TemplateMakerLocalStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -45,9 +51,32 @@ data class AnalyzedTemplateResult(
 object TemplateMakerAiAnalyzer {
 
     private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
+    private val HEX_SHORT_REGEX = Regex("^#[0-9A-Fa-f]{3}$")
 
-    suspend fun decodeUriToBitmap(context: Context, uri: Uri): Bitmap? =
-        ExamRoutineNoticeExtractor.decodeNoticeUriToBitmap(context, uri)
+    internal fun normalizeHexColor(raw: String): String {
+        val clean = raw.trim()
+        return when {
+            HEX_COLOR_REGEX.matches(clean) -> clean.uppercase()
+            HEX_SHORT_REGEX.matches(clean) -> buildString {
+                append('#')
+                clean.drop(1).forEach { append(it); append(it) }
+            }.uppercase()
+            else -> ""
+        }
+    }
+
+    internal fun normalizeFieldKey(rawKey: String, validKeys: Set<String>): String {
+        val trimmed = rawKey.trim()
+        if (trimmed.isEmpty() || trimmed.equals("blank", ignoreCase = true)) return ""
+        val remapped = if (trimmed.equals("sub:BGS", ignoreCase = true)) "sub:BGW" else trimmed
+        return if (remapped in validKeys) remapped else ""
+    }
+
+    suspend fun decodeUriToBitmap(
+        context: Context,
+        uri: Uri,
+        autoCropAndDeskew: Boolean = false
+    ): Bitmap? = ExamRoutineNoticeExtractor.decodeTemplateUriToBitmap(context, uri, autoCropAndDeskew)
 
     suspend fun analyzeBitmap(
         repository: DirectGeminiAiRepository,
@@ -56,15 +85,15 @@ object TemplateMakerAiAnalyzer {
         defaultBnFont: String,
         defaultEnFont: String,
         extraNote: String = "",
-        documentEnhance: Boolean = true,
+        documentEnhance: Boolean = false,
         preferredModelId: String? = null
     ): AnalyzedTemplateResult {
         val prompt = buildPrompt(settings, extraNote)
-        val (rawText, usedModel) = repository.requestVisionJson(
+        val (rawText, usedModel) = repository.requestTemplateVisionJson(
             bitmap = bitmap,
             prompt = prompt,
-            maxOutputTokens = 6144,
-            documentEnhance = documentEnhance,
+            maxOutputTokens = 8192,
+            enhanceColor = documentEnhance,
             preferredModelId = preferredModelId
         )
         val template = parseTemplateJson(
@@ -78,6 +107,100 @@ object TemplateMakerAiAnalyzer {
             usedModel = usedModel,
             summaryNote = template.aiSummaryNote
         )
+    }
+
+    suspend fun refineTemplateWithPreview(
+        repository: DirectGeminiAiRepository,
+        originalBitmap: Bitmap,
+        renderedPreviewBitmap: Bitmap,
+        currentTemplate: SavedTemplate,
+        settings: Settings,
+        userHint: String = "",
+        preferredModelId: String? = null
+    ): AnalyzedTemplateResult {
+        val currentJson = TemplateMakerLocalStore.templateToJson(currentTemplate).apply {
+            remove("referenceImageFileName")
+            remove("cellOverrides")
+            remove("excludedRowKeys")
+            remove("customRows")
+            remove("fetchedFieldOverrides")
+        }
+        val prompt = buildRefinePrompt(settings, currentJson.toString(), userHint)
+        val (rawText, usedModel) = repository.requestDualVisionJson(
+            primaryBitmap = originalBitmap,
+            secondaryBitmap = renderedPreviewBitmap,
+            prompt = prompt,
+            maxOutputTokens = 8192,
+            preferredModelId = preferredModelId
+        )
+        val parsed = parseTemplateJson(
+            rawText = rawText,
+            settings = settings,
+            defaultBnFont = currentTemplate.bnFontId,
+            defaultEnFont = currentTemplate.enFontId
+        )
+        val mergedLogos = if (parsed.logoSlots.isNotEmpty() && currentTemplate.logoSlots.any { it.localFileName.isNotBlank() }) {
+            val attached = currentTemplate.logoSlots.filter { it.localFileName.isNotBlank() }
+            val result = parsed.logoSlots.toMutableList()
+            attached.forEach { old ->
+                val matchIdx = result.indexOfFirst { it.position == old.position && it.localFileName.isBlank() }
+                if (matchIdx >= 0) {
+                    result[matchIdx] = result[matchIdx].copy(
+                        source = old.source,
+                        localFileName = old.localFileName,
+                        enabled = old.enabled
+                    )
+                } else {
+                    result.add(old)
+                }
+            }
+            result.take(6)
+        } else {
+            parsed.logoSlots.ifEmpty { currentTemplate.logoSlots }
+        }
+        val preserved = parsed.copy(
+            id = currentTemplate.id,
+            name = currentTemplate.name,
+            updatedAtMs = System.currentTimeMillis(),
+            bnFontId = currentTemplate.bnFontId,
+            enFontId = currentTemplate.enFontId,
+            selectedClassId = currentTemplate.selectedClassId,
+            selectedTerm = currentTemplate.selectedTerm,
+            selectedYearKey = currentTemplate.selectedYearKey,
+            attendanceYear = currentTemplate.attendanceYear,
+            attendanceMonth = currentTemplate.attendanceMonth,
+            selectedStudentId = currentTemplate.selectedStudentId,
+            selectedSurveyChildId = currentTemplate.selectedSurveyChildId,
+            cellOverrides = currentTemplate.cellOverrides,
+            excludedRowKeys = currentTemplate.excludedRowKeys,
+            customRows = currentTemplate.customRows,
+            disabledFetchGroups = currentTemplate.disabledFetchGroups,
+            fetchedFieldOverrides = currentTemplate.fetchedFieldOverrides,
+            referenceImageFileName = currentTemplate.referenceImageFileName,
+            logoSlots = mergedLogos,
+            useCustomLogoSlots = currentTemplate.useCustomLogoSlots || mergedLogos.isNotEmpty()
+        )
+        return AnalyzedTemplateResult(
+            template = preserved,
+            usedModel = usedModel,
+            summaryNote = preserved.aiSummaryNote.ifBlank { "মূল ছবির সাথে মিলিয়ে লেআউট পরিমার্জন করা হয়েছে।" }
+        )
+    }
+
+    private fun buildRefinePrompt(settings: Settings, currentJson: String, userHint: String): String {
+        val hintBlock = userHint.trim().take(350).let {
+            if (it.isNotEmpty()) "\nAdditional user correction note:\n$it\n" else ""
+        }
+        return buildString {
+            appendLine("Compare Image 1 (original reference document) with Image 2 (current rendered PDF preview).")
+            appendLine("Fix EVERY visual discrepancy: margins, spacing, font sizes, bold/italic/underline (including inline **bold**, __underline__, *italic* inside paragraphs), colors/accentHex/tableHeaderBgHex, border style (SOLID/DASHED/DOTTED/NONE), blank dotted lines on empty meta fields, column widthWeight ratios, multi-level headerGroups, body cell merges (tableBodyMerges), rowHeightPt / autoRowHeight, extraSections (second tables, checklists, photo box), watermark logo opacity/behindText, and signature alignment.")
+            appendLine("Return ONLY ONE complete valid JSON object using the same schema as the template below (keep valid placeholders & fieldKeys intact).")
+            if (hintBlock.isNotEmpty()) append(hintBlock)
+            appendLine("\nCurrent template JSON:")
+            appendLine(currentJson.take(9000))
+            appendLine("\nWrite a brief Bengali `summaryNote` describing what visual adjustments were made.")
+            append(buildPrompt(settings, "").substringAfter("IMPORTANT RULES:"))
+        }
     }
 
     internal fun buildPrompt(settings: Settings, extraNote: String): String {
@@ -110,26 +233,27 @@ IMPORTANT RULES:
    - "CUSTOM_BLANK": any other fixed/static form or blank printable sheet not matching the 4 datasets above.
 4. For each table column, pick `fieldKey` strictly from the valid keys for the chosen `dataSource` below. If a column has NO matching field in the app (e.g. "স্বাক্ষর", "মন্তব্য", "টাকার পরিমাণ", "বই সংখ্যা", "টিপসই", "NID", "রোল/অন্যান্য"), set `fieldKey` to "blank":
    - Common: "blank", "serial"
-   - STUDENTS: "roll", "name", "class_short", "class_name", "father", "mother", "guardian", "dob", "gender", "religion", "mobile", "village", "post", "union", "upazila", "district", "full_address", "email", "admission_date", "special_needs", "total_marks", "max_marks", "percentage", "grade", "merit_rank", "result_status", "attendance_pct", "present_days", "working_days", "remark", subject marks "sub:BAN", "sub:ENG", "sub:MATH", "sub:SCI", "sub:BGS", "sub:REL", "sub:ART", "sub:PE", "sub:MUSIC", and user custom fields: $customFieldHint
+   - STUDENTS: "roll", "name", "class_short", "class_name", "father", "mother", "guardian", "dob", "gender", "religion", "mobile", "village", "post", "union", "upazila", "district", "full_address", "email", "admission_date", "special_needs", "total_marks", "max_marks", "percentage", "grade", "merit_rank", "result_status", "attendance_pct", "present_days", "working_days", "remark", subject marks "sub:BAN", "sub:ENG", "sub:MATH", "sub:SOC", "sub:SCI", "sub:BGW", "sub:REL", "sub:ART", "sub:PE", and user custom fields: $customFieldHint
    - CLASS_SUMMARY: "class_short", "class_name", "class_teacher", "total_students", "boys", "girls", "muslim", "hindu", "other_religion", "special_needs", "appeared", "absent", "passed", "failed", "pass_rate"
    - ATTENDANCE_CLASS: "class_short", "working_days", "enrolled_boys", "enrolled_girls", "enrolled_total", "avg_present_boys", "avg_present_girls", "avg_present_total", "rate_boys", "rate_girls", "rate_total"
    - CHILD_SURVEY: "house_no", "name", "father", "mother", "dob", "birth_reg_no", "gender", "religion", "village", "mobile", "special_needs"
-5. Estimate relative column `widthWeight` carefully based on visual widths in the image (e.g. serial=0.5, name=1.9, mobile=1.1).
-6. If the table has a 2-level merged parent header (e.g. "শিক্ষার্থী" spanning "ছাত্র", "ছাত্রী", "মোট"), list ALL leaf columns in `columns` and add `headerGroups` with 0-based `startCol` and `span` (>=2), non-overlapping.
+5. Estimate relative column `widthWeight` carefully based on visual widths in the image (e.g. serial=0.5, name=1.9, mobile=1.1). Also capture tinted header/column backgrounds (`tableHeaderBgHex`, `headerBgHex`, `cellBgHex`) and border style (`tableBorderStyle`: "SOLID"|"DASHED"|"DOTTED"|"NONE").
+6. If the table has a 2-level or 3-level merged parent header (e.g. "শিক্ষার্থী" spanning "ছাত্র", "ছাত্রী", "মোট"), list ALL leaf columns in `columns` and add `headerGroups` with 0-based `startCol`, `span` (>=2), and `level` (`0` = top-most row, `1` = sub-group row). For merged body cells, populate `tableBodyMerges` with `rowIdx`, `colIdx`, `rowSpan`, `colSpan`.
 7. Estimate `orientation` ("PORTRAIT" or "LANDSCAPE") from page aspect ratio (many wide columns -> LANDSCAPE).
-8. Estimate margins in inches (0.25 to 1.0), font sizes in pt (7 to 16), rowHeightPt (18 to 48), spacing in pt, border thickness, header shading, and zebra striping to visually match the image.
+8. Estimate margins in inches (0.25 to 1.0), font sizes in pt (7 to 16), rowHeightPt (18 to 48), `autoRowHeight: true`, spacing in pt, border thickness, header shading, and zebra striping to visually match the image. For empty blank-entry meta lines (e.g. `স্মারক নং: ........`), set `blankFillStyle` to `"DOTTED_LINE"` or `"SOLID_LINE"` with `minBlankWidthPt`. Inside paragraph text (`introBlocks`/`closingBlocks`), preserve emphasized words using inline `**bold**`, `__underline__`, or `*italic*`.
 9. Carefully detect EVERY logo, seal, monogram, crest, or emblem visible on the page and report them in the `logos` array (empty `[]` if none).
    - `kind`:
      * "GOVT_SEAL" ONLY if it is clearly the official round Bangladesh Government monogram (গণপ্রজাতন্ত্রী বাংলাদেশ সরকার — water lily/shapla, rice sheaves, 4 stars).
      * "DPE_LOGO" ONLY if it is clearly the official Directorate of Primary Education (প্রাথমিক শিক্ষা অধিদপ্তর / মানসম্মত প্রাথমিক শিক্ষা) logo.
-     * "NEW_LOGO" for ANY other logo, school monogram, upazila/district emblem, NGO logo (UNICEF, etc.), event badge (e.g. Mujib 100), or whenever unsure. NEVER substitute "GOVT_SEAL" or "DPE_LOGO" for an unfamiliar logo! For "NEW_LOGO", write a short Bengali `label` (e.g. "বিদ্যালয়ের মনোগ্রাম", "অন্যান্য লোগো").
-   - `position`: "TOP_LEFT" (left of header text), "TOP_CENTER" (centered above header text), "TOP_RIGHT" (right of header text), "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT", or "CUSTOM" (anywhere else on the page).
-   - `verticalAlign`: for "TOP_LEFT" or "TOP_RIGHT", whether the logo aligns to the "TOP", "CENTER", or "BOTTOM" of the header text lines.
-   - `box_2d`: EXACT tight bounding box `[ymin, xmin, ymax, xmax]` normalized to integers `0..1000` relative to the full page image (ymin/ymax = top/bottom, xmin/xmax = left/right). Measure carefully so we can compute exact size and inward offset!
-   - Also estimate `widthPt` and `heightPt` (in PDF points, 1 inch = 72 pt), and set `logoIsColored: true` if the logo(s) appear colored even when the rest of the document is black-and-white.
-10. Detect if there is a horizontal rule/divider under the school header (`showPadDivider`, `padDividerStyle`: "DOUBLE"|"SINGLE"|"THICK", and `padDividerGapBelowPt`).
+     * "NEW_LOGO" for ANY other logo, school monogram, upazila/district emblem, NGO logo (UNICEF, etc.), event badge, or whenever unsure. NEVER substitute "GOVT_SEAL" or "DPE_LOGO" for an unfamiliar logo! For "NEW_LOGO", write a short Bengali `label`.
+   - `position`: "TOP_LEFT", "TOP_CENTER", "TOP_RIGHT", "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT", or "CUSTOM".
+   - If a logo is a faint background watermark behind text, set `behindText: true` and `opacity` (e.g. `0.12`).
+   - `verticalAlign`: for "TOP_LEFT" or "TOP_RIGHT", whether the logo aligns to "TOP", "CENTER", or "BOTTOM".
+   - `box_2d`: EXACT tight bounding box `[ymin, xmin, ymax, xmax]` normalized to integers `0..1000` relative to the full page image.
+   - Also estimate `widthPt` and `heightPt` (1 inch = 72 pt), and set `logoIsColored: true` if the logo(s) appear colored even when the rest of the document is black-and-white.
+10. Detect if there is a horizontal rule/divider under the school header (`showPadDivider`, `padDividerStyle`: "DOUBLE"|"SINGLE"|"THICK", and `padDividerGapBelowPt`). If the form has a passport photo box, set `showPhotoBox: true` and `photoBoxLabel`.
 11. Detect signature blocks left-to-right at the bottom (`signatureSlots`, 0 to 4). Set `useHeadSignatureImage: true` on the head teacher's signature slot if present. Include `subtitleLines` using placeholders like ["{{head_name}}", "{{head_title}}", "{{school_name}}", "{{school_address}}"] when printed under that signature.
-12. Only populate `fixedRows` when `dataSource` is "CUSTOM_BLANK" and the form has printed static row labels (leave blank cells as "").
+12. If the document has printed static rows, populate `fixedRows` (for CUSTOM_BLANK or hybrid forms). If the document has ADDITIONAL sections below the main table (a second table, a checklist of attachments, extra notes, or a photo box), list them in `extraSections`.
 13. Write `summaryNote` in concise, plain Bengali (1-2 sentences) summarizing the detected format and mentioning any columns left blank for manual entry (or if a new logo was found that the user can optionally attach).
 $extraSection
 Return JSON matching this exact schema:
@@ -139,6 +263,8 @@ Return JSON matching this exact schema:
   "orientation": "PORTRAIT" | "LANDSCAPE",
   "margins": { "top": 0.45, "bottom": 0.45, "left": 0.45, "right": 0.45 },
   "showPageBorder": false,
+  "showPhotoBox": false,
+  "photoBoxLabel": "ছবি",
   "logos": [
     {
       "kind": "GOVT_SEAL" | "DPE_LOGO" | "NEW_LOGO",
@@ -147,19 +273,21 @@ Return JSON matching this exact schema:
       "box_2d": [45, 70, 120, 175],
       "widthPt": 48,
       "heightPt": 48,
+      "opacity": 1.0,
+      "behindText": false,
       "label": ""
     }
   ],
   "logoIsColored": false,
   "showHeader": true,
   "headerLines": [
-    { "text": "{{school_name}}", "fontPt": 14, "bold": true, "italic": false, "align": "CENTER", "underline": false, "spaceBeforePt": 0, "spaceAfterPt": 2 }
+    { "text": "{{school_name}}", "fontPt": 14, "bold": true, "italic": false, "align": "CENTER", "underline": false, "spaceBeforePt": 0, "spaceAfterPt": 2, "colorHex": "" }
   ],
   "showPadDivider": true,
   "padDividerStyle": "DOUBLE" | "SINGLE" | "THICK",
   "padDividerGapBelowPt": 12,
   "titleLines": [
-    { "text": "Title here", "fontPt": 12, "bold": true, "italic": false, "align": "CENTER", "underline": false, "spaceBeforePt": 0, "spaceAfterPt": 5 }
+    { "text": "Title here", "fontPt": 12, "bold": true, "italic": false, "align": "CENTER", "underline": false, "spaceBeforePt": 0, "spaceAfterPt": 5, "colorHex": "" }
   ],
   "metaRows": [
     {
@@ -167,17 +295,17 @@ Return JSON matching this exact schema:
       "spaceAfterPt": 4,
       "fontPt": 9.5,
       "items": [
-        { "label": "শ্রেণি:", "valueTemplate": "{{class_name}}", "align": "LEFT", "weight": 1.0, "boldLabel": true, "boldValue": false, "underlineValue": false }
+        { "label": "শ্রেণি:", "valueTemplate": "{{class_name}}", "align": "LEFT", "weight": 1.0, "boldLabel": true, "boldValue": false, "underlineValue": false, "blankFillStyle": "NONE" | "SOLID_LINE" | "DOTTED_LINE", "minBlankWidthPt": 56 }
       ]
     }
   ],
   "introBlocks": [
-    { "text": "", "fontPt": 10.5, "bold": false, "italic": false, "underline": false, "align": "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY", "lineHeightMult": 1.45, "firstLineIndentPt": 0, "spaceBeforePt": 0, "spaceAfterPt": 5 }
+    { "text": "Use **bold**, __underline__, *italic* when needed.", "fontPt": 10.5, "bold": false, "italic": false, "underline": false, "align": "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY", "lineHeightMult": 1.45, "firstLineIndentPt": 0, "spaceBeforePt": 0, "spaceAfterPt": 5, "colorHex": "" }
   ],
   "showTable": true,
   "dataSource": "STUDENTS" | "CLASS_SUMMARY" | "ATTENDANCE_CLASS" | "CHILD_SURVEY" | "CUSTOM_BLANK",
   "headerGroups": [
-    { "label": "Group", "startCol": 2, "span": 2 }
+    { "label": "Group", "startCol": 2, "span": 2, "level": 0 }
   ],
   "columns": [
     {
@@ -187,11 +315,28 @@ Return JSON matching this exact schema:
       "align": "CENTER",
       "bold": false,
       "totalMode": "NONE" | "LABEL" | "SUM" | "AVG" | "COUNT" | "PASS_RATE" | "CUSTOM",
-      "totalCustomText": ""
+      "totalCustomText": "",
+      "headerBgHex": "",
+      "cellBgHex": ""
     }
   ],
   "minBlankRows": 10,
   "fixedRows": [],
+  "tableBodyMerges": [
+    { "rowIdx": 0, "colIdx": 0, "rowSpan": 1, "colSpan": 2 }
+  ],
+  "extraSections": [
+    {
+      "kind": "TEXT" | "TABLE" | "CHECKLIST" | "PHOTO_BOX",
+      "title": "",
+      "bodyText": "",
+      "items": [],
+      "columns": [],
+      "rows": [],
+      "spaceBeforePt": 8,
+      "borderStyle": "SOLID" | "DASHED" | "DOTTED" | "NONE"
+    }
+  ],
   "showTotalRow": false,
   "totalLabelSpan": 1,
   "totalLabel": "মোট",
@@ -199,8 +344,11 @@ Return JSON matching this exact schema:
   "headerFontPt": 9.5,
   "rowHeightPt": 26,
   "headerHeightPt": 30,
+  "autoRowHeight": true,
   "headerShading": true,
+  "tableHeaderBgHex": "",
   "zebraStriping": false,
+  "tableBorderStyle": "SOLID" | "DASHED" | "DOTTED" | "NONE",
   "borderWidthPt": 0.65,
   "tableTopGapPt": 8,
   "closingBlocks": [],
@@ -279,11 +427,7 @@ Return JSON matching this exact schema:
             for (i in 0 until limit) {
                 val co = arr.optJSONObject(i) ?: continue
                 val rawKey = co.optString("fieldKey").trim()
-                val safeKey = when {
-                    rawKey.isEmpty() || rawKey.equals("blank", ignoreCase = true) -> ""
-                    rawKey in validKeys -> rawKey
-                    else -> ""
-                }
+                val safeKey = normalizeFieldKey(rawKey, validKeys)
                 add(
                     TemplateColumnDef(
                         id = "c_${i + 1}",
@@ -293,7 +437,9 @@ Return JSON matching this exact schema:
                         align = TemplateAlign.fromName(co.optString("align", if (safeKey == "name") "LEFT" else "CENTER")),
                         bold = co.optBoolean("bold", false),
                         totalMode = TemplateTotalMode.fromName(co.optString("totalMode", "NONE")),
-                        totalCustomText = co.optString("totalCustomText").trim().take(40)
+                        totalCustomText = co.optString("totalCustomText").trim().take(40),
+                        headerBgHex = normalizeHexColor(co.optString("headerBgHex")),
+                        cellBgHex = normalizeHexColor(co.optString("cellBgHex"))
                     )
                 )
             }
@@ -311,33 +457,98 @@ Return JSON matching this exact schema:
 
         val rawGroups = buildList {
             val arr = o.optJSONArray("headerGroups") ?: return@buildList
-            for (i in 0 until arr.length().coerceAtMost(10)) {
+            for (i in 0 until arr.length().coerceAtMost(18)) {
                 val go = arr.optJSONObject(i) ?: continue
                 add(
                     TemplateColumnGroup(
                         label = go.optString("label").trim().take(60),
                         startCol = go.optInt("startCol", -1),
-                        span = go.optInt("span", 0)
+                        span = go.optInt("span", 0),
+                        level = go.optInt("level", 0).coerceIn(0, 2)
                     )
                 )
             }
         }
         val safeGroups = TemplateMakerPlanner.sanitizeHeaderGroups(rawGroups, finalColumns.size)
 
-        val fixedRows = if (dataSource == TemplateDataSource.CUSTOM_BLANK) {
-            buildList {
-                val arr = o.optJSONArray("fixedRows") ?: return@buildList
-                for (i in 0 until arr.length().coerceAtMost(40)) {
-                    val ra = arr.optJSONArray(i) ?: continue
-                    val row = buildList {
-                        for (j in 0 until finalColumns.size) {
-                            add(ra.optString(j, "").trim().take(120))
-                        }
+        val fixedRows = buildList {
+            val arr = o.optJSONArray("fixedRows") ?: return@buildList
+            for (i in 0 until arr.length().coerceAtMost(40)) {
+                val ra = arr.optJSONArray(i) ?: continue
+                val row = buildList {
+                    for (j in 0 until finalColumns.size) {
+                        add(ra.optString(j, "").trim().take(120))
                     }
-                    if (row.any { it.isNotEmpty() }) add(row)
                 }
+                if (row.any { it.isNotEmpty() }) add(row)
             }
-        } else emptyList()
+        }
+
+        val bodyMerges = buildList {
+            val arr = o.optJSONArray("tableBodyMerges") ?: return@buildList
+            for (i in 0 until arr.length().coerceAtMost(40)) {
+                val mo = arr.optJSONObject(i) ?: continue
+                add(
+                    TemplateCellMerge(
+                        rowIdx = mo.optInt("rowIdx", 0).coerceAtLeast(0),
+                        colIdx = mo.optInt("colIdx", 0).coerceAtLeast(0),
+                        rowSpan = mo.optInt("rowSpan", 1).coerceIn(1, 20),
+                        colSpan = mo.optInt("colSpan", 1).coerceIn(1, 20)
+                    )
+                )
+            }
+        }
+
+        val extraSections = buildList {
+            val arr = o.optJSONArray("extraSections") ?: return@buildList
+            for (i in 0 until arr.length().coerceAtMost(8)) {
+                val so = arr.optJSONObject(i) ?: continue
+                val items = buildList {
+                    val ia = so.optJSONArray("items") ?: return@buildList
+                    for (j in 0 until ia.length().coerceAtMost(20)) {
+                        val txt = ia.optString(j).trim().take(140)
+                        if (txt.isNotEmpty()) add(txt)
+                    }
+                }
+                val cols = buildList {
+                    val ca = so.optJSONArray("columns") ?: return@buildList
+                    for (j in 0 until ca.length().coerceAtMost(12)) {
+                        val co = ca.optJSONObject(j) ?: continue
+                        add(
+                            TemplateColumnDef(
+                                id = "sc_${i}_${j + 1}",
+                                header = co.optString("header").trim().take(60),
+                                widthWeight = co.optDouble("widthWeight", 1.0).toFloat().coerceIn(0.35f, 6f),
+                                align = TemplateAlign.fromName(co.optString("align", "CENTER")),
+                                bold = co.optBoolean("bold", false)
+                            )
+                        )
+                    }
+                }
+                val rows = buildList {
+                    val ra = so.optJSONArray("rows") ?: return@buildList
+                    for (j in 0 until ra.length().coerceAtMost(25)) {
+                        val rArr = ra.optJSONArray(j) ?: continue
+                        add(buildList {
+                            for (k in 0 until rArr.length().coerceAtMost(12)) add(rArr.optString(k).trim().take(120))
+                        })
+                    }
+                }
+                add(
+                    TemplateExtraSection(
+                        id = "sec_${i + 1}",
+                        kind = TemplateExtraSectionKind.fromName(so.optString("kind")),
+                        title = so.optString("title").trim().take(120),
+                        bodyText = so.optString("bodyText").trim().take(1200),
+                        columns = cols,
+                        rows = rows,
+                        items = items,
+                        spaceBeforePt = so.optDouble("spaceBeforePt", 8.0).toFloat().coerceIn(0f, 48f),
+                        borderStyle = TemplateBorderStyle.fromName(so.optString("borderStyle"))
+                    )
+                )
+            }
+        }
 
         val sigSlots = buildList {
             val arr = o.optJSONArray("signatureSlots") ?: return@buildList
@@ -367,9 +578,9 @@ Return JSON matching this exact schema:
             }
         }
 
-        val rawHex = o.optString("accentHex").trim()
-        val safeHex = if (HEX_COLOR_REGEX.matches(rawHex)) rawHex else ""
-        val isColored = o.optBoolean("isColored", safeHex.isNotEmpty())
+        val safeHex = normalizeHexColor(o.optString("accentHex"))
+        val safeTableHeaderBg = normalizeHexColor(o.optString("tableHeaderBgHex"))
+        val isColored = o.optBoolean("isColored", safeHex.isNotEmpty() || safeTableHeaderBg.isNotEmpty())
         val padStyle = ResultSummaryPadLineStyle.entries
             .firstOrNull { it.name.equals(o.optString("padDividerStyle"), ignoreCase = true) }
             ?: ResultSummaryPadLineStyle.DOUBLE
@@ -476,7 +687,15 @@ Return JSON matching this exact schema:
             aiSummaryNote = o.optString("summaryNote").trim().take(260).ifBlank { defaultSummary },
             detectedSamples = detectedSamples,
             useCustomLogoSlots = true,
-            logoSlots = parsedLogos
+            logoSlots = parsedLogos,
+            autoRowHeight = o.optBoolean("autoRowHeight", true),
+            tableBorderStyle = TemplateBorderStyle.fromName(o.optString("tableBorderStyle")),
+            tableHeaderBgHex = safeTableHeaderBg,
+            tableBodyMerges = bodyMerges,
+            extraSections = extraSections,
+            showPhotoBox = o.optBoolean("showPhotoBox", false),
+            photoBoxLabel = o.optString("photoBoxLabel", "ছবি").trim().take(30).ifBlank { "ছবি" },
+            allowMultiPageText = true
         )
     }
 
@@ -581,7 +800,9 @@ Return JSON matching this exact schema:
                             freeXFrac = freeXFrac,
                             freeYFrac = freeYFrac,
                             localFileName = "",
-                            detectedLabel = if (source == TemplateLogoSource.UNATTACHED_NEW) label else ""
+                            detectedLabel = if (source == TemplateLogoSource.UNATTACHED_NEW) label else "",
+                            opacity = lo.optDouble("opacity", 1.0).toFloat().coerceIn(0.05f, 1f),
+                            behindText = lo.optBoolean("behindText", false)
                         )
                     )
                 }
@@ -671,7 +892,7 @@ Return JSON matching this exact schema:
                         italic = lo.optBoolean("italic", false),
                         lineHeightMult = lo.optDouble("lineHeightMult", 1.20).toFloat().coerceIn(1.0f, 2.2f),
                         spaceBeforePt = lo.optDouble("spaceBeforePt", 0.0).toFloat().coerceIn(0f, 36f),
-                        colorHex = if (HEX_COLOR_REGEX.matches(rawHex)) rawHex else ""
+                        colorHex = normalizeHexColor(rawHex)
                     )
                 )
             }
@@ -689,7 +910,8 @@ Return JSON matching this exact schema:
                         val io = itemsArr.optJSONObject(j) ?: continue
                         val label = io.optString("label").trim().take(60)
                         val value = io.optString("valueTemplate").trim().take(160)
-                        if (label.isNotEmpty() || value.isNotEmpty()) {
+                        val blankStyle = TemplateBlankFillStyle.fromName(io.optString("blankFillStyle"))
+                        if (label.isNotEmpty() || value.isNotEmpty() || blankStyle != TemplateBlankFillStyle.NONE) {
                             add(
                                 TemplateMetaItem(
                                     label = label,
@@ -699,7 +921,9 @@ Return JSON matching this exact schema:
                                     boldLabel = io.optBoolean("boldLabel", true),
                                     boldValue = io.optBoolean("boldValue", false),
                                     underlineValue = io.optBoolean("underlineValue", false),
-                                    fontPt = io.optDouble("fontPt", 0.0).toFloat().coerceIn(0f, 18f)
+                                    fontPt = io.optDouble("fontPt", 0.0).toFloat().coerceIn(0f, 18f),
+                                    blankFillStyle = blankStyle,
+                                    minBlankWidthPt = io.optDouble("minBlankWidthPt", 56.0).toFloat().coerceIn(16f, 220f)
                                 )
                             )
                         }
@@ -741,7 +965,7 @@ Return JSON matching this exact schema:
                             firstLineIndentPt = bo.optDouble("firstLineIndentPt", 0.0).toFloat().coerceIn(0f, 80f),
                             leftIndentPt = bo.optDouble("leftIndentPt", 0.0).toFloat().coerceIn(0f, 100f),
                             rightIndentPt = bo.optDouble("rightIndentPt", 0.0).toFloat().coerceIn(0f, 100f),
-                            colorHex = if (HEX_COLOR_REGEX.matches(rawHex)) rawHex else ""
+                            colorHex = normalizeHexColor(rawHex)
                         )
                     )
                 }

@@ -112,10 +112,13 @@ data class TemplateLogoSlot(
     val freeXFrac: Float = 0.08f,
     val freeYFrac: Float = 0.06f,
     val localFileName: String = "",
-    val detectedLabel: String = ""
+    val detectedLabel: String = "",
+    val opacity: Float = 1f,
+    val behindText: Boolean = false
 ) {
-    val safeWidthPt: Float get() = widthPt.coerceIn(18f, 220f)
-    val safeHeightPt: Float get() = heightPt.coerceIn(18f, 160f)
+    val safeWidthPt: Float get() = widthPt.coerceIn(18f, 360f)
+    val safeHeightPt: Float get() = heightPt.coerceIn(18f, 360f)
+    val safeOpacity: Float get() = opacity.coerceIn(0.05f, 1f)
     val isPendingNew: Boolean
         get() = source == TemplateLogoSource.UNATTACHED_NEW && localFileName.isBlank()
     val hasRenderableSource: Boolean
@@ -193,6 +196,60 @@ data class TemplateHeaderLine(
     val colorHex: String = ""
 )
 
+enum class TemplateBorderStyle(val labelBn: String) {
+    SOLID("পূর্ণ রেখা (সলিড)"),
+    DASHED("ড্যাশ রেখা (---)"),
+    DOTTED("ফোঁটা রেখা (...)"),
+    NONE("বর্ডার নেই");
+
+    companion object {
+        fun fromName(raw: String?): TemplateBorderStyle =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: SOLID
+    }
+}
+
+enum class TemplateBlankFillStyle(val labelBn: String) {
+    NONE("কিছু নেই"),
+    SOLID_LINE("সরল রেখা"),
+    DOTTED_LINE("ডটেড রেখা");
+
+    companion object {
+        fun fromName(raw: String?): TemplateBlankFillStyle =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: NONE
+    }
+}
+
+data class TemplateCellMerge(
+    val rowIdx: Int,
+    val colIdx: Int,
+    val rowSpan: Int = 1,
+    val colSpan: Int = 1
+)
+
+enum class TemplateExtraSectionKind(val labelBn: String) {
+    TEXT("অনুচ্ছেদ / লেখা"),
+    TABLE("অতিরিক্ত ছক"),
+    CHECKLIST("টিক-চিহ্ন তালিকা"),
+    PHOTO_BOX("ছবির ঘর");
+
+    companion object {
+        fun fromName(raw: String?): TemplateExtraSectionKind =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: TEXT
+    }
+}
+
+data class TemplateExtraSection(
+    val id: String = "sec_${UUID.randomUUID().toString().take(6)}",
+    val kind: TemplateExtraSectionKind = TemplateExtraSectionKind.TEXT,
+    val title: String = "",
+    val bodyText: String = "",
+    val columns: List<TemplateColumnDef> = emptyList(),
+    val rows: List<List<String>> = emptyList(),
+    val items: List<String> = emptyList(),
+    val spaceBeforePt: Float = 8f,
+    val borderStyle: TemplateBorderStyle = TemplateBorderStyle.SOLID
+)
+
 data class TemplateMetaItem(
     val label: String,
     val valueTemplate: String,
@@ -201,7 +258,9 @@ data class TemplateMetaItem(
     val boldLabel: Boolean = true,
     val boldValue: Boolean = false,
     val underlineValue: Boolean = false,
-    val fontPt: Float = 0f
+    val fontPt: Float = 0f,
+    val blankFillStyle: TemplateBlankFillStyle = TemplateBlankFillStyle.NONE,
+    val minBlankWidthPt: Float = 56f
 )
 
 data class TemplateMetaRow(
@@ -230,7 +289,8 @@ data class TemplateTextBlock(
 data class TemplateColumnGroup(
     val label: String,
     val startCol: Int,
-    val span: Int
+    val span: Int,
+    val level: Int = 0
 )
 
 data class TemplateColumnDef(
@@ -243,7 +303,9 @@ data class TemplateColumnDef(
     val totalMode: TemplateTotalMode = TemplateTotalMode.NONE,
     val totalCustomText: String = "",
     val visible: Boolean = true,
-    val defaultValue: String = ""
+    val defaultValue: String = "",
+    val headerBgHex: String = "",
+    val cellBgHex: String = ""
 )
 
 data class TemplateCustomRow(
@@ -339,7 +401,16 @@ data class SavedTemplate(
     val fetchedFieldOverrides: Map<String, String> = emptyMap(),
     val detectedSamples: Map<String, String> = emptyMap(),
     val useCustomLogoSlots: Boolean = false,
-    val logoSlots: List<TemplateLogoSlot> = emptyList()
+    val logoSlots: List<TemplateLogoSlot> = emptyList(),
+    val autoRowHeight: Boolean = true,
+    val tableBorderStyle: TemplateBorderStyle = TemplateBorderStyle.SOLID,
+    val tableHeaderBgHex: String = "",
+    val tableBodyMerges: List<TemplateCellMerge> = emptyList(),
+    val extraSections: List<TemplateExtraSection> = emptyList(),
+    val referenceImageFileName: String = "",
+    val showPhotoBox: Boolean = false,
+    val photoBoxLabel: String = "ছবি",
+    val allowMultiPageText: Boolean = true
 ) {
     val pageWidthPt: Int
         get() = if (orientation == TemplateOrientation.PORTRAIT) pageSize.widthPt else pageSize.heightPt

@@ -2232,6 +2232,77 @@ object VisionImageOptimizer {
         return prepareInternal(src, filterMode, encodeBase64 = true)
     }
 
+    /**
+     * টেমপ্লেট মেকার ও লেআউট স্ক্যানের জন্য উচ্চ-রেজোলিউশন, রঙ-সুরক্ষিত (color-preserving) ছবি তৈরি করে।
+     * এতে হালকা শেড করা টেবিল হেডার, রঙিন লোগো, ডটেড লাইন এবং সূক্ষ্ম বাংলা যুক্তাক্ষর অক্ষত থাকে।
+     */
+    fun prepareForTemplateVisionUpload(src: Bitmap, enhanceColor: Boolean): PreparedVisionImage {
+        val filterMode = if (enhanceColor) VisionFilterMode.MAGIC_COLOR else VisionFilterMode.ORIGINAL
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) {
+            return PreparedVisionImage(
+                base64 = "",
+                byteSize = 0,
+                sha256Hex = "",
+                width = 0,
+                height = 0,
+                qualityUsed = 0,
+                documentEnhanced = enhanceColor,
+                filterMode = filterMode
+            )
+        }
+        val maxLongest = 2048
+        val fallbackLongest = 1600
+        val softMaxBytes = 750_000
+        val hardMaxBytes = 1_100_000
+
+        var working = scaleDownIfNeeded(src, maxLongest)
+        if (enhanceColor) {
+            val filtered = enhanceDocumentBitmap(working, VisionFilterMode.MAGIC_COLOR)
+            if (working !== src && working !== filtered && !working.isRecycled) {
+                working.recycle()
+            }
+            working = filtered
+        }
+
+        var usedQuality = 86
+        var jpegBytes = compressJpeg(working, usedQuality)
+        if (jpegBytes.size > softMaxBytes) {
+            usedQuality = 78
+            jpegBytes = compressJpeg(working, usedQuality)
+        }
+        if (jpegBytes.size > hardMaxBytes) {
+            val rescaled = scaleDownIfNeeded(working, fallbackLongest)
+            if (working !== src && working !== rescaled && !working.isRecycled) {
+                working.recycle()
+            }
+            working = rescaled
+            usedQuality = 78
+            jpegBytes = compressJpeg(working, usedQuality)
+            if (jpegBytes.size > hardMaxBytes) {
+                usedQuality = 72
+                jpegBytes = compressJpeg(working, usedQuality)
+            }
+        }
+
+        val shaHex = MessageDigest.getInstance("SHA-256").digest(jpegBytes).joinToString("") { "%02x".format(it) }
+        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        val finalW = working.width
+        val finalH = working.height
+        if (working !== src && !working.isRecycled) {
+            working.recycle()
+        }
+        return PreparedVisionImage(
+            base64 = b64,
+            byteSize = jpegBytes.size,
+            sha256Hex = shaHex,
+            width = finalW,
+            height = finalH,
+            qualityUsed = usedQuality,
+            documentEnhanced = enhanceColor,
+            filterMode = filterMode
+        )
+    }
+
     private fun prepareInternal(
         src: Bitmap,
         filterMode: VisionFilterMode,

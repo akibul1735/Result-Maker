@@ -23,10 +23,14 @@ object TemplateMakerLocalStore {
     private const val KEY_ACTIVE_ID = "active_template_id"
     private const val KEY_PREFERRED_AI_MODEL = "preferred_ai_model_id"
     private const val LOGO_DIR_NAME = "template_logos"
+    private const val REF_DIR_NAME = "template_refs"
     private const val MAX_LOGO_SIDE_PX = 720
+    private const val MAX_REF_SIDE_PX = 2048
     private const val MAX_LOGO_BYTES = 5L * 1024L * 1024L
+    private const val MAX_REF_BYTES = 12L * 1024L * 1024L
     private const val MAX_TEMPLATES = 40
     private val SAFE_LOGO_FILE_RE = Regex("^[a-zA-Z0-9._-]+\\.png$")
+    private val SAFE_REF_FILE_RE = Regex("^[a-zA-Z0-9._-]+\\.(jpg|jpeg|png)$")
 
     fun loadTemplates(ctx: Context, defaultBnFont: String = "", defaultEnFont: String = ""): List<SavedTemplate> {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -161,18 +165,90 @@ object TemplateMakerLocalStore {
     fun pruneUnusedLogoFiles(ctx: Context, templates: List<SavedTemplate>) {
         runCatching {
             val dir = File(ctx.applicationContext.filesDir, LOGO_DIR_NAME)
-            if (!dir.exists() || !dir.isDirectory) return
-            val referenced = templates
-                .flatMap { it.logoSlots }
-                .map { it.localFileName.trim() }
-                .filter { it.isNotEmpty() }
-                .toSet()
-            dir.listFiles()?.forEach { f ->
-                if (f.isFile && f.name !in referenced) {
-                    f.delete()
+            if (dir.exists() && dir.isDirectory) {
+                val referenced = templates
+                    .flatMap { it.logoSlots }
+                    .map { it.localFileName.trim() }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+                dir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name !in referenced) {
+                        f.delete()
+                    }
                 }
             }
         }
+        runCatching {
+            val refDir = File(ctx.applicationContext.filesDir, REF_DIR_NAME)
+            if (refDir.exists() && refDir.isDirectory) {
+                val referencedRefs = templates
+                    .map { it.referenceImageFileName.trim() }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+                refDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name !in referencedRefs) {
+                        f.delete()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun refDir(ctx: Context): File =
+        File(ctx.applicationContext.filesDir, REF_DIR_NAME).apply { if (!exists()) mkdirs() }
+
+    private fun refFileOrNull(ctx: Context, fileName: String): File? {
+        val clean = fileName.trim()
+        if (clean.isEmpty() || clean.contains("..") || !SAFE_REF_FILE_RE.matches(clean)) return null
+        return File(refDir(ctx), clean)
+    }
+
+    fun saveReferenceImageBitmap(ctx: Context, bitmap: Bitmap): String? {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+        return runCatching {
+            val scaled = VisionImageOptimizer.scaleDownIfNeeded(bitmap, MAX_REF_SIDE_PX)
+            val name = "ref_${UUID.randomUUID().toString().replace("-", "").take(14)}.jpg"
+            val dest = File(refDir(ctx), name)
+            try {
+                FileOutputStream(dest).use { out ->
+                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)) return@runCatching null
+                }
+                name
+            } finally {
+                if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
+            }
+        }.getOrNull()
+    }
+
+    fun loadReferenceImageBitmap(ctx: Context, fileName: String, maxSidePx: Int = 1800): Bitmap? {
+        val f = refFileOrNull(ctx, fileName) ?: return null
+        if (!f.exists() || f.length() !in 1L..MAX_REF_BYTES) return null
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.absolutePath, bounds)
+            var sample = 1
+            if (maxSidePx > 0) {
+                while ((maxOf(bounds.outWidth, bounds.outHeight) / sample) > maxSidePx * 2) {
+                    sample *= 2
+                }
+            }
+            BitmapFactory.decodeFile(
+                f.absolutePath,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+            )
+        }.getOrNull()
+    }
+
+    fun duplicateReferenceImage(ctx: Context, fileName: String): String {
+        val srcFile = refFileOrNull(ctx, fileName) ?: return ""
+        if (!srcFile.exists() || srcFile.length() !in 1L..MAX_REF_BYTES) return ""
+        val ext = srcFile.extension.lowercase().ifBlank { "jpg" }
+        val copyName = "ref_${UUID.randomUUID().toString().replace("-", "").take(14)}.$ext"
+        val dest = File(refDir(ctx), copyName)
+        return if (runCatching { srcFile.copyTo(dest, overwrite = true); true }.getOrDefault(false)) copyName else ""
     }
 
     fun loadActiveTemplateId(ctx: Context): String? =
@@ -239,6 +315,8 @@ object TemplateMakerLocalStore {
                                 put("boldValue", it.boldValue)
                                 put("underlineValue", it.underlineValue)
                                 put("fontPt", it.fontPt.toDouble())
+                                put("blankFillStyle", it.blankFillStyle.name)
+                                put("minBlankWidthPt", it.minBlankWidthPt.toDouble())
                             })
                         }
                     })
@@ -254,6 +332,7 @@ object TemplateMakerLocalStore {
                     put("label", g.label)
                     put("startCol", g.startCol)
                     put("span", g.span)
+                    put("level", g.level)
                 })
             }
         })
@@ -270,6 +349,8 @@ object TemplateMakerLocalStore {
                     put("totalCustomText", c.totalCustomText)
                     put("visible", c.visible)
                     put("defaultValue", c.defaultValue)
+                    put("headerBgHex", c.headerBgHex)
+                    put("cellBgHex", c.cellBgHex)
                 })
             }
         })
@@ -351,6 +432,15 @@ object TemplateMakerLocalStore {
         put("detectedSamples", JSONObject().apply { t.detectedSamples.forEach { (k, v) -> put(k, v) } })
         put("useCustomLogoSlots", t.useCustomLogoSlots)
         put("logoSlots", encodeLogoSlots(t.logoSlots))
+        put("autoRowHeight", t.autoRowHeight)
+        put("tableBorderStyle", t.tableBorderStyle.name)
+        put("tableHeaderBgHex", t.tableHeaderBgHex)
+        put("tableBodyMerges", encodeBodyMerges(t.tableBodyMerges))
+        put("extraSections", encodeExtraSections(t.extraSections))
+        put("referenceImageFileName", t.referenceImageFileName)
+        put("showPhotoBox", t.showPhotoBox)
+        put("photoBoxLabel", t.photoBoxLabel)
+        put("allowMultiPageText", t.allowMultiPageText)
     }
 
     fun templateFromJson(o: JSONObject): SavedTemplate {
@@ -457,7 +547,9 @@ object TemplateMakerLocalStore {
                                     boldLabel = io.optBoolean("boldLabel", true),
                                     boldValue = io.optBoolean("boldValue", false),
                                     underlineValue = io.optBoolean("underlineValue", false),
-                                    fontPt = io.optDouble("fontPt", 0.0).toFloat().coerceIn(0f, 18f)
+                                    fontPt = io.optDouble("fontPt", 0.0).toFloat().coerceIn(0f, 18f),
+                                    blankFillStyle = TemplateBlankFillStyle.fromName(io.optString("blankFillStyle")),
+                                    minBlankWidthPt = io.optDouble("minBlankWidthPt", 56.0).toFloat().coerceIn(16f, 220f)
                                 )
                             )
                         }
@@ -481,7 +573,14 @@ object TemplateMakerLocalStore {
                 val arr = o.optJSONArray("headerGroups") ?: return@buildList
                 for (i in 0 until arr.length()) {
                     val go = arr.optJSONObject(i) ?: continue
-                    add(TemplateColumnGroup(go.optString("label"), go.optInt("startCol", 0), go.optInt("span", 2)))
+                    add(
+                        TemplateColumnGroup(
+                            label = go.optString("label"),
+                            startCol = go.optInt("startCol", 0),
+                            span = go.optInt("span", 2),
+                            level = go.optInt("level", 0).coerceIn(0, 2)
+                        )
+                    )
                 }
             },
             columns = buildList {
@@ -499,7 +598,9 @@ object TemplateMakerLocalStore {
                             totalMode = TemplateTotalMode.fromName(co.optString("totalMode")),
                             totalCustomText = co.optString("totalCustomText"),
                             visible = co.optBoolean("visible", true),
-                            defaultValue = co.optString("defaultValue")
+                            defaultValue = co.optString("defaultValue"),
+                            headerBgHex = co.optString("headerBgHex"),
+                            cellBgHex = co.optString("cellBgHex")
                         )
                     )
                 }
@@ -581,7 +682,18 @@ object TemplateMakerLocalStore {
             fetchedFieldOverrides = fieldOverrides,
             detectedSamples = detectedSamples,
             useCustomLogoSlots = o.optBoolean("useCustomLogoSlots", false),
-            logoSlots = decodeLogoSlots(o.optJSONArray("logoSlots"))
+            logoSlots = decodeLogoSlots(o.optJSONArray("logoSlots")),
+            autoRowHeight = o.optBoolean("autoRowHeight", true),
+            tableBorderStyle = TemplateBorderStyle.fromName(o.optString("tableBorderStyle")),
+            tableHeaderBgHex = o.optString("tableHeaderBgHex"),
+            tableBodyMerges = decodeBodyMerges(o.optJSONArray("tableBodyMerges")),
+            extraSections = decodeExtraSections(o.optJSONArray("extraSections")),
+            referenceImageFileName = o.optString("referenceImageFileName").trim().let {
+                if (SAFE_REF_FILE_RE.matches(it) && !it.contains("..")) it else ""
+            },
+            showPhotoBox = o.optBoolean("showPhotoBox", false),
+            photoBoxLabel = o.optString("photoBoxLabel", "ছবি").ifBlank { "ছবি" },
+            allowMultiPageText = o.optBoolean("allowMultiPageText", true)
         )
     }
 
@@ -602,6 +714,8 @@ object TemplateMakerLocalStore {
                 put("freeYFrac", s.freeYFrac.toDouble())
                 put("localFileName", s.localFileName)
                 put("detectedLabel", s.detectedLabel)
+                put("opacity", s.safeOpacity.toDouble())
+                put("behindText", s.behindText)
             })
         }
     }
@@ -621,8 +735,8 @@ object TemplateMakerLocalStore {
                         source = TemplateLogoSource.fromName(so.optString("source")),
                         position = TemplateLogoPosition.fromNameOrNull(so.optString("position"))
                             ?: TemplateLogoPosition.TOP_LEFT,
-                        widthPt = so.optDouble("widthPt", 48.0).toFloat().coerceIn(18f, 220f),
-                        heightPt = so.optDouble("heightPt", 48.0).toFloat().coerceIn(18f, 160f),
+                        widthPt = so.optDouble("widthPt", 48.0).toFloat().coerceIn(18f, 360f),
+                        heightPt = so.optDouble("heightPt", 48.0).toFloat().coerceIn(18f, 360f),
                         lockAspect = so.optBoolean("lockAspect", true),
                         verticalAlign = TemplateLogoVAlign.fromName(so.optString("verticalAlign")),
                         offsetXPt = so.optDouble("offsetXPt", 0.0).toFloat().coerceIn(-120f, 140f),
@@ -630,7 +744,126 @@ object TemplateMakerLocalStore {
                         freeXFrac = so.optDouble("freeXFrac", 0.08).toFloat().coerceIn(0f, 0.96f),
                         freeYFrac = so.optDouble("freeYFrac", 0.06).toFloat().coerceIn(0f, 0.96f),
                         localFileName = safeFile,
-                        detectedLabel = so.optString("detectedLabel").trim().take(60)
+                        detectedLabel = so.optString("detectedLabel").trim().take(60),
+                        opacity = so.optDouble("opacity", 1.0).toFloat().coerceIn(0.05f, 1f),
+                        behindText = so.optBoolean("behindText", false)
+                    )
+                )
+            }
+        }
+    }
+
+    private fun encodeBodyMerges(merges: List<TemplateCellMerge>) = JSONArray().apply {
+        merges.forEach { m ->
+            put(JSONObject().apply {
+                put("rowIdx", m.rowIdx)
+                put("colIdx", m.colIdx)
+                put("rowSpan", m.rowSpan)
+                put("colSpan", m.colSpan)
+            })
+        }
+    }
+
+    private fun decodeBodyMerges(arr: JSONArray?): List<TemplateCellMerge> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                add(
+                    TemplateCellMerge(
+                        rowIdx = o.optInt("rowIdx", 0).coerceAtLeast(0),
+                        colIdx = o.optInt("colIdx", 0).coerceAtLeast(0),
+                        rowSpan = o.optInt("rowSpan", 1).coerceIn(1, 20),
+                        colSpan = o.optInt("colSpan", 1).coerceIn(1, 20)
+                    )
+                )
+            }
+        }
+    }
+
+    private fun encodeExtraSections(sections: List<TemplateExtraSection>) = JSONArray().apply {
+        sections.forEach { s ->
+            put(JSONObject().apply {
+                put("id", s.id)
+                put("kind", s.kind.name)
+                put("title", s.title)
+                put("bodyText", s.bodyText)
+                put("spaceBeforePt", s.spaceBeforePt.toDouble())
+                put("borderStyle", s.borderStyle.name)
+                put("items", JSONArray().apply { s.items.forEach { put(it) } })
+                put("columns", JSONArray().apply {
+                    s.columns.forEach { c ->
+                        put(JSONObject().apply {
+                            put("id", c.id)
+                            put("header", c.header)
+                            put("widthWeight", c.widthWeight.toDouble())
+                            put("fieldKey", c.fieldKey)
+                            put("align", c.align.name)
+                            put("bold", c.bold)
+                            put("headerBgHex", c.headerBgHex)
+                            put("cellBgHex", c.cellBgHex)
+                        })
+                    }
+                })
+                put("rows", JSONArray().apply {
+                    s.rows.forEach { r ->
+                        put(JSONArray().apply { r.forEach { put(it) } })
+                    }
+                })
+            })
+        }
+    }
+
+    private fun decodeExtraSections(arr: JSONArray?): List<TemplateExtraSection> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val items = buildList {
+                    val ia = o.optJSONArray("items") ?: return@buildList
+                    for (j in 0 until ia.length()) {
+                        val txt = ia.optString(j).trim()
+                        if (txt.isNotEmpty()) add(txt)
+                    }
+                }
+                val cols = buildList {
+                    val ca = o.optJSONArray("columns") ?: return@buildList
+                    for (j in 0 until ca.length()) {
+                        val co = ca.optJSONObject(j) ?: continue
+                        add(
+                            TemplateColumnDef(
+                                id = co.optString("id").trim().ifBlank { "sc_${j + 1}" },
+                                header = co.optString("header"),
+                                widthWeight = co.optDouble("widthWeight", 1.0).toFloat().coerceIn(0.3f, 6f),
+                                fieldKey = co.optString("fieldKey"),
+                                align = TemplateAlign.fromName(co.optString("align")),
+                                bold = co.optBoolean("bold", false),
+                                headerBgHex = co.optString("headerBgHex"),
+                                cellBgHex = co.optString("cellBgHex")
+                            )
+                        )
+                    }
+                }
+                val rows = buildList {
+                    val ra = o.optJSONArray("rows") ?: return@buildList
+                    for (j in 0 until ra.length()) {
+                        val rowArr = ra.optJSONArray(j) ?: continue
+                        add(buildList {
+                            for (k in 0 until rowArr.length()) add(rowArr.optString(k))
+                        })
+                    }
+                }
+                add(
+                    TemplateExtraSection(
+                        id = o.optString("id").trim().ifBlank { "sec_${i + 1}" },
+                        kind = TemplateExtraSectionKind.fromName(o.optString("kind")),
+                        title = o.optString("title"),
+                        bodyText = o.optString("bodyText"),
+                        columns = cols,
+                        rows = rows,
+                        items = items,
+                        spaceBeforePt = o.optDouble("spaceBeforePt", 8.0).toFloat().coerceIn(0f, 48f),
+                        borderStyle = TemplateBorderStyle.fromName(o.optString("borderStyle"))
                     )
                 )
             }

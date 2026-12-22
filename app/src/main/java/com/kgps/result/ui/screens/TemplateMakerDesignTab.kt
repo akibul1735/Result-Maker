@@ -41,6 +41,8 @@ import com.kgps.result.ENGLISH_PDF_FONT_LIST
 import com.kgps.result.ResultSummaryColorMode
 import com.kgps.result.SavedTemplate
 import com.kgps.result.TabulationNumeralMode
+import androidx.compose.ui.platform.testTag
+import com.kgps.result.TemplateBorderStyle
 import com.kgps.result.TemplateDataSource
 import com.kgps.result.TemplateOrientation
 import com.kgps.result.TemplatePageSize
@@ -146,6 +148,30 @@ internal fun TemplateMakerPageTab(
                 checked = template.showTable,
                 onCheckedChange = { onUpdateTemplate(template.copy(showTable = it)) }
             )
+            if (!template.showTable) {
+                SummarySwitchRow(
+                    title = "লেখা বড় হলে পরের পৃষ্ঠায় নিন",
+                    checked = template.allowMultiPageText,
+                    onCheckedChange = { onUpdateTemplate(template.copy(allowMultiPageText = it)) }
+                )
+            }
+            SummarySwitchRow(
+                title = "ছবির ঘর দেখান (পাসপোর্ট সাইজ)",
+                checked = template.showPhotoBox,
+                onCheckedChange = { onUpdateTemplate(template.copy(showPhotoBox = it)) }
+            )
+            if (template.showPhotoBox) {
+                OutlinedTextField(
+                    value = template.photoBoxLabel,
+                    onValueChange = { onUpdateTemplate(template.copy(photoBoxLabel = it)) },
+                    label = { Text("ছবির ঘরের লেখা", fontSize = 11.5.sp) },
+                    placeholder = { Text("ছবি", fontSize = 11.5.sp) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("template_maker_photo_box_label_input")
+                )
+            }
         }
 
         TmCollapsibleGroupCard(
@@ -308,6 +334,8 @@ internal fun TemplateMakerTableTab(
 
         val sizeSummary = "লেখা ${tmNum(template.safeTableFontPt, 1)} · লাইন ${tmNum(template.safeRowHeightPt)}"
         val borderSummary = buildList {
+            if (template.tableBorderStyle != TemplateBorderStyle.SOLID) add(template.tableBorderStyle.labelBn)
+            if (template.autoRowHeight) add("অটো উচ্চতা")
             if (template.headerShading) add("হালকা রঙ")
             if (template.showTotalRow) add("মোট সারি")
         }.joinToString(" · ").ifBlank { "সাধারণ দাগ" }
@@ -356,6 +384,11 @@ internal fun TemplateMakerTableTab(
                 canDecrement = template.safeHeaderHeightPt > 18.5f,
                 canIncrement = template.safeHeaderHeightPt < 71.5f
             )
+            SummarySwitchRow(
+                title = "অটো রো-হাইট (লেখা কাটবে না)",
+                checked = template.autoRowHeight,
+                onCheckedChange = { onUpdateTemplate(template.copy(autoRowHeight = it)) }
+            )
             SummaryStepperRow(
                 label = "প্রতি লাইনের উচ্চতা",
                 valueText = tmNum(template.safeRowHeightPt),
@@ -392,14 +425,24 @@ internal fun TemplateMakerTableTab(
             onToggle = { expandLook = !expandLook },
             testTag = "template_maker_group_table_look"
         ) {
-            SummaryStepperRow(
-                label = "দাগের মোটা-চিকন",
-                valueText = tmNum(template.safeBorderWidthPt, 2),
-                onDecrement = { onUpdateTemplate(template.copy(borderWidthPt = (template.safeBorderWidthPt - 0.15f).coerceAtLeast(0.35f))) },
-                onIncrement = { onUpdateTemplate(template.copy(borderWidthPt = (template.safeBorderWidthPt + 0.15f).coerceAtMost(1.8f))) },
-                canDecrement = template.safeBorderWidthPt > 0.36f,
-                canIncrement = template.safeBorderWidthPt < 1.79f
+            CompactOptionDropdown(
+                label = "বর্ডার স্টাইল",
+                valueText = template.tableBorderStyle.labelBn,
+                options = TemplateBorderStyle.entries,
+                isSelected = { it == template.tableBorderStyle },
+                optionLabel = { it.labelBn },
+                onSelect = { onUpdateTemplate(template.copy(tableBorderStyle = it)) }
             )
+            if (template.tableBorderStyle != TemplateBorderStyle.NONE) {
+                SummaryStepperRow(
+                    label = "দাগের মোটা-চিকন",
+                    valueText = tmNum(template.safeBorderWidthPt, 2),
+                    onDecrement = { onUpdateTemplate(template.copy(borderWidthPt = (template.safeBorderWidthPt - 0.15f).coerceAtLeast(0.35f))) },
+                    onIncrement = { onUpdateTemplate(template.copy(borderWidthPt = (template.safeBorderWidthPt + 0.15f).coerceAtMost(1.8f))) },
+                    canDecrement = template.safeBorderWidthPt > 0.36f,
+                    canIncrement = template.safeBorderWidthPt < 1.79f
+                )
+            }
             SummarySwitchRow(
                 title = "শিরোনাম ও মোট ঘরে হালকা রঙ",
                 checked = template.headerShading,

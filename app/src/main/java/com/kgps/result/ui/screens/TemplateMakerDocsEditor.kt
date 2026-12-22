@@ -110,6 +110,20 @@ internal fun insertTokenAtCursor(tfv: TextFieldValue, token: String): TextFieldV
     return TextFieldValue(text = next, selection = TextRange(start + token.length))
 }
 
+internal fun wrapSelectionOrInsertMarkup(tfv: TextFieldValue, marker: String): TextFieldValue {
+    val start = tfv.selection.min.coerceIn(0, tfv.text.length)
+    val end = tfv.selection.max.coerceIn(0, tfv.text.length)
+    val selected = tfv.text.substring(start, end)
+    val wrapped = if (selected.isNotEmpty()) {
+        "$marker$selected$marker"
+    } else {
+        "$marker$marker"
+    }
+    val nextText = tfv.text.substring(0, start) + wrapped + tfv.text.substring(end)
+    val nextCursor = if (selected.isNotEmpty()) start + wrapped.length else start + marker.length
+    return TextFieldValue(text = nextText, selection = TextRange(nextCursor))
+}
+
 @Composable
 internal fun TmResolvedPreviewStrip(
     rawTemplate: String,
@@ -734,6 +748,54 @@ internal fun TmTextBlockDocsCard(
                             maxLines = 10,
                             modifier = Modifier.fillMaxWidth()
                         )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "অংশ সাজান:",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateMuted
+                            )
+                            TmToolbarBtn(
+                                selected = false,
+                                contentDescription = "নির্বাচিত অংশ মোটা করুন",
+                                onClick = {
+                                    val next = wrapSelectionOrInsertMarkup(tfv, "**")
+                                    tfv = next
+                                    onChange(block.copy(text = next.text))
+                                }
+                            ) {
+                                Text("B", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = SlateText)
+                            }
+                            TmToolbarBtn(
+                                selected = false,
+                                contentDescription = "নির্বাচিত অংশের নিচে দাগ",
+                                onClick = {
+                                    val next = wrapSelectionOrInsertMarkup(tfv, "__")
+                                    tfv = next
+                                    onChange(block.copy(text = next.text))
+                                }
+                            ) {
+                                Text("U", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SlateText)
+                            }
+                            TmToolbarBtn(
+                                selected = false,
+                                contentDescription = "নির্বাচিত অংশ বাঁকা করুন",
+                                onClick = {
+                                    val next = wrapSelectionOrInsertMarkup(tfv, "*")
+                                    tfv = next
+                                    onChange(block.copy(text = next.text))
+                                }
+                            ) {
+                                Text("I", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = SlateText)
+                            }
+                        }
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(

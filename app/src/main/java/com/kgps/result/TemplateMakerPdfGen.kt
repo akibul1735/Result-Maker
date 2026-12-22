@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
@@ -39,12 +40,39 @@ object TemplateMakerPdfGen {
         strokeWidth = width
     }
 
+    private fun makeBorderPaint(color: Int, width: Float, style: TemplateBorderStyle = TemplateBorderStyle.SOLID) =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            this.style = Paint.Style.STROKE
+            strokeWidth = if (style == TemplateBorderStyle.NONE) 0f else width
+            pathEffect = when (style) {
+                TemplateBorderStyle.DASHED -> DashPathEffect(floatArrayOf(4.2f, 2.8f), 0f)
+                TemplateBorderStyle.DOTTED -> DashPathEffect(floatArrayOf(1.2f, 2.2f), 0f)
+                TemplateBorderStyle.SOLID, TemplateBorderStyle.NONE -> null
+            }
+        }
+
     private fun makeFillPaint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         style = Paint.Style.FILL
     }
 
     private val HEX_COLOR_RE = Regex("^#[0-9A-Fa-f]{6}$")
+    private val HEX_SHORT_RE = Regex("^#[0-9A-Fa-f]{3}$")
+
+    private fun parseHexLenient(hex: String): Int? {
+        val clean = hex.trim()
+        if (clean.isEmpty()) return null
+        val expanded = when {
+            HEX_COLOR_RE.matches(clean) -> clean
+            HEX_SHORT_RE.matches(clean) -> buildString {
+                append('#')
+                clean.drop(1).forEach { append(it); append(it) }
+            }
+            else -> return null
+        }
+        return runCatching { Color.parseColor(expanded) }.getOrNull()
+    }
 
     private fun makeStyledDualPaint(
         ctx: Context?,
@@ -63,10 +91,14 @@ object TemplateMakerPdfGen {
 
     private fun resolveInkHex(hex: String, fallback: Int, isBw: Boolean, darkPreview: Boolean): Int {
         if (isBw || hex.isBlank()) return fallback
-        val clean = hex.trim()
-        if (!HEX_COLOR_RE.matches(clean)) return fallback
-        val parsed = runCatching { Color.parseColor(clean) }.getOrNull() ?: return fallback
+        val parsed = parseHexLenient(hex) ?: return fallback
         return DocPreviewTheme.adaptInkColor(parsed, darkPreview)
+    }
+
+    private fun resolveFillHex(hex: String, fallback: Int, isBw: Boolean, darkPreview: Boolean): Int {
+        if (isBw || hex.isBlank()) return fallback
+        val parsed = parseHexLenient(hex) ?: return fallback
+        return DocPreviewTheme.adaptSurfaceFill(parsed, darkPreview)
     }
 
     private fun TemplateAlign.toPaintAlign(): Paint.Align = when (this) {
@@ -265,9 +297,7 @@ object TemplateMakerPdfGen {
         val isBw = t.colorMode == ResultSummaryColorMode.BW
         val isLogoBw = t.logoColorMode == ResultSummaryLogoColorMode.BW
 
-        val customAccentLight = runCatching {
-            if (!isBw && t.accentHex.matches(Regex("^#[0-9A-Fa-f]{6}$"))) Color.parseColor(t.accentHex) else null
-        }.getOrNull()
+        val customAccentLight = if (!isBw) parseHexLenient(t.accentHex) else null
         val inkPrimary = if (isBw && !darkPreview) Color.BLACK else pal.inkPrimary
         val inkSecondary = if (isBw && !darkPreview) 0xFF1F2937.toInt() else pal.inkSecondary
         val accentColor = when {
@@ -275,24 +305,31 @@ object TemplateMakerPdfGen {
             customAccentLight != null -> DocPreviewTheme.adaptInkColor(customAccentLight, darkPreview)
             else -> pal.tealDark
         }
-        val headerBgColor = when {
+        val baseHeaderBg = when {
             isBw -> pal.headerFill
             customAccentLight != null -> DocPreviewTheme.adaptSurfaceFill(ColorUtils.setAlphaComponent(customAccentLight, 34), darkPreview)
             else -> pal.headerFill
         }
+        val headerBgColor = resolveFillHex(t.tableHeaderBgHex, baseHeaderBg, isBw, darkPreview)
         val subHeaderBgColor = when {
             isBw -> pal.subHeaderFill
+            t.tableHeaderBgHex.isNotBlank() -> DocPreviewTheme.adaptSurfaceFill(
+                ColorUtils.setAlphaComponent(parseHexLenient(t.tableHeaderBgHex) ?: headerBgColor, 130),
+                darkPreview
+            )
             customAccentLight != null -> DocPreviewTheme.adaptSurfaceFill(ColorUtils.setAlphaComponent(customAccentLight, 20), darkPreview)
             else -> pal.subHeaderFill
         }
         val borderColor = if (isBw && !darkPreview) Color.BLACK else pal.borderStrong
         val innerBorderColor = if (isBw && !darkPreview) 0xFF222222.toInt() else pal.borderMedium
 
+        val hasActualFooter = (t.showFooter && (doc.footerLeft.isNotBlank() || doc.footerCenter.isNotBlank() || doc.footerRight.isNotBlank())) ||
+            (t.showPageNumbers && slice.totalPages > 1)
         val left = t.safeMarginLeftPt
         val right = doc.pageWidthPt - t.safeMarginRightPt
         val contentW = (right - left).coerceAtLeast(120f)
         val top = t.safeMarginTopPt
-        val footerReserve = if (t.showFooter || t.showPageNumbers) (t.safeFooterFontPt + 10f) else 0f
+        val footerReserve = if (hasActualFooter) (t.safeFooterFontPt + 10f) else 0f
         val bottomLimit = doc.pageHeightPt - t.safeMarginBottomPt - footerReserve
 
         if (t.showPageBorder) {
@@ -309,6 +346,7 @@ object TemplateMakerPdfGen {
         val loadedLogos = t.resolvedLogoSlots()
             .filter { slot ->
                 if (!slot.hasRenderableSource) return@filter false
+                if (slot.behindText) return@filter true
                 when (slot.position) {
                     TemplateLogoPosition.TOP_LEFT,
                     TemplateLogoPosition.TOP_CENTER,
@@ -332,17 +370,34 @@ object TemplateMakerPdfGen {
             val safeY = yPos.coerceIn(6f, (doc.pageHeightPt - h - 6f).coerceAtLeast(6f))
             val cf = if (asset.isLineArt) DocPreviewTheme.resolveLineArtFilter(darkPreview, isLogoBw)
             else DocPreviewTheme.resolveColorAssetFilter(darkPreview, isLogoBw)
-            drawFittedBitmap(c, asset.bitmap, safeX, safeY, w, h, cf)
+            drawFittedBitmap(c, asset.bitmap, safeX, safeY, w, h, cf, alpha = (slot.safeOpacity * 255f).toInt())
         }
 
         try {
+            // 0. Watermark / behind-text logo layer
+            loadedLogos.filter { it.first.behindText }.forEach { (slot, asset) ->
+                val drawX = when (slot.position) {
+                    TemplateLogoPosition.CUSTOM -> slot.freeXFrac.coerceIn(0f, 1f) * doc.pageWidthPt
+                    TemplateLogoPosition.TOP_LEFT, TemplateLogoPosition.BOTTOM_LEFT -> left + slot.offsetXPt
+                    TemplateLogoPosition.TOP_RIGHT, TemplateLogoPosition.BOTTOM_RIGHT -> right - slot.safeWidthPt - slot.offsetXPt
+                    else -> (doc.pageWidthPt - slot.safeWidthPt) / 2f + slot.offsetXPt
+                }
+                val drawY = when (slot.position) {
+                    TemplateLogoPosition.CUSTOM -> slot.freeYFrac.coerceIn(0f, 1f) * doc.pageHeightPt
+                    TemplateLogoPosition.TOP_LEFT, TemplateLogoPosition.TOP_CENTER, TemplateLogoPosition.TOP_RIGHT -> top + slot.offsetYPt
+                    TemplateLogoPosition.BOTTOM_LEFT, TemplateLogoPosition.BOTTOM_CENTER, TemplateLogoPosition.BOTTOM_RIGHT -> bottomLimit - slot.safeHeightPt - slot.offsetYPt
+                }
+                drawLoadedLogo(slot, asset, drawX, drawY)
+            }
+
             var y = top
+            val foregroundLogos = loadedLogos.filterNot { it.first.behindText }
 
             // 1. Header Band + Logos + Pad Divider
             if (slice.includeHeader && t.showHeader) {
-                val topCenter = loadedLogos.filter { it.first.position == TemplateLogoPosition.TOP_CENTER }
-                val topLeft = loadedLogos.filter { it.first.position == TemplateLogoPosition.TOP_LEFT }
-                val topRight = loadedLogos.filter { it.first.position == TemplateLogoPosition.TOP_RIGHT }
+                val topCenter = foregroundLogos.filter { it.first.position == TemplateLogoPosition.TOP_CENTER }
+                val topLeft = foregroundLogos.filter { it.first.position == TemplateLogoPosition.TOP_LEFT }
+                val topRight = foregroundLogos.filter { it.first.position == TemplateLogoPosition.TOP_RIGHT }
 
                 if (topCenter.isNotEmpty()) {
                     val gap = 10f
@@ -504,66 +559,109 @@ object TemplateMakerPdfGen {
                 }
             }
 
-            // 3. Meta Rows
+            // 2b. Optional Photo Box (for student/application forms)
+            if (slice.includeHeader && t.showPhotoBox) {
+                val boxW = 70f
+                val boxH = 84f
+                val bx = right - boxW
+                val by = (y + 2f).coerceAtMost(bottomLimit - boxH)
+                c.drawRect(bx, by, bx + boxW, by + boxH, makeBorderPaint(borderColor, 0.75f, TemplateBorderStyle.DASHED))
+                drawCellText(
+                    ctx, c, t.photoBoxLabel.ifBlank { "ছবি" }, bx, by, bx + boxW, by + boxH,
+                    8.5f, false, doc.bnFontId, doc.enFontId, pal.inkMuted, Paint.Align.CENTER, maxLines = 2
+                )
+            }
+
+            // 3. Meta Rows (supports blank dotted/solid fill lines & wrapping)
             if (slice.includeHeader && doc.metaRows.isNotEmpty()) {
                 doc.metaRows.forEach { row ->
                     y += row.spaceBeforePt.coerceIn(0f, 48f)
                     val rowFontPt = row.fontPt.coerceIn(6.5f, 18f)
                     val totalW = row.items.sumOf { it.weight.coerceAtLeast(0.4f).toDouble() }.toFloat().coerceAtLeast(1f)
                     var mx = left
-                    val rowH = max(14f, rowFontPt * 1.48f)
+                    val baseRowH = max(14f, rowFontPt * 1.48f)
+                    var rowUsedH = baseRowH
                     row.items.forEach { item ->
                         val cellW = contentW * (item.weight.coerceAtLeast(0.4f) / totalW)
                         val lbl = TemplateMakerDataBindings.stripUnresolvedTokens(item.label).trim()
                         val valTxt = TemplateMakerDataBindings.stripUnresolvedTokens(item.valueTemplate).trim()
-                        if (lbl.isNotEmpty() || valTxt.isNotEmpty()) {
+                        val hasBlankFill = valTxt.isEmpty() && item.blankFillStyle != TemplateBlankFillStyle.NONE
+                        if (lbl.isNotEmpty() || valTxt.isNotEmpty() || hasBlankFill) {
                             val itemPt = if (item.fontPt > 0f) item.fontPt.coerceIn(6.5f, 18f) else rowFontPt
                             val lblDp = PdfGen.dualPaint(ctx, itemPt, item.boldLabel, doc.bnFontId, doc.enFontId, inkPrimary)
                             val valDp = PdfGen.dualPaint(ctx, itemPt, item.boldValue, doc.bnFontId, doc.enFontId, inkPrimary)
                             val availW = (cellW - 6f).coerceAtLeast(24f)
-                            val spaceW = if (lbl.isNotEmpty() && valTxt.isNotEmpty()) 3.0f else 0f
-                            fun pairWidth(): Float =
-                                (if (lbl.isNotEmpty()) PdfGen.measureMixedText(lbl, lblDp) else 0f) +
-                                    spaceW +
-                                    (if (valTxt.isNotEmpty()) PdfGen.measureMixedText(valTxt, valDp) else 0f)
-                            while (lblDp.textSize > 6.5f && pairWidth() > availW) {
-                                val nextSz = max(6.5f, lblDp.textSize - 0.25f)
-                                lblDp.textSize = nextSz
-                                valDp.textSize = nextSz
-                            }
+                            val spaceW = if (lbl.isNotEmpty() && (valTxt.isNotEmpty() || hasBlankFill)) 3.5f else 0f
+                            val blankW = if (hasBlankFill) {
+                                val rem = (availW - (if (lbl.isNotEmpty()) PdfGen.measureMixedText(lbl, lblDp) else 0f) - spaceW)
+                                max(item.minBlankWidthPt.coerceIn(20f, availW), rem.coerceAtLeast(20f)).coerceAtMost(availW)
+                            } else 0f
                             val lblW = if (lbl.isNotEmpty()) PdfGen.measureMixedText(lbl, lblDp) else 0f
-                            val valW = if (valTxt.isNotEmpty()) PdfGen.measureMixedText(valTxt, valDp) else 0f
+                            val valW = if (valTxt.isNotEmpty()) PdfGen.measureMixedText(valTxt, valDp) else blankW
                             val totalPairW = lblW + spaceW + valW
-                            val startX = when (item.align.toPaintAlign()) {
-                                Paint.Align.LEFT -> mx + 1f
-                                Paint.Align.CENTER -> mx + (cellW - totalPairW) / 2f
-                                Paint.Align.RIGHT -> mx + cellW - 1f - totalPairW
-                            }
-                            val baseline = y + baselineOffsetInBand(if (lbl.isNotEmpty()) lblDp else valDp, rowH)
-                            var curX = startX
-                            if (lbl.isNotEmpty()) {
-                                PdfGen.drawMixedText(c, lbl, curX, baseline, lblDp, Paint.Align.LEFT)
-                                curX += lblW + spaceW
-                            }
-                            if (valTxt.isNotEmpty()) {
-                                PdfGen.drawMixedText(c, valTxt, curX, baseline, valDp, Paint.Align.LEFT)
-                                if (item.underlineValue) {
-                                    c.drawLine(curX, baseline + 2f, curX + valW, baseline + 2f, makeStrokePaint(inkPrimary, 0.7f))
+
+                            if (totalPairW <= availW || valTxt.isEmpty()) {
+                                val startX = when (item.align.toPaintAlign()) {
+                                    Paint.Align.LEFT -> mx + 1f
+                                    Paint.Align.CENTER -> mx + ((cellW - totalPairW) / 2f).coerceAtLeast(1f)
+                                    Paint.Align.RIGHT -> mx + (cellW - 1f - totalPairW).coerceAtLeast(1f)
+                                }
+                                val baseline = y + baselineOffsetInBand(if (lbl.isNotEmpty()) lblDp else valDp, baseRowH)
+                                var curX = startX
+                                if (lbl.isNotEmpty()) {
+                                    PdfGen.drawMixedText(c, lbl, curX, baseline, lblDp, Paint.Align.LEFT)
+                                    curX += lblW + spaceW
+                                }
+                                if (valTxt.isNotEmpty()) {
+                                    PdfGen.drawMixedText(c, valTxt, curX, baseline, valDp, Paint.Align.LEFT)
+                                    if (item.underlineValue) {
+                                        c.drawLine(curX, baseline + 2f, curX + valW, baseline + 2f, makeStrokePaint(inkPrimary, 0.7f))
+                                    }
+                                } else if (hasBlankFill) {
+                                    val bStyle = if (item.blankFillStyle == TemplateBlankFillStyle.DOTTED_LINE) TemplateBorderStyle.DOTTED else TemplateBorderStyle.SOLID
+                                    c.drawLine(curX, baseline + 1.8f, (curX + blankW).coerceAtMost(mx + cellW - 2f), baseline + 1.8f, makeBorderPaint(inkSecondary, 0.75f, bStyle))
+                                }
+                            } else {
+                                // Wrap long meta item instead of shrinking to tiny text
+                                val combined = if (lbl.isNotEmpty()) "$lbl $valTxt" else valTxt
+                                val wrapped = wrapToLines(combined, valDp, availW, maxLines = 3)
+                                val lh = lineHeightFor(valDp, 1.24f)
+                                val neededH = wrapped.size * lh + 2f
+                                if (neededH > rowUsedH) rowUsedH = neededH
+                                val align = item.align.toPaintAlign()
+                                val ax = alignX(mx + 1f, mx + cellW - 1f, align)
+                                wrapped.forEachIndexed { idx, wLine ->
+                                    val bl = y + idx * lh + baselineOffsetInBand(valDp, lh)
+                                    PdfGen.drawMixedText(c, wLine, ax, bl, valDp, align)
+                                    if (item.underlineValue && idx == wrapped.lastIndex) {
+                                        drawUnderline(c, wLine, ax, bl + 2f, valDp, align, inkPrimary)
+                                    }
                                 }
                             }
                         }
                         mx += cellW
                     }
-                    y += rowH + row.spaceAfterPt.coerceIn(0f, 48f)
+                    y += rowUsedH + row.spaceAfterPt.coerceIn(0f, 48f)
                 }
             }
 
-            // 4. Intro Blocks
-            if (slice.includeHeader && doc.introBlocks.isNotEmpty()) {
-                y = drawTextBlocks(ctx, c, doc.introBlocks, left, right, y, doc.bnFontId, doc.enFontId, inkSecondary, isBw, darkPreview)
+            // 4. Intro Blocks (supports multi-page slicing for non-table documents)
+            if (doc.introBlocks.isNotEmpty()) {
+                val blocksToDraw = if (!t.showTable) {
+                    val s = slice.introBlockStart.coerceIn(0, doc.introBlocks.size)
+                    val e = slice.introBlockEndExclusive.coerceIn(s, doc.introBlocks.size)
+                    doc.introBlocks.subList(s, e)
+                } else if (slice.includeHeader) {
+                    doc.introBlocks
+                } else {
+                    emptyList()
+                }
+                if (blocksToDraw.isNotEmpty()) {
+                    y = drawTextBlocks(ctx, c, blocksToDraw, left, right, y, doc.bnFontId, doc.enFontId, inkSecondary, isBw, darkPreview)
+                }
             }
 
-            // 5. Data Table
+            // 5. Data Table (multi-level headers, body merges, auto row heights, border styles)
             if (t.showTable && (slice.rowEndExclusive > slice.rowStart || slice.includeTotals || slice.includeHeader)) {
                 if (slice.includeHeader) y += t.safeTableTopGapPt
                 val cols = doc.columns
@@ -575,44 +673,67 @@ object TemplateMakerPdfGen {
                 }
                 colX[cols.size] = right
 
-                val hasGroups = doc.headerGroups.isNotEmpty()
-                val totalHeaderH = if (hasGroups) max(t.safeHeaderHeightPt, 34f) else t.safeHeaderHeightPt
-                val topHeaderH = if (hasGroups) totalHeaderH * 0.44f else totalHeaderH
+                val levels = doc.headerLevelCount.coerceIn(0, 3)
+                val hasGroups = levels > 0
+                val totalHeaderH = when {
+                    levels >= 2 -> max(t.safeHeaderHeightPt, 24f + levels * 16f)
+                    hasGroups -> max(t.safeHeaderHeightPt, 36f)
+                    else -> t.safeHeaderHeightPt
+                }
+                val levelH = if (hasGroups) totalHeaderH / (levels + 1).toFloat() else totalHeaderH
                 val tableTop = y
                 val headerBottom = tableTop + totalHeaderH
 
-                val outerPaint = makeStrokePaint(borderColor, max(t.safeBorderWidthPt, 0.8f))
-                val innerPaint = makeStrokePaint(innerBorderColor, t.safeBorderWidthPt)
-                val groupByCol = hashMapOf<Int, TemplateColumnGroup>()
+                val bStyle = t.tableBorderStyle
+                val outerPaint = makeBorderPaint(borderColor, max(t.safeBorderWidthPt, 0.8f), bStyle)
+                val innerPaint = makeBorderPaint(innerBorderColor, t.safeBorderWidthPt, bStyle)
+
+                // Group lookup per level (0 = top-most)
+                val groupsByLevel = doc.headerGroups.groupBy { it.level.coerceIn(0, 2) }
+                val minGroupLevelByCol = IntArray(cols.size) { Int.MAX_VALUE }
                 doc.headerGroups.forEach { g ->
-                    for (ci in g.startCol until (g.startCol + g.span)) groupByCol[ci] = g
+                    for (ci in g.startCol until (g.startCol + g.span).coerceAtMost(cols.size)) {
+                        if (g.level < minGroupLevelByCol[ci]) minGroupLevelByCol[ci] = g.level
+                    }
                 }
 
-                // Header background
+                // Header background (table default + per-column tint)
                 if (t.headerShading) {
                     if (hasGroups) {
-                        c.drawRect(left, tableTop, right, tableTop + topHeaderH, makeFillPaint(headerBgColor))
-                        c.drawRect(left, tableTop + topHeaderH, right, headerBottom, makeFillPaint(subHeaderBgColor))
+                        c.drawRect(left, tableTop, right, tableTop + levels * levelH, makeFillPaint(headerBgColor))
+                        c.drawRect(left, tableTop + levels * levelH, right, headerBottom, makeFillPaint(subHeaderBgColor))
                     } else {
                         c.drawRect(left, tableTop, right, headerBottom, makeFillPaint(headerBgColor))
                     }
                 }
+                cols.forEachIndexed { idx, col ->
+                    if (col.headerBgHex.isNotBlank() && !isBw) {
+                        val cFill = resolveFillHex(col.headerBgHex, headerBgColor, isBw, darkPreview)
+                        val ct = if (hasGroups && minGroupLevelByCol[idx] != Int.MAX_VALUE) tableTop + levels * levelH else tableTop
+                        c.drawRect(colX[idx], ct, colX[idx + 1], headerBottom, makeFillPaint(cFill))
+                    }
+                }
 
-                // Group parent headers
-                doc.headerGroups.forEach { g ->
-                    val gl = colX[g.startCol]
-                    val gr = colX[g.startCol + g.span]
-                    drawCellText(
-                        ctx, c, g.label, gl, tableTop, gr, tableTop + topHeaderH,
-                        t.safeHeaderFontPt, true, doc.bnFontId, doc.enFontId, inkPrimary, Paint.Align.CENTER, maxLines = 2
-                    )
-                    c.drawLine(gl, tableTop + topHeaderH, gr, tableTop + topHeaderH, innerPaint)
+                // Draw group headers for each level (top -> inner)
+                for (lvl in 0 until levels) {
+                    val gTop = tableTop + lvl * levelH
+                    val gBot = gTop + levelH
+                    groupsByLevel[lvl].orEmpty().forEach { g ->
+                        val gl = colX[g.startCol.coerceIn(0, cols.size)]
+                        val gr = colX[(g.startCol + g.span).coerceIn(0, cols.size)]
+                        drawCellText(
+                            ctx, c, g.label, gl, gTop, gr, gBot,
+                            t.safeHeaderFontPt, true, doc.bnFontId, doc.enFontId, inkPrimary, Paint.Align.CENTER, maxLines = 2
+                        )
+                        if (bStyle != TemplateBorderStyle.NONE) {
+                            c.drawLine(gl, gBot, gr, gBot, innerPaint)
+                        }
+                    }
                 }
 
                 // Leaf column headers
                 cols.forEachIndexed { idx, col ->
-                    val inGroup = groupByCol.containsKey(idx)
-                    val cellT = if (hasGroups && inGroup) tableTop + topHeaderH else tableTop
+                    val cellT = if (hasGroups && minGroupLevelByCol[idx] != Int.MAX_VALUE) tableTop + levels * levelH else tableTop
                     drawCellText(
                         ctx, c, col.header, colX[idx], cellT, colX[idx + 1], headerBottom,
                         t.safeHeaderFontPt, true, doc.bnFontId, doc.enFontId, inkPrimary, Paint.Align.CENTER, maxLines = 3
@@ -620,49 +741,128 @@ object TemplateMakerPdfGen {
                 }
 
                 // Vertical header dividers
-                for (i in 1 until cols.size) {
-                    val leftG = groupByCol[i - 1]
-                    val rightG = groupByCol[i]
-                    val startY = if (hasGroups && leftG != null && leftG === rightG) tableTop + topHeaderH else tableTop
-                    c.drawLine(colX[i], startY, colX[i], headerBottom, innerPaint)
+                if (bStyle != TemplateBorderStyle.NONE) {
+                    for (i in 1 until cols.size) {
+                        var startY = tableTop
+                        for (lvl in 0 until levels) {
+                            val sameGroup = groupsByLevel[lvl].orEmpty().any { g -> i > g.startCol && i < g.startCol + g.span }
+                            if (sameGroup) startY = tableTop + (lvl + 1) * levelH
+                        }
+                        c.drawLine(colX[i], startY, colX[i], headerBottom, innerPaint)
+                    }
+                    c.drawLine(left, headerBottom, right, headerBottom, outerPaint)
                 }
-                c.drawLine(left, headerBottom, right, headerBottom, outerPaint)
 
-                // Body rows
-                var rowTop = headerBottom
-                val rowH = t.safeRowHeightPt
+                // Body rows with auto row heights & rowSpan/colSpan merges
+                val sliceStart = slice.rowStart.coerceIn(0, doc.rows.size)
+                val sliceEnd = slice.rowEndExclusive.coerceIn(sliceStart, doc.rows.size)
+                val baseRowH = t.safeRowHeightPt
+                val rowTops = HashMap<Int, Float>()
+                val rowBots = HashMap<Int, Float>()
+                var curY = headerBottom
+                for (rIdx in sliceStart until sliceEnd) {
+                    val rh = doc.rowHeights.getOrNull(rIdx) ?: baseRowH
+                    rowTops[rIdx] = curY
+                    rowBots[rIdx] = curY + rh
+                    curY += rh
+                }
+                val bodyBottom = curY
+
+                // Merge occupancy lookup (local to this page slice)
+                val mergeByOrigin = hashMapOf<Pair<Int, Int>, TemplateCellMerge>()
+                val skipCell = hashSetOf<Pair<Int, Int>>()
+                doc.bodyMerges.forEach { m ->
+                    if (m.rowIdx < sliceStart || m.rowIdx >= sliceEnd) return@forEach
+                    val clippedRowSpan = m.rowSpan.coerceAtMost(sliceEnd - m.rowIdx)
+                    val clippedColSpan = m.colSpan.coerceAtMost(cols.size - m.colIdx)
+                    if (clippedRowSpan <= 1 && clippedColSpan <= 1) return@forEach
+                    mergeByOrigin[m.rowIdx to m.colIdx] = m.copy(rowSpan = clippedRowSpan, colSpan = clippedColSpan)
+                    for (r in m.rowIdx until m.rowIdx + clippedRowSpan) {
+                        for (ci in m.colIdx until m.colIdx + clippedColSpan) {
+                            if (r != m.rowIdx || ci != m.colIdx) skipCell.add(r to ci)
+                        }
+                    }
+                }
+
                 val zebraPaint = makeFillPaint(pal.zebraFill)
-                for (rIdx in slice.rowStart until slice.rowEndExclusive.coerceAtMost(doc.rows.size)) {
-                    val row = doc.rows[rIdx]
-                    val rowBottom = rowTop + rowH
-                    if (t.zebraStriping && (rIdx - slice.rowStart) % 2 == 1) {
-                        c.drawRect(left, rowTop, right, rowBottom, zebraPaint)
+                for (rIdx in sliceStart until sliceEnd) {
+                    val rTop = rowTops[rIdx] ?: continue
+                    val rBot = rowBots[rIdx] ?: continue
+                    if (t.zebraStriping && (rIdx - sliceStart) % 2 == 1) {
+                        c.drawRect(left, rTop, right, rBot, zebraPaint)
                     }
                     cols.forEachIndexed { cIdx, col ->
+                        if (col.cellBgHex.isNotBlank() && !isBw) {
+                            val fill = resolveFillHex(col.cellBgHex, Color.TRANSPARENT, isBw, darkPreview)
+                            if (fill != Color.TRANSPARENT) {
+                                c.drawRect(colX[cIdx], rTop, colX[cIdx + 1], rBot, makeFillPaint(fill))
+                            }
+                        }
+                    }
+                }
+
+                // Cell text (honoring merged spans)
+                for (rIdx in sliceStart until sliceEnd) {
+                    val row = doc.rows[rIdx]
+                    cols.forEachIndexed { cIdx, col ->
+                        if ((rIdx to cIdx) in skipCell) return@forEachIndexed
                         val cellText = row.cells.getOrNull(cIdx).orEmpty()
                         if (cellText.isNotEmpty()) {
+                            val merge = mergeByOrigin[rIdx to cIdx]
+                            val cL = colX[cIdx]
+                            val cR = if (merge != null) colX[(cIdx + merge.colSpan).coerceAtMost(cols.size)] else colX[cIdx + 1]
+                            val cT = rowTops[rIdx] ?: headerBottom
+                            val cB = if (merge != null) rowBots[(rIdx + merge.rowSpan - 1).coerceAtMost(sliceEnd - 1)] ?: cT + baseRowH else rowBots[rIdx] ?: cT + baseRowH
+                            val maxLinesAllowed = if (t.autoRowHeight) 10 else if ((cB - cT) >= 28f) 3 else 2
                             drawCellText(
-                                ctx, c, cellText, colX[cIdx], rowTop, colX[cIdx + 1], rowBottom,
+                                ctx, c, cellText, cL, cT, cR, cB,
                                 t.safeTableFontPt, col.bold, doc.bnFontId, doc.enFontId, inkPrimary,
-                                col.align.toPaintAlign(), maxLines = if (rowH >= 28f) 3 else 2
+                                col.align.toPaintAlign(), maxLines = maxLinesAllowed
                             )
                         }
                     }
-                    c.drawLine(left, rowBottom, right, rowBottom, innerPaint)
-                    rowTop = rowBottom
                 }
-                val bodyBottom = rowTop
 
-                // Body vertical lines
-                for (i in 1 until cols.size) {
-                    c.drawLine(colX[i], headerBottom, colX[i], bodyBottom, innerPaint)
+                // Body horizontal dividers (skipping segments inside rowSpan merges)
+                if (bStyle != TemplateBorderStyle.NONE) {
+                    for (rIdx in sliceStart until sliceEnd) {
+                        val rBot = rowBots[rIdx] ?: continue
+                        val isLast = rIdx == sliceEnd - 1
+                        if (isLast) {
+                            c.drawLine(left, rBot, right, rBot, innerPaint)
+                        } else {
+                            for (cIdx in cols.indices) {
+                                val bridged = doc.bodyMerges.any { m ->
+                                    rIdx >= m.rowIdx && rIdx < (m.rowIdx + m.rowSpan - 1) &&
+                                        cIdx >= m.colIdx && cIdx < (m.colIdx + m.colSpan)
+                                }
+                                if (!bridged) {
+                                    c.drawLine(colX[cIdx], rBot, colX[cIdx + 1], rBot, innerPaint)
+                                }
+                            }
+                        }
+                    }
+                    // Body vertical dividers (skipping segments inside colSpan merges)
+                    for (i in 1 until cols.size) {
+                        for (rIdx in sliceStart until sliceEnd) {
+                            val rTop = rowTops[rIdx] ?: continue
+                            val rBot = rowBots[rIdx] ?: continue
+                            val bridged = doc.bodyMerges.any { m ->
+                                rIdx >= m.rowIdx && rIdx < (m.rowIdx + m.rowSpan) &&
+                                    i > m.colIdx && i < (m.colIdx + m.colSpan)
+                            }
+                            if (!bridged) {
+                                c.drawLine(colX[i], rTop, colX[i], rBot, innerPaint)
+                            }
+                        }
+                    }
                 }
 
                 // Total row
                 var tableBottom = bodyBottom
                 if (slice.includeTotals && t.showTotalRow && doc.totalCells.isNotEmpty()) {
                     val totTop = bodyBottom
-                    val totH = max(rowH, 22f)
+                    val totH = max(baseRowH, 22f)
                     val totBottom = totTop + totH
                     if (t.headerShading) {
                         c.drawRect(left, totTop, right, totBottom, makeFillPaint(headerBgColor))
@@ -687,20 +887,27 @@ object TemplateMakerPdfGen {
                             )
                         }
                     }
-                    c.drawLine(left, totTop, right, totTop, outerPaint)
-                    val firstDiv = if (cols[0].totalMode in setOf(TemplateTotalMode.NONE, TemplateTotalMode.LABEL)) span else 1
-                    for (i in firstDiv until cols.size) {
-                        c.drawLine(colX[i], totTop, colX[i], totBottom, innerPaint)
+                    if (bStyle != TemplateBorderStyle.NONE) {
+                        c.drawLine(left, totTop, right, totTop, outerPaint)
+                        val firstDiv = if (cols[0].totalMode in setOf(TemplateTotalMode.NONE, TemplateTotalMode.LABEL)) span else 1
+                        for (i in firstDiv until cols.size) {
+                            c.drawLine(colX[i], totTop, colX[i], totBottom, innerPaint)
+                        }
                     }
                     tableBottom = totBottom
                 }
 
-                c.drawRect(left, tableTop, right, tableBottom, outerPaint)
+                if (bStyle != TemplateBorderStyle.NONE) {
+                    c.drawRect(left, tableTop, right, tableBottom, outerPaint)
+                }
                 y = tableBottom
             }
 
-            // 6. Closing Blocks + Signature Row
+            // 6. Extra Sections + Closing Blocks + Signature Row
             if (slice.includeClosingAndSignatures) {
+                if (doc.extraSections.isNotEmpty()) {
+                    y = drawExtraSections(ctx, c, doc, left, right, y, bottomLimit, inkPrimary, inkSecondary, headerBgColor, borderColor, innerBorderColor, isBw, darkPreview)
+                }
                 if (doc.closingBlocks.isNotEmpty()) {
                     y += 8f
                     y = drawTextBlocks(ctx, c, doc.closingBlocks, left, right, y, doc.bnFontId, doc.enFontId, inkSecondary, isBw, darkPreview)
@@ -710,11 +917,11 @@ object TemplateMakerPdfGen {
                 }
             }
 
-            // 6b. Bottom & Custom-positioned Logos
+            // 6b. Bottom & Custom-positioned Foreground Logos
             val bottomAnchorY = bottomLimit - 6f
             var bLeftCursor = left
             var bRightCursor = right
-            val bCenter = loadedLogos.filter { it.first.position == TemplateLogoPosition.BOTTOM_CENTER }
+            val bCenter = foregroundLogos.filter { it.first.position == TemplateLogoPosition.BOTTOM_CENTER }
             if (bCenter.isNotEmpty()) {
                 val gap = 10f
                 val totalW = bCenter.sumOf { it.first.safeWidthPt.toDouble() }.toFloat() + gap * (bCenter.size - 1)
@@ -724,7 +931,7 @@ object TemplateMakerPdfGen {
                     cx += slot.safeWidthPt + gap
                 }
             }
-            loadedLogos.forEach { (slot, asset) ->
+            foregroundLogos.forEach { (slot, asset) ->
                 when (slot.position) {
                     TemplateLogoPosition.BOTTOM_LEFT -> {
                         val drawX = bLeftCursor + slot.offsetXPt.coerceAtLeast(0f)
@@ -854,6 +1061,154 @@ object TemplateMakerPdfGen {
         }
     }
 
+    private fun drawExtraSections(
+        ctx: Context?,
+        c: Canvas,
+        doc: TemplateDocumentSpec,
+        left: Float,
+        right: Float,
+        startY: Float,
+        bottomLimit: Float,
+        inkPrimary: Int,
+        inkSecondary: Int,
+        headerBgColor: Int,
+        borderColor: Int,
+        innerBorderColor: Int,
+        isBw: Boolean,
+        darkPreview: Boolean
+    ): Float {
+        var y = startY
+        val contentW = (right - left).coerceAtLeast(80f)
+        val t = doc.template
+        doc.extraSections.forEach { sec ->
+            if (y > bottomLimit - 24f) return y
+            y += sec.spaceBeforePt.coerceIn(0f, 48f)
+            if (sec.title.isNotBlank()) {
+                val tp = PdfGen.dualPaint(ctx, (t.safeTableFontPt + 0.8f).coerceAtMost(14f), true, doc.bnFontId, doc.enFontId, inkPrimary)
+                val lh = lineHeightFor(tp, 1.28f)
+                PdfGen.drawMixedText(c, TemplateMakerDataBindings.stripUnresolvedTokens(sec.title), left, y + baselineOffsetInBand(tp, lh), tp, Paint.Align.LEFT)
+                y += lh + 2f
+            }
+            when (sec.kind) {
+                TemplateExtraSectionKind.TEXT -> {
+                    if (sec.bodyText.isNotBlank()) {
+                        val blk = TemplateTextBlock(text = sec.bodyText, fontPt = t.safeTableFontPt, align = TemplateAlign.LEFT, spaceAfterPt = 4f)
+                        y = drawTextBlocks(ctx, c, listOf(blk), left, right, y, doc.bnFontId, doc.enFontId, inkSecondary, isBw, darkPreview)
+                    }
+                }
+                TemplateExtraSectionKind.CHECKLIST -> {
+                    val dp = PdfGen.dualPaint(ctx, t.safeTableFontPt, false, doc.bnFontId, doc.enFontId, inkSecondary)
+                    val lh = lineHeightFor(dp, 1.38f)
+                    sec.items.forEach { rawItem ->
+                        if (y + lh > bottomLimit) return@forEach
+                        val boxSz = (t.safeTableFontPt * 0.85f).coerceIn(7f, 11f)
+                        val boxY = y + (lh - boxSz) / 2f
+                        c.drawRect(left + 2f, boxY, left + 2f + boxSz, boxY + boxSz, makeStrokePaint(inkPrimary, 0.75f))
+                        PdfGen.drawMixedText(
+                            c,
+                            TemplateMakerDataBindings.stripUnresolvedTokens(rawItem),
+                            left + boxSz + 7f,
+                            y + baselineOffsetInBand(dp, lh),
+                            dp,
+                            Paint.Align.LEFT
+                        )
+                        y += lh
+                    }
+                }
+                TemplateExtraSectionKind.PHOTO_BOX -> {
+                    val bw = 72f
+                    val bh = 86f
+                    val bx = right - bw
+                    c.drawRect(bx, y, bx + bw, y + bh, makeBorderPaint(borderColor, 0.75f, TemplateBorderStyle.DASHED))
+                    drawCellText(
+                        ctx, c, sec.bodyText.ifBlank { "ছবি" }, bx, y, bx + bw, y + bh,
+                        8.5f, false, doc.bnFontId, doc.enFontId, inkSecondary, Paint.Align.CENTER, maxLines = 2
+                    )
+                    y += bh + 4f
+                }
+                TemplateExtraSectionKind.TABLE -> {
+                    val cols = sec.columns.ifEmpty {
+                        val maxCols = sec.rows.maxOfOrNull { it.size } ?: 2
+                        List(maxCols.coerceAtLeast(1)) { TemplateColumnDef("sc_$it", "", 1f) }
+                    }
+                    val wSum = cols.sumOf { it.widthWeight.coerceAtLeast(0.3f).toDouble() }.toFloat().coerceAtLeast(1f)
+                    val cx = FloatArray(cols.size + 1)
+                    cx[0] = left
+                    cols.forEachIndexed { idx, col -> cx[idx + 1] = cx[idx] + contentW * (col.widthWeight.coerceAtLeast(0.3f) / wSum) }
+                    cx[cols.size] = right
+                    val oPaint = makeBorderPaint(borderColor, 0.75f, sec.borderStyle)
+                    val iPaint = makeBorderPaint(innerBorderColor, 0.6f, sec.borderStyle)
+                    val topY = y
+                    if (cols.any { it.header.isNotBlank() }) {
+                        val hh = 22f
+                        c.drawRect(left, y, right, y + hh, makeFillPaint(headerBgColor))
+                        cols.forEachIndexed { idx, col ->
+                            drawCellText(ctx, c, col.header, cx[idx], y, cx[idx + 1], y + hh, t.safeTableFontPt, true, doc.bnFontId, doc.enFontId, inkPrimary, Paint.Align.CENTER, maxLines = 2)
+                            if (idx > 0 && sec.borderStyle != TemplateBorderStyle.NONE) c.drawLine(cx[idx], y, cx[idx], y + hh, iPaint)
+                        }
+                        if (sec.borderStyle != TemplateBorderStyle.NONE) c.drawLine(left, y + hh, right, y + hh, oPaint)
+                        y += hh
+                    }
+                    val bodyStart = y
+                    val rh = max(20f, t.safeRowHeightPt * 0.9f)
+                    sec.rows.forEach { r ->
+                        if (y + rh > bottomLimit) return@forEach
+                        cols.forEachIndexed { cIdx, col ->
+                            val txt = r.getOrNull(cIdx).orEmpty()
+                            if (txt.isNotBlank()) {
+                                drawCellText(ctx, c, txt, cx[cIdx], y, cx[cIdx + 1], y + rh, t.safeTableFontPt, col.bold, doc.bnFontId, doc.enFontId, inkPrimary, col.align.toPaintAlign(), maxLines = 3)
+                            }
+                        }
+                        if (sec.borderStyle != TemplateBorderStyle.NONE) c.drawLine(left, y + rh, right, y + rh, iPaint)
+                        y += rh
+                    }
+                    if (sec.borderStyle != TemplateBorderStyle.NONE) {
+                        for (i in 1 until cols.size) c.drawLine(cx[i], bodyStart, cx[i], y, iPaint)
+                        c.drawRect(left, topY, right, y, oPaint)
+                    }
+                }
+            }
+        }
+        return y
+    }
+
+    private fun drawRichRunsLine(
+        ctx: Context?,
+        c: Canvas,
+        rawLine: String,
+        left: Float,
+        right: Float,
+        baseline: Float,
+        fontPt: Float,
+        baseBold: Boolean,
+        baseItalic: Boolean,
+        baseUnderline: Boolean,
+        bnFontId: String,
+        enFontId: String,
+        color: Int,
+        align: Paint.Align
+    ) {
+        val runs = TemplateMakerPlanner.parseInlineRichRuns(rawLine)
+        if (runs.isEmpty()) return
+        val segments = runs.map { run ->
+            val dp = makeStyledDualPaint(ctx, fontPt, baseBold || run.bold, baseItalic || run.italic, bnFontId, enFontId, color)
+            Triple(run, dp, PdfGen.measureMixedText(run.text, dp))
+        }
+        val totalW = segments.sumOf { it.third.toDouble() }.toFloat()
+        var curX = when (align) {
+            Paint.Align.LEFT -> left
+            Paint.Align.CENTER -> (left + right - totalW) / 2f
+            Paint.Align.RIGHT -> right - totalW
+        }
+        segments.forEach { (run, dp, w) ->
+            PdfGen.drawMixedText(c, run.text, curX, baseline, dp, Paint.Align.LEFT)
+            if (baseUnderline || run.underline) {
+                c.drawLine(curX, baseline + 2f, curX + w, baseline + 2f, makeStrokePaint(color, 0.7f))
+            }
+            curX += w
+        }
+    }
+
     private fun drawTextBlocks(
         ctx: Context?,
         c: Canvas,
@@ -870,14 +1225,23 @@ object TemplateMakerPdfGen {
         var y = startY
         val contentW = (right - left).coerceAtLeast(80f)
         blocks.forEach { b ->
+            val fontPt = b.fontPt.coerceIn(6f, 30f)
             val col = resolveInkHex(b.colorHex, defaultColor, isBw, darkPreview)
-            val dp = makeStyledDualPaint(ctx, b.fontPt.coerceIn(6f, 30f), b.bold, b.italic, bnFontId, enFontId, col)
+            val dp = makeStyledDualPaint(ctx, fontPt, b.bold, b.italic, bnFontId, enFontId, col)
             val blkLeft = left + b.leftIndentPt.coerceIn(0f, contentW * 0.35f)
             val blkRight = right - b.rightIndentPt.coerceIn(0f, contentW * 0.35f)
             val blkW = (blkRight - blkLeft).coerceAtLeast(60f)
             val usesFirstIndent = b.align == TemplateAlign.LEFT || b.align == TemplateAlign.JUSTIFY
             val firstIndent = if (usesFirstIndent) b.firstLineIndentPt.coerceIn(0f, blkW * 0.4f) else 0f
-            val lines = wrapParagraphLines(b.text, dp, (blkW - firstIndent).coerceAtLeast(48f), blkW, maxLines = 48)
+            val hasMarkup = b.text.contains('*') || b.text.contains("__")
+            val textForWrap = if (hasMarkup) TemplateMakerPlanner.stripInlineMarkup(b.text) else b.text
+            val lines = wrapParagraphLines(
+                if (hasMarkup) b.text else textForWrap,
+                dp,
+                (blkW - firstIndent).coerceAtLeast(48f),
+                blkW,
+                maxLines = 48
+            )
             if (lines.isEmpty()) return@forEach
             y += b.spaceBeforePt.coerceIn(0f, 48f)
             val lh = lineHeightFor(dp, b.lineHeightMult.coerceIn(1.0f, 2.4f))
@@ -891,7 +1255,10 @@ object TemplateMakerPdfGen {
                 val indent = if (wl.isParaStart) firstIndent else 0f
                 val lineLeft = blkLeft + indent
                 val lineW = (blkRight - lineLeft).coerceAtLeast(40f)
-                if (b.align == TemplateAlign.JUSTIFY && !wl.isParaEnd) {
+                val lineHasMarkup = wl.text.contains('*') || wl.text.contains("__")
+                if (lineHasMarkup) {
+                    drawRichRunsLine(ctx, c, wl.text, lineLeft, blkRight, baseline, fontPt, b.bold, b.italic, b.underline, bnFontId, enFontId, col, if (b.align == TemplateAlign.JUSTIFY) Paint.Align.LEFT else align)
+                } else if (b.align == TemplateAlign.JUSTIFY && !wl.isParaEnd) {
                     drawJustifiedMixedLine(c, wl.text, lineLeft, lineW, baseline, dp, b.underline, col)
                 } else {
                     val x = alignX(lineLeft, blkRight, align)
@@ -1087,7 +1454,8 @@ object TemplateMakerPdfGen {
         boxW: Float,
         boxH: Float,
         colorFilter: android.graphics.ColorFilter?,
-        alignBottom: Boolean = false
+        alignBottom: Boolean = false,
+        alpha: Int = 255
     ) {
         if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return
         val scale = min(boxW / bmp.width.toFloat(), boxH / bmp.height.toFloat())
@@ -1095,7 +1463,10 @@ object TemplateMakerPdfGen {
         val dh = bmp.height * scale
         val dl = boxLeft + (boxW - dw) / 2f
         val dt = if (alignBottom) boxTop + (boxH - dh) else boxTop + (boxH - dh) / 2f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.colorFilter = colorFilter }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            this.colorFilter = colorFilter
+            this.alpha = alpha.coerceIn(10, 255)
+        }
         c.drawBitmap(bmp, null, RectF(dl, dt, dl + dw, dt + dh), paint)
     }
 }
