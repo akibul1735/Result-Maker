@@ -23,9 +23,12 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 enum class PassportBgColor(
     val labelBn: String,
@@ -83,7 +86,8 @@ data class PassportPreparedSource(
     val personMask: FloatArray?,
     val maskWidth: Int,
     val maskHeight: Int,
-    val subjects: List<PassportSubjectMask> = emptyList()
+    val subjects: List<PassportSubjectMask> = emptyList(),
+    val usedFallbackMask: Boolean = false
 ) {
     val face: PassportFaceInfo?
         get() = faceAt(primaryFaceIndex)
@@ -108,6 +112,18 @@ internal data class SmartEnhanceParams(
     val saturation: Float,
     val sharpenAmount: Float
 )
+
+internal data class FloatBox(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float
+) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+    val centerX: Float get() = (left + right) * 0.5f
+    val centerY: Float get() = (top + bottom) * 0.5f
+}
 
 object PassportPhotoEngine {
     const val PASSPORT_ASPECT = 35f / 45f // width / height (7:9)
@@ -149,42 +165,21 @@ object PassportPhotoEngine {
                 val bounds = RectF(mlFace.boundingBox)
                 val eyeRoll = computeEyeRollDeg(mlFace)
                 val jawRoll = computeJawRollDeg(mlFace)
+                val eulerRoll = (-mlFace.headEulerAngleZ).coerceIn(-25f, 25f)
                 val (eyeCx, eyeCy) = computeEyeCenter(mlFace, bounds)
 
-                val faceMask = if (segResult.foregroundMask != null && segResult.maskW > 0 && segResult.maskH > 0) {
-                    if (sortedFaces.size > 1) {
-                        buildSelectedPersonMask(
-                            fullW = segResult.maskW,
-                            fullH = segResult.maskH,
-                            foregroundMask = segResult.foregroundMask,
-                            subjects = segResult.subjects,
-                            selectedBounds = bounds,
-                            otherBounds = sortedFaces.filterIndexed { i, _ -> i != idx }.map { RectF(it.boundingBox) }
-                        )
-                    } else {
-                        segResult.foregroundMask
-                    }
-                } else null
-
-                val neckMetrics = if (faceMask != null && segResult.maskW > 0 && segResult.maskH > 0) {
-                    estimateShoulderAndNeckTilt(faceMask, segResult.maskW, segResult.maskH, bounds)
-                } else {
-                    NeckShoulderMetrics(shoulderRollDeg = null, neckLeanDeg = 0f)
-                }
-
-                val combinedRoll = combineHeadAndNeckRollDeg(
+                val stableRoll = resolveStableFaceRollDeg(
                     eyeRollDeg = eyeRoll,
-                    jawRollDeg = jawRoll,
-                    shoulderRollDeg = neckMetrics.shoulderRollDeg,
-                    neckLeanDeg = neckMetrics.neckLeanDeg
+                    headEulerRollDeg = eulerRoll,
+                    jawRollDeg = jawRoll
                 )
 
                 PassportFaceInfo(
                     index = idx,
                     bounds = bounds,
-                    detectedRollDeg = combinedRoll,
+                    detectedRollDeg = stableRoll,
                     eyeRollDeg = eyeRoll,
-                    shoulderRollDeg = neckMetrics.shoulderRollDeg,
+                    shoulderRollDeg = null,
                     eyeCenterX = eyeCx,
                     eyeCenterY = eyeCy,
                     thumbnail = cropFaceThumbnail(work, bounds)
@@ -201,15 +196,53 @@ object PassportPhotoEngine {
                     area * centerPenalty
                 }?.index ?: 0
             }
+            val primaryFaceBounds = preparedFaces.firstOrNull { it.index == primaryIdx }?.bounds
+
+            val mlMaskUsable = segResult.foregroundMask != null &&
+                segResult.maskW > 0 &&
+                segResult.maskH > 0 &&
+                isMaskUsable(segResult.foregroundMask, segResult.maskW, segResult.maskH, primaryFaceBounds)
+
+            val finalMask: FloatArray?
+            val finalMaskW: Int
+            val finalMaskH: Int
+            val finalSubjects: List<PassportSubjectMask>
+            val usedFallback: Boolean
+
+            if (mlMaskUsable) {
+                finalMask = segResult.foregroundMask
+                finalMaskW = segResult.maskW
+                finalMaskH = segResult.maskH
+                finalSubjects = segResult.subjects
+                usedFallback = false
+            } else {
+                val fallback = runCatching {
+                    buildFallbackPortraitMask(work, primaryFaceBounds)
+                }.getOrNull()
+                if (fallback != null) {
+                    finalMask = fallback.first
+                    finalMaskW = fallback.second
+                    finalMaskH = fallback.third
+                    finalSubjects = emptyList()
+                    usedFallback = true
+                } else {
+                    finalMask = null
+                    finalMaskW = 0
+                    finalMaskH = 0
+                    finalSubjects = emptyList()
+                    usedFallback = false
+                }
+            }
 
             PassportPreparedSource(
                 rawBitmap = work,
                 faces = preparedFaces,
                 primaryFaceIndex = primaryIdx,
-                personMask = segResult.foregroundMask,
-                maskWidth = segResult.maskW,
-                maskHeight = segResult.maskH,
-                subjects = segResult.subjects
+                personMask = finalMask,
+                maskWidth = finalMaskW,
+                maskHeight = finalMaskH,
+                subjects = finalSubjects,
+                usedFallbackMask = usedFallback
             )
         } catch (_: Throwable) {
             PassportPreparedSource(
@@ -476,8 +509,294 @@ object PassportPhotoEngine {
     }
 
     /**
+     * Computes a rock-solid face roll angle strictly from facial geometry (eye line, ML Kit Euler Z,
+     * and agreeing jaw line). Excludes noisy shoulder/neck tilt that can make straight portraits crooked,
+     * and applies a dead-zone so near-level photos stay completely straight (0°).
+     */
+    internal fun resolveStableFaceRollDeg(
+        eyeRollDeg: Float,
+        headEulerRollDeg: Float? = null,
+        jawRollDeg: Float? = null,
+        deadZoneDeg: Float = 1.8f
+    ): Float {
+        val eye = eyeRollDeg.coerceIn(-22f, 22f)
+        var blended = if (headEulerRollDeg != null && abs(headEulerRollDeg - eye) <= 7f) {
+            eye * 0.65f + headEulerRollDeg.coerceIn(-22f, 22f) * 0.35f
+        } else {
+            eye
+        }
+        if (jawRollDeg != null && abs(jawRollDeg - blended) <= 6f) {
+            blended = blended * 0.80f + jawRollDeg.coerceIn(-22f, 22f) * 0.20f
+        }
+        val clamped = blended.coerceIn(-18f, 18f)
+        return if (abs(clamped) < deadZoneDeg) 0f else clamped
+    }
+
+    /**
+     * Validates that a segmentation mask is neither empty/all-white nor erasing the detected face.
+     */
+    internal fun isMaskUsable(
+        mask: FloatArray,
+        maskW: Int,
+        maskH: Int,
+        faceBounds: RectF?
+    ): Boolean = isMaskUsableBounds(
+        mask = mask,
+        maskW = maskW,
+        maskH = maskH,
+        faceBounds = faceBounds?.let { FloatBox(it.left, it.top, it.right, it.bottom) }
+    )
+
+    internal fun isMaskUsableBounds(
+        mask: FloatArray,
+        maskW: Int,
+        maskH: Int,
+        faceBounds: FloatBox?
+    ): Boolean {
+        if (maskW <= 0 || maskH <= 0 || mask.size < maskW * maskH) return false
+        val total = maskW * maskH
+        val step = max(1, total / 8000)
+        var fgCount = 0
+        var sampleCount = 0
+        var i = 0
+        while (i < total) {
+            if (mask[i] >= 0.5f) fgCount++
+            sampleCount++
+            i += step
+        }
+        if (sampleCount == 0) return false
+        val fgRatio = fgCount.toFloat() / sampleCount.toFloat()
+        if (fgRatio < 0.06f || fgRatio > 0.96f) return false
+
+        if (faceBounds != null && faceBounds.width > 4f && faceBounds.height > 4f) {
+            val insetX = faceBounds.width * 0.2f
+            val insetY = faceBounds.height * 0.2f
+            val x0 = (faceBounds.left + insetX).roundToInt().coerceIn(0, maskW - 1)
+            val y0 = (faceBounds.top + insetY).roundToInt().coerceIn(0, maskH - 1)
+            val x1 = (faceBounds.right - insetX).roundToInt().coerceIn(x0, maskW - 1)
+            val y1 = (faceBounds.bottom - insetY).roundToInt().coerceIn(y0, maskH - 1)
+            val sx = max(1, (x1 - x0) / 10)
+            val sy = max(1, (y1 - y0) / 10)
+            var sum = 0f
+            var cnt = 0
+            for (y in y0..y1 step sy) {
+                val off = y * maskW
+                for (x in x0..x1 step sx) {
+                    sum += mask[off + x]
+                    cnt++
+                }
+            }
+            if (cnt > 0 && (sum / cnt) < 0.25f) return false
+        }
+        return true
+    }
+
+    /**
+     * Fast offline fallback portrait background remover using border-seeded flood-fill with
+     * inner face & torso protection so white shirts/faces stay solid against plain walls.
+     */
+    private fun buildFallbackPortraitMask(
+        src: Bitmap,
+        faceBounds: RectF?
+    ): Triple<FloatArray, Int, Int>? {
+        val w = src.width
+        val h = src.height
+        if (w < 24 || h < 24 || src.isRecycled) return null
+        val maxGridSide = 160
+        val longest = max(w, h)
+        val scale = if (longest > maxGridSide) maxGridSide.toFloat() / longest.toFloat() else 1f
+        val gw = (w * scale).roundToInt().coerceAtLeast(24)
+        val gh = (h * scale).roundToInt().coerceAtLeast(24)
+        val small = runCatching { Bitmap.createScaledBitmap(src, gw, gh, true) }.getOrNull() ?: return null
+        val pixels = IntArray(gw * gh)
+        small.getPixels(pixels, 0, gw, 0, 0, gw, gh)
+        if (small !== src && !small.isRecycled) small.recycle()
+
+        val scaledFace = faceBounds?.let {
+            RectF(it.left * (gw.toFloat() / w), it.top * (gh.toFloat() / h), it.right * (gw.toFloat() / w), it.bottom * (gh.toFloat() / h))
+        }
+        val mask = computeFallbackPortraitMaskForPixels(pixels, gw, gh, scaledFace) ?: return null
+        return Triple(mask, gw, gh)
+    }
+
+    internal fun computeFallbackPortraitMaskForPixels(
+        pixels: IntArray,
+        w: Int,
+        h: Int,
+        faceBounds: RectF?
+    ): FloatArray? = computeFallbackPortraitMaskForBounds(
+        pixels = pixels,
+        w = w,
+        h = h,
+        faceBounds = faceBounds?.let { FloatBox(it.left, it.top, it.right, it.bottom) }
+    )
+
+    internal fun computeFallbackPortraitMaskForBounds(
+        pixels: IntArray,
+        w: Int,
+        h: Int,
+        faceBounds: FloatBox?
+    ): FloatArray? {
+        if (w < 12 || h < 12 || pixels.size < w * h) return null
+        val total = w * h
+
+        // Collect border samples from top, upper-left, and upper-right edges
+        val borderRs = mutableListOf<Int>()
+        val borderGs = mutableListOf<Int>()
+        val borderBs = mutableListOf<Int>()
+        val topRows = max(2, (h * 0.08f).roundToInt())
+        val sideCols = max(2, (w * 0.06f).roundToInt())
+        val sideMaxY = (h * 0.72f).roundToInt().coerceIn(topRows, h)
+        for (y in 0 until topRows) {
+            for (x in 0 until w step 2) {
+                val px = pixels[y * w + x]
+                borderRs.add((px shr 16) and 0xFF)
+                borderGs.add((px shr 8) and 0xFF)
+                borderBs.add(px and 0xFF)
+            }
+        }
+        for (y in topRows until sideMaxY step 2) {
+            for (x in 0 until sideCols) {
+                val px = pixels[y * w + x]
+                borderRs.add((px shr 16) and 0xFF)
+                borderGs.add((px shr 8) and 0xFF)
+                borderBs.add(px and 0xFF)
+            }
+            for (x in (w - sideCols) until w) {
+                val px = pixels[y * w + x]
+                borderRs.add((px shr 16) and 0xFF)
+                borderGs.add((px shr 8) and 0xFF)
+                borderBs.add(px and 0xFF)
+            }
+        }
+        if (borderRs.isEmpty()) return null
+        borderRs.sort(); borderGs.sort(); borderBs.sort()
+        val medR = borderRs[borderRs.size / 2].toFloat()
+        val medG = borderGs[borderGs.size / 2].toFloat()
+        val medB = borderBs[borderBs.size / 2].toFloat()
+
+        // Measure natural wall gradient variance so tolerance adapts cleanly
+        var distSum = 0.0
+        for (i in borderRs.indices) {
+            distSum += colorDist(borderRs[i].toFloat(), borderGs[i].toFloat(), borderBs[i].toFloat(), medR, medG, medB)
+        }
+        val borderSpread = (distSum / borderRs.size).toFloat()
+        val globalTol = (28f + borderSpread * 1.4f).coerceIn(28f, 68f)
+        val stepTol = 18f
+
+        // Protected inner face & neck core (cannot be erased by flood-fill)
+        val fCx = faceBounds?.centerX ?: (w * 0.5f)
+        val fCy = faceBounds?.centerY ?: (h * 0.37f)
+        val fRx = ((faceBounds?.width ?: (w * 0.30f)) * 0.56f).coerceAtLeast(4f)
+        val fRy = ((faceBounds?.height ?: (h * 0.32f)) * 0.62f).coerceAtLeast(4f)
+        val coreTop = fCy - fRy * 1.15f
+        val coreBot = fCy + fRy * 1.05f
+
+        val isProtected = BooleanArray(total)
+        for (y in 0 until h) {
+            val rowOff = y * w
+            for (x in 0 until w) {
+                val dx = (x - fCx) / fRx
+                val dy = (y - fCy) / fRy
+                val inHead = (dx * dx + dy * dy) <= 1.0f && y >= coreTop && y <= coreBot
+                // Inner torso spine directly below chin
+                val inNeckTorso = y > fCy + fRy * 0.6f && abs(x - fCx) <= fRx * (0.72f + ((y - fCy) / h.toFloat()) * 0.55f)
+                if (inHead || inNeckTorso) {
+                    isProtected[rowOff + x] = true
+                }
+            }
+        }
+
+        // Border-seeded flood fill
+        val isBg = BooleanArray(total)
+        val visited = BooleanArray(total)
+        val queue = ArrayDeque<Int>()
+        fun trySeed(idx: Int) {
+            if (visited[idx] || isProtected[idx]) return
+            val px = pixels[idx]
+            val r = ((px shr 16) and 0xFF).toFloat()
+            val g = ((px shr 8) and 0xFF).toFloat()
+            val b = (px and 0xFF).toFloat()
+            if (colorDist(r, g, b, medR, medG, medB) <= globalTol * 1.15f) {
+                visited[idx] = true
+                isBg[idx] = true
+                queue.addLast(idx)
+            }
+        }
+        for (x in 0 until w) trySeed(x)
+        for (y in 0 until sideMaxY) {
+            trySeed(y * w)
+            trySeed(y * w + (w - 1))
+        }
+
+        val dirs = intArrayOf(-1, 1, -w, w)
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            val cx = cur % w
+            val cy = cur / w
+            val cpx = pixels[cur]
+            val cr = ((cpx shr 16) and 0xFF).toFloat()
+            val cg = ((cpx shr 8) and 0xFF).toFloat()
+            val cb = (cpx and 0xFF).toFloat()
+
+            for (d in dirs) {
+                val n = cur + d
+                if (n < 0 || n >= total || visited[n] || isProtected[n]) continue
+                if (d == -1 && cx == 0) continue
+                if (d == 1 && cx == w - 1) continue
+                val ny = n / w
+                if (ny >= h) continue
+                val npx = pixels[n]
+                val nr = ((npx shr 16) and 0xFF).toFloat()
+                val ng = ((npx shr 8) and 0xFF).toFloat()
+                val nb = (npx and 0xFF).toFloat()
+
+                val dGlobal = colorDist(nr, ng, nb, medR, medG, medB)
+                val dLocal = colorDist(nr, ng, nb, cr, cg, cb)
+                // Tighter tolerance near lower torso where shoulders/shirts sit
+                val lowerFactor = if (cy > (fCy + fRy * 0.9f)) 0.80f else 1.0f
+                if (dGlobal <= globalTol * lowerFactor && dLocal <= stepTol) {
+                    visited[n] = true
+                    isBg[n] = true
+                    queue.addLast(n)
+                }
+            }
+        }
+
+        // Convert to soft float foreground mask with 1-pass 3x3 box blur for smooth hair/shoulder edge
+        val rawMask = FloatArray(total) { idx -> if (isBg[idx]) 0f else 1f }
+        val smooth = FloatArray(total)
+        for (y in 0 until h) {
+            val y0 = max(0, y - 1)
+            val y1 = min(h - 1, y + 1)
+            for (x in 0 until w) {
+                val x0 = max(0, x - 1)
+                val x1 = min(w - 1, x + 1)
+                var sum = 0f
+                var cnt = 0
+                for (yy in y0..y1) {
+                    val off = yy * w
+                    for (xx in x0..x1) {
+                        sum += rawMask[off + xx]
+                        cnt++
+                    }
+                }
+                smooth[y * w + x] = sum / cnt
+            }
+        }
+        return if (isMaskUsableBounds(smooth, w, h, faceBounds)) smooth else null
+    }
+
+    private fun colorDist(r1: Float, g1: Float, b1: Float, r2: Float, g2: Float, b2: Float): Float {
+        val dr = r1 - r2
+        val dg = g1 - g2
+        val db = b1 - b2
+        return sqrt(dr * dr * 0.299f + dg * dg * 0.587f + db * db * 0.114f) * 1.65f
+    }
+
+    /**
      * Blends eye-line roll, lower-face/jaw roll, shoulder contour slope, and subtle neck-lean angle
-     * so both the head and neck/shoulders appear balanced and upright.
+     * (kept for backwards compatibility with existing unit tests).
      */
     internal fun combineHeadAndNeckRollDeg(
         eyeRollDeg: Float,
@@ -681,19 +1000,24 @@ object PassportPhotoEngine {
             raw
         }
 
-        val autoRotDeg = if (settings.autoStraighten && activeFace != null) {
+        val manual90 = (settings.manualRotate90Steps % 4 + 4) % 4
+        // Skip autoStraighten after manual 90°/180°/270° rotation because original face angle is stale
+        val autoRotDeg = if (settings.autoStraighten && activeFace != null && manual90 == 0) {
             -activeFace.detectedRollDeg
         } else {
             0f
         }
-        val totalRotDeg = ((settings.manualRotate90Steps % 4) * 90f) + autoRotDeg + settings.fineStraightenDeg
+        val fineDeg = settings.fineStraightenDeg
+        val totalRotDeg = (manual90 * 90f) + autoRotDeg + fineDeg
+        val smallRotDeg = autoRotDeg + fineDeg
 
         val srcW = baseBitmap.width.toFloat()
         val srcH = baseBitmap.height.toFloat()
-        val pivotX = activeFace?.eyeCenterX ?: (srcW * 0.5f)
-        val pivotY = activeFace?.eyeCenterY ?: (srcH * 0.45f)
+        val pivotX = if (activeFace != null && manual90 == 0) activeFace.eyeCenterX else (srcW * 0.5f)
+        val pivotY = if (activeFace != null && manual90 == 0) activeFace.eyeCenterY else (srcH * 0.45f)
 
         val rotMatrix = Matrix().apply { postRotate(totalRotDeg, pivotX, pivotY) }
+        val rotatedImageBounds = RectF().also { rotMatrix.mapRect(it, RectF(0f, 0f, srcW, srcH)) }
         val rotatedFaceRect = if (activeFace != null && settings.autoCrop) {
             RectF().also { rotMatrix.mapRect(it, activeFace.bounds) }
         } else {
@@ -701,16 +1025,31 @@ object PassportPhotoEngine {
         }
 
         val cropRect = computeAutoPassportCropRect(
-            imageW = srcW,
-            imageH = srcH,
-            rotatedFace = rotatedFaceRect,
+            imageW = rotatedImageBounds.width(),
+            imageH = rotatedImageBounds.height(),
+            rotatedFace = rotatedFaceRect?.let {
+                RectF(
+                    it.left - rotatedImageBounds.left,
+                    it.top - rotatedImageBounds.top,
+                    it.right - rotatedImageBounds.left,
+                    it.bottom - rotatedImageBounds.top
+                )
+            },
             aspect = outputWidth.toFloat() / outputHeight.toFloat(),
             autoCrop = settings.autoCrop,
             zoom = settings.zoom,
             panX = settings.panX,
             panY = settings.panY,
-            keepInsideBounds = !applyBgRemove && settings.autoCrop && rotatedFaceRect != null
-        )
+            keepInsideBounds = !applyBgRemove,
+            rotationDeg = smallRotDeg
+        ).let { r ->
+            RectF(
+                r.left + rotatedImageBounds.left,
+                r.top + rotatedImageBounds.top,
+                r.right + rotatedImageBounds.left,
+                r.bottom + rotatedImageBounds.top
+            )
+        }
 
         val out = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -779,35 +1118,71 @@ object PassportPhotoEngine {
         zoom: Float = 1f,
         panX: Float = 0f,
         panY: Float = 0f,
-        keepInsideBounds: Boolean = false
-    ): RectF {
+        keepInsideBounds: Boolean = false,
+        rotationDeg: Float = 0f
+    ): RectF = computeAutoPassportCropBounds(
+        imageW = imageW,
+        imageH = imageH,
+        rotatedFace = rotatedFace?.let { FloatBox(it.left, it.top, it.right, it.bottom) },
+        aspect = aspect,
+        autoCrop = autoCrop,
+        zoom = zoom,
+        panX = panX,
+        panY = panY,
+        keepInsideBounds = keepInsideBounds,
+        rotationDeg = rotationDeg
+    ).let { RectF(it.left, it.top, it.right, it.bottom) }
+
+    internal fun computeAutoPassportCropBounds(
+        imageW: Float,
+        imageH: Float,
+        rotatedFace: FloatBox?,
+        aspect: Float = PASSPORT_ASPECT,
+        autoCrop: Boolean = true,
+        zoom: Float = 1f,
+        panX: Float = 0f,
+        panY: Float = 0f,
+        keepInsideBounds: Boolean = false,
+        rotationDeg: Float = 0f
+    ): FloatBox {
         val safeW = imageW.coerceAtLeast(1f)
         val safeH = imageH.coerceAtLeast(1f)
         val safeAspect = aspect.coerceIn(0.4f, 1.8f)
+
+        // When keeping the original background under a small rotation angle, inset the valid crop
+        // area slightly so corner triangles never show blank filler bars.
+        val rotRad = Math.toRadians(abs(rotationDeg).coerceIn(0f, 25f).toDouble())
+        val rotShrink = if (keepInsideBounds && rotRad > 0.005) {
+            val sinA = sin(rotRad).toFloat()
+            val cosA = cos(rotRad).toFloat()
+            (1f / (cosA + sinA * max(safeW / safeH, safeH / safeW))).coerceIn(0.75f, 1f)
+        } else 1f
+        val availW = safeW * rotShrink
+        val availH = safeH * rotShrink
+        val marginX = (safeW - availW) * 0.5f
+        val marginY = (safeH - availH) * 0.5f
 
         val baseW: Float
         val baseH: Float
         val centerX: Float
         val centerY: Float
 
-        if (autoCrop && rotatedFace != null && rotatedFace.width() > 4f && rotatedFace.height() > 4f) {
-            val faceH = rotatedFace.height()
-            // ML Kit's box spans roughly eyebrow-to-chin (~80% of head height).
-            // ~2.45x face height with only +0.05x downward shift leaves ample headroom (~0.67x above brows)
-            // for hair/crown plus balanced neck & shoulders below.
-            val targetH = (faceH * 2.45f).coerceIn(safeH * 0.28f, safeH * 1.25f)
+        if (autoCrop && rotatedFace != null && rotatedFace.width > 4f && rotatedFace.height > 4f) {
+            val faceH = rotatedFace.height
+            val maxFitH = if (keepInsideBounds) min(availH, availW / safeAspect) else (safeH * 1.15f)
+            val targetH = (faceH * 2.25f).coerceIn(min(availH * 0.30f, maxFitH), maxFitH.coerceAtLeast(16f))
             baseH = targetH
             baseW = targetH * safeAspect
-            centerX = rotatedFace.centerX()
-            centerY = rotatedFace.centerY() + faceH * 0.05f
+            centerX = rotatedFace.centerX
+            centerY = rotatedFace.centerY + faceH * 0.04f
         } else {
-            val imgAspect = safeW / safeH
+            val imgAspect = availW / availH
             if (imgAspect > safeAspect) {
-                baseH = safeH
-                baseW = safeH * safeAspect
+                baseH = availH
+                baseW = availH * safeAspect
             } else {
-                baseW = safeW
-                baseH = safeW / safeAspect
+                baseW = availW
+                baseH = availW / safeAspect
             }
             centerX = safeW * 0.5f
             centerY = safeH * 0.5f
@@ -822,18 +1197,18 @@ object PassportPhotoEngine {
         var cx = centerX + offsetX
         var cy = centerY + offsetY
 
-        if (keepInsideBounds && abs(panY) < 0.01f && finalH <= safeH) {
-            val minCy = finalH * 0.5f
-            val maxCy = safeH - finalH * 0.5f
-            cy = cy.coerceIn(minCy, maxCy)
+        if (keepInsideBounds && finalH <= availH) {
+            val minCy = marginY + finalH * 0.5f
+            val maxCy = (safeH - marginY) - finalH * 0.5f
+            if (minCy <= maxCy) cy = cy.coerceIn(minCy, maxCy)
         }
-        if (keepInsideBounds && abs(panX) < 0.01f && finalW <= safeW) {
-            val minCx = finalW * 0.5f
-            val maxCx = safeW - finalW * 0.5f
-            cx = cx.coerceIn(minCx, maxCx)
+        if (keepInsideBounds && finalW <= availW) {
+            val minCx = marginX + finalW * 0.5f
+            val maxCx = (safeW - marginX) - finalW * 0.5f
+            if (minCx <= maxCx) cx = cx.coerceIn(minCx, maxCx)
         }
 
-        return RectF(cx - finalW * 0.5f, cy - finalH * 0.5f, cx + finalW * 0.5f, cy + finalH * 0.5f)
+        return FloatBox(cx - finalW * 0.5f, cy - finalH * 0.5f, cx + finalW * 0.5f, cy + finalH * 0.5f)
     }
 
     /**
@@ -1026,8 +1401,8 @@ object PassportPhotoEngine {
         val bgB = Color.blue(bgColor)
 
         val feather = featherAmount.coerceIn(0f, 1f)
-        val low = 0.22f + (1f - feather) * 0.28f
-        val high = 0.88f - (1f - feather) * 0.30f
+        val low = 0.26f + (1f - feather) * 0.22f
+        val high = 0.84f - (1f - feather) * 0.22f
         val span = (high - low).coerceAtLeast(0.06f)
 
         val scaleX = maskW.toFloat() / w.toFloat()
@@ -1058,7 +1433,8 @@ object PassportPhotoEngine {
                 val conf = top + (bot - top) * fy
 
                 val t = ((conf - low) / span).coerceIn(0f, 1f)
-                val alpha = t * t * (3f - 2f * t)
+                // Slightly firmer edge curve reduces muddy old-wall color halo around hair & shoulders
+                val alpha = (t * t * (3f - 2f * t)).let { a -> if (a < 0.08f) 0f else a }
 
                 val px = srcPixels[rowOff + x]
                 if (alpha >= 0.995f) {
@@ -1066,10 +1442,11 @@ object PassportPhotoEngine {
                 } else if (alpha <= 0.005f) {
                     outPixels[rowOff + x] = bgColor
                 } else {
-                    val inv = 1f - alpha
-                    val r = (Color.red(px) * alpha + bgR * inv).roundToInt().coerceIn(0, 255)
-                    val g = (Color.green(px) * alpha + bgG * inv).roundToInt().coerceIn(0, 255)
-                    val b = (Color.blue(px) * alpha + bgB * inv).roundToInt().coerceIn(0, 255)
+                    val edgePull = if (alpha < 0.65f) alpha * 0.88f else alpha
+                    val inv = 1f - edgePull
+                    val r = (Color.red(px) * edgePull + bgR * inv).roundToInt().coerceIn(0, 255)
+                    val g = (Color.green(px) * edgePull + bgG * inv).roundToInt().coerceIn(0, 255)
+                    val b = (Color.blue(px) * edgePull + bgB * inv).roundToInt().coerceIn(0, 255)
                     outPixels[rowOff + x] = Color.argb(255, r, g, b)
                 }
             }

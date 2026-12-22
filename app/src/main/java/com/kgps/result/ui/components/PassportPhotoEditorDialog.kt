@@ -54,6 +54,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -153,7 +154,7 @@ fun PassportPhotoEditorDialog(
     val compareInteraction = remember { MutableInteractionSource() }
     val holdingCompare by compareInteraction.collectIsPressedAsState()
 
-    val runAutoAnalysis: () -> Unit = {
+    val runAutoAnalysis: (PassportBgColor?) -> Unit = { desiredBg ->
         scope.launch {
             isAnalyzing = true
             val res = try {
@@ -172,11 +173,16 @@ fun PassportPhotoEditorDialog(
             hasRunAnalysis = true
             val hasMask = res.personMask != null
             val hasFaces = res.faces.isNotEmpty()
+            val chosenBg = when {
+                !hasMask -> PassportBgColor.ORIGINAL
+                desiredBg != null && !desiredBg.isOriginal -> desiredBg
+                else -> PassportBgColor.OFF_WHITE
+            }
             settings = PassportEditSettings(
                 autoCrop = hasFaces,
                 autoStraighten = hasFaces,
-                removeBg = hasMask,
-                bgColor = if (hasMask) PassportBgColor.OFF_WHITE else PassportBgColor.ORIGINAL,
+                removeBg = hasMask && !chosenBg.isOriginal,
+                bgColor = chosenBg,
                 selectedFaceIndex = res.primaryFaceIndex,
                 smartEnhance = true,
                 enhanceStrength = 0.65f
@@ -347,7 +353,7 @@ fun PassportPhotoEditorDialog(
                                 horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = IndigoOffice)
-                                Text("মুখ, ঘাড় ও ব্যাকগ্রাউন্ড বিশ্লেষণ হচ্ছে...", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
+                                Text("মুখ ও ব্যাকগ্রাউন্ড বিশ্লেষণ হচ্ছে...", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = IndigoOffice)
                             }
                         }
                     } else if (isExistingPhoto && !hasRunAnalysis) {
@@ -378,12 +384,11 @@ fun PassportPhotoEditorDialog(
                         val statusText = buildList {
                             if (hasFace) {
                                 val deg = activeFace!!.detectedRollDeg.roundToInt()
-                                val neckNote = if (activeFace.shoulderRollDeg != null) "মুখ ও ঘাড়" else "মুখ"
                                 add(
-                                    if (abs(deg) >= 1 && settings.autoStraighten) {
-                                        "$neckNote · ${bn(abs(deg).toString())}° সোজা"
-                                    } else {
-                                        "$neckNote শনাক্ত"
+                                    when {
+                                        abs(deg) < 1 -> "মুখ সোজা আছে"
+                                        settings.autoStraighten -> "মুখ · ${bn(abs(deg).toString())}° সোজা"
+                                        else -> "মুখ শনাক্ত"
                                     }
                                 )
                             } else {
@@ -393,7 +398,13 @@ fun PassportPhotoEditorDialog(
                                 add("${bn(srcInfo.faces.size.toString())} জন পাওয়া গেছে")
                             }
                             if (hasMask && settings.removeBg && !settings.bgColor.isOriginal) {
-                                add(if (srcInfo.faces.size > 1) "অন্যদের বাদ দেওয়া হয়েছে" else "ব্যাকগ্রাউন্ড বদলানো")
+                                add(
+                                    when {
+                                        srcInfo.usedFallbackMask -> "স্মার্ট ব্যাকগ্রাউন্ড"
+                                        srcInfo.faces.size > 1 -> "অন্যদের বাদ দেওয়া হয়েছে"
+                                        else -> "ব্যাকগ্রাউন্ড বদলানো"
+                                    }
+                                )
                             }
                             if (settings.smartEnhance) {
                                 add("স্মার্ট ফিল্টার")
@@ -439,12 +450,14 @@ fun PassportPhotoEditorDialog(
                                 detectTransformGestures { _, pan, zoomChange, _ ->
                                     if (zoomChange != 1f || pan != Offset.Zero) {
                                         val nextZoom = (settings.zoom * zoomChange).coerceIn(0.65f, 2.8f)
-                                        val dx = -(pan.x / size.width.coerceAtLeast(1)) * 1.4f
-                                        val dy = -(pan.y / size.height.coerceAtLeast(1)) * 1.4f
+                                        // offsetX/Y in PassportPhotoEngine scales by finalW * 0.45f, so 1 / 0.45 tracks finger 1:1 at every zoom
+                                        val panScale = 1.0f / 0.45f
+                                        val dx = -(pan.x / size.width.coerceAtLeast(1)) * panScale
+                                        val dy = -(pan.y / size.height.coerceAtLeast(1)) * panScale
                                         settings = settings.copy(
                                             zoom = nextZoom,
-                                            panX = (settings.panX + dx).coerceIn(-1.2f, 1.2f),
-                                            panY = (settings.panY + dy).coerceIn(-1.2f, 1.2f)
+                                            panX = (settings.panX + dx).coerceIn(-1.5f, 1.5f),
+                                            panY = (settings.panY + dy).coerceIn(-1.5f, 1.5f)
                                         )
                                     }
                                 }
@@ -591,16 +604,59 @@ fun PassportPhotoEditorDialog(
                         }
                     }
 
-                    // Background Color Swatches (only active when background mask is available)
-                    if (srcInfo?.personMask != null || !isExistingPhoto) {
+                    // Background Color Swatches
+                    if (srcInfo?.personMask != null || !isExistingPhoto || hasRunAnalysis) {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, SlateOutline),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("ব্যাকগ্রাউন্ড রঙ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SlateText)
+                            Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text("ব্যাকগ্রাউন্ড রঙ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SlateText)
+                                        if (srcInfo?.usedFallbackMask == true) {
+                                            Text(
+                                                text = "(স্মার্ট মোড)",
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = SlateMuted
+                                            )
+                                        }
+                                    }
+                                    if (srcInfo != null && (srcInfo.usedFallbackMask || srcInfo.personMask == null)) {
+                                        TextButton(
+                                            onClick = { runAutoAnalysis(settings.bgColor.takeIf { !it.isOriginal }) },
+                                            enabled = !isAnalyzing,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("passport_retry_bg_btn")
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp),
+                                                tint = TealDark
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                text = "পুনরায় শনাক্ত",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TealDark
+                                            )
+                                        }
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -612,11 +668,15 @@ fun PassportPhotoEditorDialog(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
-                                                .clickable(enabled = !isAnalyzing && (bg.isOriginal || hasMask)) {
-                                                    settings = settings.copy(
-                                                        bgColor = bg,
-                                                        removeBg = !bg.isOriginal
-                                                    )
+                                                .clickable(enabled = !isAnalyzing) {
+                                                    if (hasMask || bg.isOriginal) {
+                                                        settings = settings.copy(
+                                                            bgColor = bg,
+                                                            removeBg = !bg.isOriginal
+                                                        )
+                                                    } else {
+                                                        runAutoAnalysis(bg)
+                                                    }
                                                 }
                                                 .padding(horizontal = 4.dp, vertical = 2.dp)
                                                 .testTag("passport_bg_${bg.name.lowercase()}")
@@ -656,6 +716,14 @@ fun PassportPhotoEditorDialog(
                                         }
                                     }
                                 }
+                                if (!isAnalyzing && srcInfo != null && srcInfo.personMask == null && hasRunAnalysis) {
+                                    Text(
+                                        text = "ব্যাকগ্রাউন্ড শনাক্ত হয়নি — স্পষ্ট একরঙা দেয়ালের ছবি দিন বা পুনরায় চেষ্টা করুন",
+                                        fontSize = 9.5.sp,
+                                        color = AmberNotice,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
                         }
                     }
@@ -671,7 +739,7 @@ fun PassportPhotoEditorDialog(
                                 active = false,
                                 enabled = !isAnalyzing,
                                 icon = Icons.Rounded.AutoFixHigh,
-                                onClick = runAutoAnalysis
+                                onClick = { runAutoAnalysis(null) }
                             )
                         } else {
                             PassportMiniTogglePill(
@@ -681,10 +749,23 @@ fun PassportPhotoEditorDialog(
                                 onClick = { settings = settings.copy(autoCrop = !settings.autoCrop, panX = 0f, panY = 0f, zoom = 1f) }
                             )
                             PassportMiniTogglePill(
-                                label = "মুখ ও ঘাড় সোজা",
+                                label = "মুখ সোজা",
                                 active = settings.autoStraighten,
                                 enabled = prepared?.face != null,
                                 onClick = { settings = settings.copy(autoStraighten = !settings.autoStraighten) }
+                            )
+                            PassportMiniTogglePill(
+                                label = "ব্যাকগ্রাউন্ড",
+                                active = settings.removeBg && !settings.bgColor.isOriginal,
+                                enabled = prepared?.personMask != null && !isAnalyzing,
+                                testTag = "passport_bg_toggle_pill",
+                                onClick = {
+                                    val turnOn = !(settings.removeBg && !settings.bgColor.isOriginal)
+                                    settings = settings.copy(
+                                        removeBg = turnOn,
+                                        bgColor = if (turnOn && settings.bgColor.isOriginal) PassportBgColor.OFF_WHITE else settings.bgColor
+                                    )
+                                }
                             )
                         }
                         PassportMiniTogglePill(
@@ -767,7 +848,13 @@ fun PassportPhotoEditorDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { settings = settings.copy(manualRotate90Steps = (settings.manualRotate90Steps + 1) % 4) },
+                            onClick = {
+                                settings = settings.copy(
+                                    manualRotate90Steps = (settings.manualRotate90Steps + 1) % 4,
+                                    panX = 0f,
+                                    panY = 0f
+                                )
+                            },
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             shape = RoundedCornerShape(9.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
@@ -895,12 +982,14 @@ private fun PassportMiniTogglePill(
     active: Boolean,
     enabled: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .heightIn(min = 48.dp)
+            .let { if (testTag != null) it.testTag(testTag) else it }
             .clickable(enabled = enabled, onClick = onClick)
     ) {
         Surface(
