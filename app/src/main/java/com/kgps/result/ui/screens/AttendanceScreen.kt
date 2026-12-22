@@ -66,7 +66,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -551,51 +553,6 @@ fun AttendanceScreen(
                         )
                     }
                 }
-
-                // Compact Modern 3-Tab Segmented Bar synced with HorizontalPager
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp)
-                        .padding(bottom = 8.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SlateBg)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    ATTENDANCE_TAB_TITLES.forEachIndexed { idx, label ->
-                        val isSelected = pagerState.currentPage == idx
-                        Surface(
-                            color = if (isSelected) TealPrimary else Color.Transparent,
-                            shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(9.dp))
-                                .clickable {
-                                    scope.launch { pagerState.animateScrollToPage(idx) }
-                                }
-                                .testTag("attendance_tab_$idx")
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else SlateMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -671,6 +628,63 @@ fun AttendanceScreen(
                             .fillMaxSize()
                             .widthIn(max = 680.dp)
                     )
+                }
+            }
+        }
+
+        // Bottom 3-Tab Segmented Bar synced with HorizontalPager
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+            ) {
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SlateBg)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    ATTENDANCE_TAB_TITLES.forEachIndexed { idx, label ->
+                        val isSelected = pagerState.currentPage == idx
+                        Surface(
+                            color = if (isSelected) TealPrimary else Color.Transparent,
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable {
+                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                }
+                                .testTag("attendance_tab_$idx")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else SlateMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -863,9 +877,6 @@ private fun AttendanceDailyTotalDashboardTab(
     val dateTitleBn = "${bn(parsed.third.toString())} ${returnMonthNameBn(parsed.second)}, ${bn(parsed.first.toString())}"
     val weekdayBn = AttendanceEngine.weekdayShortBn(parsed.first, parsed.second, parsed.third)
 
-    val savedDatesInMonth = remember(monthFile) {
-        monthFile.records.filterValues { it.isNotEmpty() }.keys.sorted()
-    }
     val daySnapshot = remember(dateIso, monthFile, students, settings, buckets) {
         AttendanceEngine.resolveDailySchoolSnapshot(
             dateIso = dateIso,
@@ -881,10 +892,10 @@ private fun AttendanceDailyTotalDashboardTab(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 92.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Compact Date Selector + Quick Saved Date Chips
+            // Compact Date Selector
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -958,27 +969,6 @@ private fun AttendanceDailyTotalDashboardTab(
                             modifier = Modifier.testTag("attendance_daily_today_btn")
                         ) {
                             Text("আজ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    if (savedDatesInMonth.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            savedDatesInMonth.forEach { dIso ->
-                                val dNum = AttendanceEngine.parseIsoDate(dIso)?.third ?: return@forEach
-                                val sel = dIso == dateIso
-                                FilterChip(
-                                    selected = sel,
-                                    onClick = { onSelectDate(dIso) },
-                                    label = { Text("${bn(dNum.toString())} তাং", fontSize = 11.sp) },
-                                    colors = appFilterChipColors(),
-                                    border = appFilterChipBorder(selected = sel)
-                                )
-                            }
                         }
                     }
                 }
@@ -1101,45 +1091,36 @@ private fun AttendanceDailyTotalDashboardTab(
             }
         }
 
-        // Bottom Add Attendance Floating Pill Button (matches "নীচে অ্যাড বাটন থাকবে")
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Button(
-                onClick = {
-                    val firstPending = daySnapshot.classDetails.firstOrNull { !it.isEntered }?.bucket?.id
-                    onOpenSummaryModal(firstPending)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                shape = RoundedCornerShape(16.dp),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .testTag("attendance_daily_add_fab_btn")
-            ) {
+        // Bottom-right FAB for adding daily attendance
+        ExtendedFloatingActionButton(
+            onClick = {
+                val firstPending = daySnapshot.classDetails.firstOrNull { !it.isEntered }?.bucket?.id
+                onOpenSummaryModal(firstPending)
+            },
+            icon = {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = null,
-                    tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+            },
+            text = {
                 Text(
-                    text = "হাজিরা যোগ করুন ($dateTitleBn)",
-                    fontSize = 14.sp,
+                    text = "হাজিরা যোগ করুন",
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 1
                 )
-            }
-        }
+            },
+            containerColor = TealPrimary,
+            contentColor = Color.White,
+            shape = RoundedCornerShape(16.dp),
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 16.dp)
+                .testTag("attendance_daily_add_fab_btn")
+        )
     }
 }
 
@@ -1164,8 +1145,7 @@ private fun AttendanceMonthlyReportTab(
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .navigationBarsPadding(),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Compact Month Switcher
@@ -2219,7 +2199,6 @@ private fun AttendanceStudentWiseTab(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Button(
