@@ -30,7 +30,14 @@ object StudentPhotoStore {
     private val _photoVersion = MutableStateFlow(0)
     val photoVersion: StateFlow<Int> = _photoVersion.asStateFlow()
 
-    private val memoryCache = object : LruCache<String, Bitmap>(100) {}
+    private const val MAX_MEMORY_CACHE_BYTES = 12 * 1024 * 1024 // 12 MB max
+
+    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            if (value.isRecycled) return 1
+            return value.allocationByteCount.coerceAtLeast(1)
+        }
+    }
 
     data class LocalPhotoSummary(
         val count: Int = 0,

@@ -480,12 +480,16 @@ fun StudentPhotoManagerDialog(
 
     val loadUriForPassport: (Uri) -> Unit = { uri ->
         scope.launch {
-            val decoded = withContext(Dispatchers.IO) {
-                try {
-                    VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 1600)
-                } catch (_: Throwable) {
-                    null
+            val decoded = try {
+                withContext(Dispatchers.IO) {
+                    try {
+                        VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 1024)
+                    } catch (_: Throwable) {
+                        null
+                    }
                 }
+            } catch (_: Throwable) {
+                null
             }
             if (decoded != null && !decoded.isRecycled && decoded.width > 0 && decoded.height > 0) {
                 pendingPassportIsExisting = false
@@ -745,7 +749,7 @@ fun StudentPhotoManagerDialog(
         )
     }
 
-    pendingPassportBitmap?.let { rawBmp ->
+    pendingPassportBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }?.let { rawBmp ->
         PassportPhotoEditorDialog(
             rawBitmap = rawBmp,
             studentName = studentName,
@@ -775,7 +779,7 @@ fun StudentPhotoManagerDialog(
         )
     }
 
-    pendingManualCropBitmap?.let { rawBmp ->
+    pendingManualCropBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }?.let { rawBmp ->
         ImageCropDialog(
             bitmap = rawBmp,
             canRestoreOriginal = false,

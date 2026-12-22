@@ -137,7 +137,7 @@ object PassportPhotoEngine {
     const val PASSPORT_ASPECT = 35f / 45f // width / height (7:9)
     const val DEFAULT_OUTPUT_W = 420
     const val DEFAULT_OUTPUT_H = 540
-    private const val MAX_WORK_SIDE = 1024
+    private const val MAX_WORK_SIDE = 800
     private const val FACE_THUMB_PX = 96
 
     private suspend fun <T> Task<T>.awaitResult(): T? = suspendCancellableCoroutine { cont ->
@@ -610,14 +610,19 @@ object PassportPhotoEngine {
         val w = src.width
         val h = src.height
         if (w < 24 || h < 24 || src.isRecycled) return null
-        val maxGridSide = 320
+        val maxGridSide = 260
         val longest = max(w, h)
         val scale = if (longest > maxGridSide) maxGridSide.toFloat() / longest.toFloat() else 1f
         val gw = (w * scale).roundToInt().coerceAtLeast(24)
         val gh = (h * scale).roundToInt().coerceAtLeast(24)
         val small = runCatching { Bitmap.createScaledBitmap(src, gw, gh, true) }.getOrNull() ?: return null
         val pixels = IntArray(gw * gh)
-        small.getPixels(pixels, 0, gw, 0, 0, gw, gh)
+        try {
+            small.getPixels(pixels, 0, gw, 0, 0, gw, gh)
+        } catch (_: Throwable) {
+            if (small !== src && !small.isRecycled) small.recycle()
+            return null
+        }
         if (small !== src && !small.isRecycled) small.recycle()
 
         val scaledFace = faceBounds?.let {
@@ -720,13 +725,15 @@ object PassportPhotoEngine {
             }
         }
 
-        // Border-seeded flood fill along top and side walls (down to 88% height)
+        // Border-seeded flood fill using a primitive IntArray queue (zero boxing, low GC/OOM risk)
         val isBg = BooleanArray(total)
         val visited = BooleanArray(total)
-        val queue = ArrayDeque<Int>()
+        val queue = IntArray(total)
+        var qHead = 0
+        var qTail = 0
         val seedMaxY = (h * 0.88f).roundToInt().coerceIn(topRows, h)
         fun trySeed(idx: Int) {
-            if (visited[idx] || isProtected[idx]) return
+            if (idx !in 0 until total || visited[idx] || isProtected[idx]) return
             val px = pixels[idx]
             val r = ((px shr 16) and 0xFF).toFloat()
             val g = ((px shr 8) and 0xFF).toFloat()
@@ -734,7 +741,7 @@ object PassportPhotoEngine {
             if (colorDist(r, g, b, medR, medG, medB) <= globalTol * 1.25f) {
                 visited[idx] = true
                 isBg[idx] = true
-                queue.addLast(idx)
+                if (qTail < total) queue[qTail++] = idx
             }
         }
         for (x in 0 until w) trySeed(x)
@@ -744,8 +751,8 @@ object PassportPhotoEngine {
         }
 
         val dirs = intArrayOf(-1, 1, -w, w)
-        while (queue.isNotEmpty()) {
-            val cur = queue.removeFirst()
+        while (qHead < qTail) {
+            val cur = queue[qHead++]
             val cx = cur % w
             val cpx = pixels[cur]
             val cr = ((cpx shr 16) and 0xFF).toFloat()
@@ -773,7 +780,7 @@ object PassportPhotoEngine {
                 if (dGlobal <= gLim && dLocal <= sLim) {
                     visited[n] = true
                     isBg[n] = true
-                    queue.addLast(n)
+                    if (qTail < total) queue[qTail++] = n
                 }
             }
         }
@@ -1013,36 +1020,59 @@ object PassportPhotoEngine {
         outputHeight: Int = DEFAULT_OUTPUT_H
     ): Bitmap {
         val raw = source.rawBitmap
-        val activeFace = source.faceAt(settings.selectedFaceIndex)
-        val resolvedBgColor = settings.resolvedBgColorInt()
-        val hasMask = source.personMask != null && source.maskWidth > 0 && source.maskHeight > 0
-        val applyBgRemove = resolvedBgColor != null && hasMask
+        if (raw.isRecycled || raw.width <= 0 || raw.height <= 0) {
+            return raw
+        }
+        val safeOutW = outputWidth.coerceAtLeast(16)
+        val safeOutH = outputHeight.coerceAtLeast(16)
+        return try {
+            val activeFace = source.faceAt(settings.selectedFaceIndex)
+            val resolvedBgColor = settings.resolvedBgColorInt()
+            val hasMask = source.personMask != null &&
+                source.maskWidth > 0 &&
+                source.maskHeight > 0 &&
+                source.personMask.size >= source.maskWidth * source.maskHeight
+            val applyBgRemove = resolvedBgColor != null && hasMask
 
-        val baseBitmap = if (applyBgRemove) {
-            val activeMask = if (activeFace != null && source.faces.size > 1) {
-                buildSelectedPersonMask(
-                    fullW = source.maskWidth,
-                    fullH = source.maskHeight,
-                    foregroundMask = source.personMask!!,
-                    subjects = source.subjects,
-                    selectedBounds = activeFace.bounds,
-                    otherBounds = source.faces.filter { it.index != activeFace.index }.map { it.bounds }
+            val baseBitmap = if (applyBgRemove) {
+                val maskSx = source.maskWidth.toFloat() / raw.width.toFloat().coerceAtLeast(1f)
+                val maskSy = source.maskHeight.toFloat() / raw.height.toFloat().coerceAtLeast(1f)
+                val activeMask = if (activeFace != null && source.faces.size > 1) {
+                    buildSelectedPersonMask(
+                        fullW = source.maskWidth,
+                        fullH = source.maskHeight,
+                        foregroundMask = source.personMask!!,
+                        subjects = source.subjects,
+                        selectedBounds = RectF(
+                            activeFace.bounds.left * maskSx,
+                            activeFace.bounds.top * maskSy,
+                            activeFace.bounds.right * maskSx,
+                            activeFace.bounds.bottom * maskSy
+                        ),
+                        otherBounds = source.faces.filter { it.index != activeFace.index }.map { f ->
+                            RectF(
+                                f.bounds.left * maskSx,
+                                f.bounds.top * maskSy,
+                                f.bounds.right * maskSx,
+                                f.bounds.bottom * maskSy
+                            )
+                        }
+                    )
+                } else {
+                    source.personMask!!
+                }
+                compositeBackground(
+                    src = raw,
+                    mask = activeMask,
+                    maskW = source.maskWidth,
+                    maskH = source.maskHeight,
+                    bgColor = resolvedBgColor!!,
+                    featherAmount = settings.featherAmount,
+                    usedFallbackMask = source.usedFallbackMask
                 )
             } else {
-                source.personMask!!
+                raw
             }
-            compositeBackground(
-                src = raw,
-                mask = activeMask,
-                maskW = source.maskWidth,
-                maskH = source.maskHeight,
-                bgColor = resolvedBgColor!!,
-                featherAmount = settings.featherAmount,
-                usedFallbackMask = source.usedFallbackMask
-            )
-        } else {
-            raw
-        }
 
         val manual90 = (settings.manualRotate90Steps % 4 + 4) % 4
         // Skip autoStraighten after manual 90°/180°/270° rotation because original face angle is stale
@@ -1082,7 +1112,7 @@ object PassportPhotoEngine {
                     it.bottom - rotatedImageBounds.top
                 )
             },
-            aspect = outputWidth.toFloat() / outputHeight.toFloat(),
+            aspect = safeOutW.toFloat() / safeOutH.toFloat(),
             autoCrop = settings.autoCrop,
             zoom = settings.zoom,
             panX = settings.panX,
@@ -1098,15 +1128,17 @@ object PassportPhotoEngine {
             )
         }
 
-        val out = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(safeOutW, safeOutH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val fillColor = if (applyBgRemove) resolvedBgColor!! else Color.rgb(247, 245, 240)
         canvas.drawColor(fillColor)
 
+        val safeCropW = cropRect.width().coerceAtLeast(1f)
+        val safeCropH = cropRect.height().coerceAtLeast(1f)
         val drawMatrix = Matrix().apply {
             postRotate(totalRotDeg, pivotX, pivotY)
             postTranslate(-cropRect.left, -cropRect.top)
-            postScale(outputWidth.toFloat() / cropRect.width(), outputHeight.toFloat() / cropRect.height())
+            postScale(safeOutW.toFloat() / safeCropW, safeOutH.toFloat() / safeCropH)
         }
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -1133,22 +1165,25 @@ object PassportPhotoEngine {
                 RectF(rotatedFaceRect).also { r ->
                     Matrix().apply {
                         postTranslate(-cropRect.left, -cropRect.top)
-                        postScale(outputWidth.toFloat() / cropRect.width(), outputHeight.toFloat() / cropRect.height())
+                        postScale(safeOutW.toFloat() / safeCropW, safeOutH.toFloat() / safeCropH)
                     }.mapRect(r)
                 }
             } else {
                 // Default central portrait zone covering face & hair (excludes outer passport background)
                 RectF(
-                    outputWidth * 0.24f,
-                    outputHeight * 0.16f,
-                    outputWidth * 0.76f,
-                    outputHeight * 0.74f
+                    safeOutW * 0.24f,
+                    safeOutH * 0.16f,
+                    safeOutW * 0.76f,
+                    safeOutH * 0.74f
                 )
             }
             applySmartPortraitPolish(out, focusOutRect, settings.enhanceStrength.coerceIn(0f, 1f))
         }
 
-        return out
+        out
+        } catch (_: Throwable) {
+            raw
+        }
     }
 
     /**
@@ -1441,6 +1476,10 @@ object PassportPhotoEngine {
     ): Bitmap {
         val w = src.width
         val h = src.height
+        if (src.isRecycled || w <= 0 || h <= 0 || maskW <= 0 || maskH <= 0 || mask.size < maskW * maskH) {
+            return src
+        }
+        return try {
         val srcPixels = IntArray(w * h)
         src.getPixels(srcPixels, 0, w, 0, 0, w, h)
 
@@ -1503,20 +1542,31 @@ object PassportPhotoEngine {
 
         val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         result.setPixels(outPixels, 0, w, 0, 0, w, h)
-        return result
+        result
+        } catch (_: Throwable) {
+            src
+        }
     }
 
     private fun downscaleIfNeeded(src: Bitmap, maxSide: Int): Bitmap {
         val w = src.width
         val h = src.height
+        if (src.isRecycled || w <= 0 || h <= 0) return src
+        val safeSrc = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            src.config == Bitmap.Config.HARDWARE
+        ) {
+            runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: src
+        } else {
+            src
+        }
         val longest = max(w, h)
         if (longest <= maxSide) {
-            return if (src.config == Bitmap.Config.ARGB_8888) src
-            else runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: src
+            return if (safeSrc.config == Bitmap.Config.ARGB_8888) safeSrc
+            else runCatching { safeSrc.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: safeSrc
         }
         val ratio = maxSide.toFloat() / longest.toFloat()
         val dw = (w * ratio).roundToInt().coerceAtLeast(1)
         val dh = (h * ratio).roundToInt().coerceAtLeast(1)
-        return runCatching { Bitmap.createScaledBitmap(src, dw, dh, true) }.getOrNull() ?: src
+        return runCatching { Bitmap.createScaledBitmap(safeSrc, dw, dh, true) }.getOrNull() ?: safeSrc
     }
 }

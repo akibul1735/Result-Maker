@@ -68,7 +68,7 @@ object PassportCustomBgStore {
 
     internal fun formatHexColor(colorInt: Int): String {
         val rgb = colorInt and 0x00FFFFFF
-        return "#%06X".format(rgb)
+        return String.format(java.util.Locale.US, "#%06X", rgb)
     }
 
     internal fun parseHexColor(input: String): Int? {

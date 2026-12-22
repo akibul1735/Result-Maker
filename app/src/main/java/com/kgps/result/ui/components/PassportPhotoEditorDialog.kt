@@ -246,10 +246,10 @@ fun PassportPhotoEditorDialog(
                     outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
                 )
             } catch (_: Throwable) {
-                rawBitmap.takeIf { !it.isRecycled }
+                rawBitmap.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
             }
         }
-        previewBitmap = rendered
+        previewBitmap = rendered?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
     }
 
     DisposableEffect(Unit) {
@@ -477,7 +477,7 @@ fun PassportPhotoEditorDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         val shownBmp = if (holdingCompare) rawBitmap else previewBitmap
-                        if (shownBmp != null && !shownBmp.isRecycled) {
+                        if (shownBmp != null && !shownBmp.isRecycled && shownBmp.width > 0 && shownBmp.height > 0) {
                             Image(
                                 bitmap = shownBmp.asImageBitmap(),
                                 contentDescription = "পাসপোর্ট ছবি প্রিভিউ",
@@ -485,7 +485,7 @@ fun PassportPhotoEditorDialog(
                                 alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize()
                             )
-                        } else if (!rawBitmap.isRecycled) {
+                        } else if (!rawBitmap.isRecycled && rawBitmap.width > 0 && rawBitmap.height > 0) {
                             Image(
                                 bitmap = rawBitmap.asImageBitmap(),
                                 contentDescription = "আসল ছবি",
@@ -1073,7 +1073,7 @@ fun PassportPhotoEditorDialog(
                                         }
                                     }
                                     isSaving = false
-                                    if (!finalOut.isRecycled) {
+                                    if (!finalOut.isRecycled && finalOut.width > 0 && finalOut.height > 0) {
                                         onApply(finalOut)
                                     }
                                 }
