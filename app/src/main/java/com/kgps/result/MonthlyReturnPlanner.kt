@@ -478,7 +478,7 @@ object MonthlyReturnPlanner {
 
         if (options.importStudentCounts) {
             nextStudentRows = current.studentRows.map { row ->
-                val clsStudents = matchStudentsForReturnClass(row.classId, students, settings)
+                val clsStudents = matchStudentsForReturnClass(row.classId, students, settings).namedStudents()
                 if (clsStudents.isEmpty()) {
                     row
                 } else {
@@ -513,7 +513,7 @@ object MonthlyReturnPlanner {
         if (options.importLastFinalResults) {
             val rules = settings.resultRules
             nextExamRows = current.lastExamRows.map { row ->
-                val clsStudents = matchStudentsForReturnClass(row.classId, students, settings)
+                val clsStudents = matchStudentsForReturnClass(row.classId, students, settings).namedStudents()
                 if (clsStudents.isEmpty()) {
                     row
                 } else {

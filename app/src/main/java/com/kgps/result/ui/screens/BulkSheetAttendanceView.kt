@@ -259,7 +259,7 @@ internal object BulkSheetAttendanceCalc {
             cls = cls,
             labelBn = classNameBn(cls, settings),
             shortLabelBn = classShortBn(cls, settings),
-            studentCount = classStudents.size,
+            studentCount = classStudents.count { it.name.isNotBlank() },
             terms = termSummaries,
             totalDays = totalDays,
             totalPresent = totalPres,

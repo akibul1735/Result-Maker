@@ -20,6 +20,15 @@ data class Student(
     val x: Map<String, String> = emptyMap()    // DAYS_1, PRES_1, ACT_1, DISC_1, COND_1, REM_1 ...
 )
 
+/** সত্যি যখন শিক্ষার্থীর নাম আছে (ফাঁকা নাম হলে মোট গণনায় ধরা হয় না, তবে রোল সংরক্ষিত থাকে)। */
+val Student.hasName: Boolean get() = name.isNotBlank()
+
+/** মোট গণনা ও সারাংশের জন্য কেবল নামযুক্ত শিক্ষার্থীদের তালিকা। */
+fun Iterable<Student>.namedStudents(): List<Student> = filter { it.hasName }
+
+/** কেবল নামযুক্ত শিক্ষার্থীর সংখ্যা। */
+fun Iterable<Student>.countNamed(): Int = count { it.hasName }
+
 data class CustomFieldDef(
     val key: String,
     val label: String

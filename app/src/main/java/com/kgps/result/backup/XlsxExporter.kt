@@ -109,7 +109,7 @@ object XlsxExporter {
             )
         )
         classes.forEach { cls ->
-            val count = students.count { it.cls == cls }
+            val count = students.count { it.cls == cls && it.name.isNotBlank() }
             rows.add(
                 listOf(
                     classNameBn(cls, settings),

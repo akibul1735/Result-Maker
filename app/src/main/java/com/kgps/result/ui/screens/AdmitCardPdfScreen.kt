@@ -482,7 +482,7 @@ fun AdmitCardPdfScreen(
     }
 
     val countByClass = remember(students, allowedClasses) {
-        allowedClasses.associateWith { c -> students.count { it.cls == c } }
+        allowedClasses.associateWith { c -> students.count { it.cls == c && it.name.isNotBlank() } }
     }
 
     val activeBnFontName = remember(config.bnFontId) {

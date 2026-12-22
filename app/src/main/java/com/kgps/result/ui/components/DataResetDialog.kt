@@ -155,7 +155,7 @@ fun DataResetDialog(
 
     val activeClassList = remember(settings.customClasses) { activeClassIds(settings) }
     val countByClass = remember(students, activeClassList) {
-        activeClassList.associateWith { c -> students.count { it.cls == c } }
+        activeClassList.associateWith { c -> students.count { it.cls == c && it.name.isNotBlank() } }
     }
     val customFieldKeys = remember(settings.customFields) {
         settings.customFields.map { it.key }.toSet()

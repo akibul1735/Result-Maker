@@ -337,10 +337,10 @@ fun BatchStudentEditDialog(
                                 onClick = { classFilter = 0 },
                                 colors = appFilterChipColors(),
                                 border = appFilterChipBorder(classFilter == 0),
-                                label = { Text("সব শ্রেণি (${bn(accessibleStudents.size.toString())})", fontSize = 11.5.sp) }
+                                label = { Text("সব শ্রেণি (${bn(accessibleStudents.count { it.name.isNotBlank() }.toString())})", fontSize = 11.5.sp) }
                             )
                             allowedClasses.forEach { c ->
-                                val cnt = accessibleStudents.count { it.cls == c }
+                                val cnt = accessibleStudents.count { it.cls == c && it.name.isNotBlank() }
                                 val isSel = classFilter == c
                                 FilterChip(
                                     selected = isSel,

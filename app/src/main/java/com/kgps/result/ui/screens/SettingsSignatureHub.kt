@@ -802,7 +802,7 @@ internal fun SettingsSignatureHubContent(
                     val cId = cDef.id
                     val isFocused = highlightedClassId == cId
                     val assigned = teacherByClassId[cId]
-                    val stuCnt = students.count { it.cls == cId }
+                    val stuCnt = students.count { it.cls == cId && it.name.isNotBlank() }
                     val hasSig = assigned?.let { teacherSigBitmaps[it.id] != null }
                         ?: SignatureHubStore.hasClassTeacherSignature(ctx, cId)
                     val tierText = if (cDef.syllabusTier <= 2) "১ম–২য় (৫০/৫০)" else "৩য়–৫ম (৩০/৭০)"

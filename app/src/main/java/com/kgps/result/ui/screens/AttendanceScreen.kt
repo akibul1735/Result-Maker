@@ -124,8 +124,10 @@ import com.kgps.result.StudentGender
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.backup.AutoBackupStatus
 import com.kgps.result.bn
+import com.kgps.result.countNamed
 import com.kgps.result.daysInGregorianMonth
 import com.kgps.result.fromBn
+import com.kgps.result.hasName
 import com.kgps.result.prePrimaryClassIdFor
 import com.kgps.result.returnIsoDateKey
 import com.kgps.result.returnMonthKey
@@ -1628,11 +1630,12 @@ private fun AttendanceStudentWiseTab(
     var searchQuery by remember { mutableStateOf("") }
     var onlyAbsentFilter by remember { mutableStateOf(false) }
 
+    val namedBucketCount = remember(bucketStudents) { bucketStudents.countNamed() }
     val livePresent = remember(presentIds, bucketStudents, settings) {
         var b = 0
         var g = 0
         bucketStudents.forEach { st ->
-            if (st.id in presentIds) {
+            if (st.hasName && st.id in presentIds) {
                 if (StudentProfileHelper.isStudentGirl(st, settings)) g++ else b++
             }
         }
@@ -1800,7 +1803,7 @@ private fun AttendanceStudentWiseTab(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "মোট ${bn(bucketStudents.size.toString())} • উপস্থিত ${bn((livePresent.first + livePresent.second).toString())} (ছাত্র ${bn(livePresent.first.toString())}, ছাত্রী ${bn(livePresent.second.toString())})",
+                                    text = "মোট ${bn(namedBucketCount.toString())} • উপস্থিত ${bn((livePresent.first + livePresent.second).toString())} (ছাত্র ${bn(livePresent.first.toString())}, ছাত্রী ${bn(livePresent.second.toString())})",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = SlateText
@@ -2068,14 +2071,22 @@ private fun AttendanceStudentWiseTab(
                         ) {
                             // Roll Badge
                             Surface(
-                                color = if (isPresent) TealSoft else RoseBg,
+                                color = when {
+                                    !st.hasName -> SlateBg
+                                    isPresent -> TealSoft
+                                    else -> RoseBg
+                                },
                                 shape = RoundedCornerShape(9.dp)
                             ) {
                                 Text(
                                     text = if (st.roll > 0) bn(st.roll.toString().padStart(2, '0')) else "—",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.5.sp,
-                                    color = if (isPresent) TealPrimary else RoseDanger,
+                                    color = when {
+                                        !st.hasName -> SlateMuted
+                                        isPresent -> TealPrimary
+                                        else -> RoseDanger
+                                    },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                 )
                             }
@@ -2083,107 +2094,131 @@ private fun AttendanceStudentWiseTab(
                             // Name + compact gender/4+/5+ indicator
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = st.name.ifBlank { "অজ্ঞাত শিক্ষার্থী" },
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = if (st.hasName) st.name else "নাম নেই",
+                                    fontWeight = if (st.hasName) FontWeight.SemiBold else FontWeight.Normal,
                                     fontSize = 13.sp,
-                                    color = SlateText,
+                                    color = if (st.hasName) SlateText else SlateMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val gLabel = when (gender) {
-                                        StudentGender.GIRL -> "ছাত্রী"
-                                        StudentGender.BOY -> "ছাত্র"
-                                        null -> "ছাত্র"
-                                    }
-                                    val gColor = if (gender == StudentGender.GIRL) RoseDanger else IndigoOffice
-                                    Surface(
-                                        color = gColor.copy(alpha = 0.11f),
-                                        shape = RoundedCornerShape(5.dp),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .clickable(enabled = isEditEnabled) {
-                                                val nextGender = if (gender == StudentGender.GIRL) StudentGender.BOY else StudentGender.GIRL
-                                                onUpsertStudent(StudentProfileHelper.withGender(st, nextGender))
-                                            }
-                                            .testTag("attendance_inline_gender_${st.id}")
+                                if (st.hasName) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = gLabel,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = gColor,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-
-                                    if (isPreClass) {
+                                        val gLabel = when (gender) {
+                                            StudentGender.GIRL -> "ছাত্রী"
+                                            StudentGender.BOY -> "ছাত্র"
+                                            null -> "ছাত্র"
+                                        }
+                                        val gColor = if (gender == StudentGender.GIRL) RoseDanger else IndigoOffice
                                         Surface(
-                                            color = TealSoft,
+                                            color = gColor.copy(alpha = 0.11f),
                                             shape = RoundedCornerShape(5.dp),
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
                                                 .clip(RoundedCornerShape(5.dp))
                                                 .clickable(enabled = isEditEnabled) {
-                                                    val nextTier = if (preTier == PrePrimaryAgeTier.AGE_4_PLUS) {
-                                                        PrePrimaryAgeTier.AGE_5_PLUS
-                                                    } else {
-                                                        PrePrimaryAgeTier.AGE_4_PLUS
-                                                    }
-                                                    onUpsertStudent(StudentProfileHelper.withPrePrimaryTier(st, nextTier))
+                                                    val nextGender = if (gender == StudentGender.GIRL) StudentGender.BOY else StudentGender.GIRL
+                                                    onUpsertStudent(StudentProfileHelper.withGender(st, nextGender))
                                                 }
-                                                .testTag("attendance_inline_preage_${st.id}")
+                                                .testTag("attendance_inline_gender_${st.id}")
                                         ) {
                                             Text(
-                                                text = preTier.shortBn,
+                                                text = gLabel,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = TealDark,
+                                                color = gColor,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
+
+                                        if (isPreClass) {
+                                            Surface(
+                                                color = TealSoft,
+                                                shape = RoundedCornerShape(5.dp),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .clickable(enabled = isEditEnabled) {
+                                                        val nextTier = if (preTier == PrePrimaryAgeTier.AGE_4_PLUS) {
+                                                            PrePrimaryAgeTier.AGE_5_PLUS
+                                                        } else {
+                                                            PrePrimaryAgeTier.AGE_4_PLUS
+                                                        }
+                                                        onUpsertStudent(StudentProfileHelper.withPrePrimaryTier(st, nextTier))
+                                                    }
+                                                    .testTag("attendance_inline_preage_${st.id}")
+                                            ) {
+                                                Text(
+                                                    text = preTier.shortBn,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TealDark,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                     }
+                                } else {
+                                    Text(
+                                        text = "গণনায় ধরা হচ্ছে না",
+                                        fontSize = 10.sp,
+                                        color = SlateMuted
+                                    )
                                 }
                             }
 
-                            // Present / Absent Pill (protected by Edit Lock!)
-                            Surface(
-                                color = if (isPresent) EmeraldGrade else RoseBg,
-                                border = BorderStroke(1.dp, if (isPresent) EmeraldGrade else RoseDanger),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .alpha(if (isEditEnabled) 1f else 0.78f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = isEditEnabled) {
-                                        presentIds = if (isPresent) presentIds - st.id else presentIds + st.id
-                                    }
-                                    .testTag("attendance_toggle_present_${st.id}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            if (st.hasName) {
+                                // Present / Absent Pill (protected by Edit Lock!)
+                                Surface(
+                                    color = if (isPresent) EmeraldGrade else RoseBg,
+                                    border = BorderStroke(1.dp, if (isPresent) EmeraldGrade else RoseDanger),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .alpha(if (isEditEnabled) 1f else 0.78f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(enabled = isEditEnabled) {
+                                            presentIds = if (isPresent) presentIds - st.id else presentIds + st.id
+                                        }
+                                        .testTag("attendance_toggle_present_${st.id}")
                                 ) {
-                                    Icon(
-                                        imageVector = when {
-                                            !isEditEnabled -> Icons.Rounded.Lock
-                                            isPresent -> Icons.Rounded.CheckCircle
-                                            else -> Icons.Rounded.Close
-                                        },
-                                        contentDescription = if (isPresent) "উপস্থিত" else "অনুপস্থিত",
-                                        tint = if (isPresent) Color.White else RoseDanger,
-                                        modifier = Modifier.size(14.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = when {
+                                                !isEditEnabled -> Icons.Rounded.Lock
+                                                isPresent -> Icons.Rounded.CheckCircle
+                                                else -> Icons.Rounded.Close
+                                            },
+                                            contentDescription = if (isPresent) "উপস্থিত" else "অনুপস্থিত",
+                                            tint = if (isPresent) Color.White else RoseDanger,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (isPresent) "উপস্থিত" else "অনুপস্থিত",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isPresent) Color.White else RoseDanger
+                                        )
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    color = SlateBg,
+                                    border = BorderStroke(1.dp, SlateOutline),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
                                     Text(
-                                        text = if (isPresent) "উপস্থিত" else "অনুপস্থিত",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isPresent) Color.White else RoseDanger
+                                        text = "ফাঁকা রোল",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = SlateMuted,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                                     )
                                 }
                             }

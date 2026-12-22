@@ -1240,7 +1240,7 @@ fun ReportStudioScreen(
                         }
                         DropdownMenu(expanded = classMenuOpen, onDismissRequest = { classMenuOpen = false }) {
                             availableClasses.forEach { c ->
-                                val count = sorted.count { it.cls == c }
+                                val count = sorted.count { it.cls == c && it.name.isNotBlank() }
                                 val isSel = c == active.cls
                                 DropdownMenuItem(
                                     modifier = Modifier.background(if (isSel) TealContainer else Color.Transparent),

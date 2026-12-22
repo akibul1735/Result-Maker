@@ -254,7 +254,7 @@ fun BlankSheetPdfScreen(
     }
 
     val countByClass = remember(students, allowedClasses) {
-        allowedClasses.associateWith { c -> students.count { it.cls == c } }
+        allowedClasses.associateWith { c -> students.count { it.cls == c && it.name.isNotBlank() } }
     }
 
     val isThreeTermMarks = remember(config.columns) {

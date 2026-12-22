@@ -473,7 +473,7 @@ object TabulationPlanner {
         } else 0.0
 
         val stats = TabulationClassStats(
-            totalStudents = rows.size,
+            totalStudents = rows.count { it.student.hasName },
             evaluatedStudents = evaluatedRows.size,
             promotedStudents = promotedCount,
             notPromotedStudents = notPromotedCount,

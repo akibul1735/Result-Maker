@@ -155,6 +155,7 @@ object AttendanceEngine {
         var boys = 0
         var girls = 0
         students.forEach { st ->
+            if (!st.hasName) return@forEach
             if (StudentProfileHelper.isStudentGirl(st, settings)) girls++ else boys++
         }
         return AttendanceMetricTriple(boys = boys, girls = girls)
@@ -166,7 +167,8 @@ object AttendanceEngine {
         settings: Settings
     ): AttendanceMetricTriple? {
         if (record == null || !record.hasStudentWiseData) return null
-        val byId = enrolledStudents.associateBy { it.id }
+        val namedEnrolled = enrolledStudents.namedStudents()
+        val byId = namedEnrolled.associateBy { it.id }
         var boys = 0
         var girls = 0
         record.presentStudentIds.forEach { sid ->
@@ -175,7 +177,7 @@ object AttendanceEngine {
                 if (StudentProfileHelper.isStudentGirl(st, settings)) girls++ else boys++
             }
         }
-        return if (enrolledStudents.isEmpty() && record.mode == AttendanceEntryMode.STUDENT_WISE && (record.presentBoys > 0 || record.presentGirls > 0)) {
+        return if (namedEnrolled.isEmpty() && record.mode == AttendanceEntryMode.STUDENT_WISE && (record.presentBoys > 0 || record.presentGirls > 0)) {
             AttendanceMetricTriple(boys = record.presentBoys.coerceAtLeast(0), girls = record.presentGirls.coerceAtLeast(0))
         } else {
             AttendanceMetricTriple(boys = boys, girls = girls)
@@ -280,12 +282,13 @@ object AttendanceEngine {
         nowMs: Long = System.currentTimeMillis(),
         existingRecord: DailyClassAttendanceRecord? = null
     ): DailyClassAttendanceRecord {
-        val validIds = enrolledStudents.map { it.id }.toSet()
+        val namedEnrolled = enrolledStudents.namedStudents()
+        val validIds = namedEnrolled.map { it.id }.toSet()
         val normalizedPresent = presentStudentIds.intersect(validIds)
         val normalizedAbsent = validIds - normalizedPresent
         var boys = 0
         var girls = 0
-        enrolledStudents.forEach { st ->
+        namedEnrolled.forEach { st ->
             if (st.id in normalizedPresent) {
                 if (StudentProfileHelper.isStudentGirl(st, settings)) girls++ else boys++
             }
@@ -409,10 +412,10 @@ object AttendanceEngine {
 
                 val absentNames = if (rec.hasStudentWiseData) {
                     bucketStudents
-                        .filter { it.id !in rec.presentStudentIds }
+                        .filter { it.hasName && it.id !in rec.presentStudentIds }
                         .map { st ->
                             val r = if (st.roll > 0) "${bn(st.roll.toString())}. " else ""
-                            "$r${st.name.ifBlank { "অজ্ঞাত" }}"
+                            "$r${st.name.trim()}"
                         }
                 } else {
                     emptyList()
@@ -540,7 +543,7 @@ object AttendanceEngine {
         val byBucketId = summary.classRows.associateBy { it.bucket.id }
         val nextRows = report.studentRows.map { row ->
             val attRow = byBucketId[row.classId] ?: return@map row
-            val bucketStudents = studentsForBucket(attRow.bucket, students, settings)
+            val bucketStudents = studentsForBucket(attRow.bucket, students, settings).namedStudents()
             var hinduB = row.hinduBoys
             var hinduG = row.hinduGirls
             var specB = row.specialBoys
@@ -611,10 +614,10 @@ object AttendanceEngine {
             val conflictInfo = resolveConflictInfo(rec, bucketStudents, settings)
             val absentNames = if (rec?.hasStudentWiseData == true) {
                 bucketStudents
-                    .filter { it.id !in rec.presentStudentIds }
+                    .filter { it.hasName && it.id !in rec.presentStudentIds }
                     .map { st ->
                         val r = if (st.roll > 0) "${bn(st.roll.toString())}. " else ""
-                        "$r${st.name.ifBlank { "অজ্ঞাত" }}"
+                        "$r${st.name.trim()}"
                     }
             } else {
                 emptyList()

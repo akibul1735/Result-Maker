@@ -8,10 +8,13 @@ import com.kgps.result.bn
 import com.kgps.result.classShortBn
 import com.kgps.result.classSortOrder
 import com.kgps.result.cloud.TeacherPermissions
+import com.kgps.result.countNamed
 import com.kgps.result.fromBn
 import com.kgps.result.gradeOf
+import com.kgps.result.hasName
 import com.kgps.result.hasSub
 import com.kgps.result.hasTerm
+import com.kgps.result.namedStudents
 import com.kgps.result.isSpecialNeeds
 import com.kgps.result.roundMark
 import com.kgps.result.Sub
@@ -223,15 +226,16 @@ fun buildDashboardSummary(
         if (detected.isEmpty()) listOf(1) else detected
     }
 
-    val term1Count = scopedStudents.count { hasTermMarks(it, 1) }
-    val term2Count = scopedStudents.count { hasTermMarks(it, 2) }
-    val term3Count = scopedStudents.count { hasTermMarks(it, 3) }
+    val namedScopedStudents = scopedStudents.namedStudents()
+    val term1Count = namedScopedStudents.count { hasTermMarks(it, 1) }
+    val term2Count = namedScopedStudents.count { hasTermMarks(it, 2) }
+    val term3Count = namedScopedStudents.count { hasTermMarks(it, 3) }
 
     val targetCheckTerms = if (termFilter in 1..3) listOf(termFilter) else startedTerms
-    val attendanceFilledCount = scopedStudents.count { s ->
+    val attendanceFilledCount = namedScopedStudents.count { s ->
         targetCheckTerms.all { hasAttendanceForTerm(s, it) }
     }
-    val traitsFilledCount = scopedStudents.count { s ->
+    val traitsFilledCount = namedScopedStudents.count { s ->
         targetCheckTerms.all { t ->
             !s.x["ACT_$t"].isNullOrBlank() &&
                 !s.x["DISC_$t"].isNullOrBlank() &&
@@ -376,7 +380,7 @@ fun buildDashboardSummary(
         }
         ClassProgressItem(
             cls = c,
-            totalStudents = inCls.size,
+            totalStudents = inCls.countNamed(),
             evaluatedCount = clsScored.size,
             avgPct = if (clsScored.isNotEmpty()) clsScored.sum() / clsScored.size else 0.0,
             attendanceRate = if (cDays > 0.0) (cPres / cDays) * 100.0 else null
@@ -483,7 +487,7 @@ fun buildDashboardSummary(
         }
 
     return DashboardSummary(
-        totalStudents = scopedStudents.size,
+        totalStudents = namedScopedStudents.size,
         evaluatedInScope = scored.size,
         term1Count = term1Count,
         term2Count = term2Count,

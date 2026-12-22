@@ -155,8 +155,9 @@ object TemplateMakerPlanner {
             acc
         }
 
-        val boysCount = scopedStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.BOY }
-        val girlsCount = scopedStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.GIRL }
+        val namedScopedStudents = scopedStudents.namedStudents()
+        val boysCount = namedScopedStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.BOY }
+        val girlsCount = namedScopedStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.GIRL }
         val classTeacher = template.selectedClassId?.let { settings.teachers[it].orEmpty().trim() }.orEmpty()
         val classTeacherMobile = template.selectedClassId?.let { settings.teacherMobiles[it].orEmpty().trim() }.orEmpty()
         val monthLabel = runtime.attendanceSummary?.monthTitleBn?.ifBlank {
@@ -198,7 +199,7 @@ object TemplateMakerPlanner {
             "month_name" to monthLabel,
             "head_name" to runtime.headTeacherName.trim(),
             "head_title" to runtime.headTeacherTitle.trim().ifBlank { "প্রধান শিক্ষক" },
-            "total_students" to ResultSummaryPlanner.formatDigits(scopedStudents.size.toString(), mode),
+            "total_students" to ResultSummaryPlanner.formatDigits(namedScopedStudents.size.toString(), mode),
             "total_boys" to ResultSummaryPlanner.formatDigits(boysCount.toString(), mode),
             "total_girls" to ResultSummaryPlanner.formatDigits(girlsCount.toString(), mode),
             "total_appeared" to ResultSummaryPlanner.formatDigits(summaryTotals[1].toString(), mode),
@@ -965,13 +966,14 @@ object TemplateMakerPlanner {
         mode: TabulationNumeralMode
     ): String {
         val k = key.trim()
-        val total = clsStudents.size
-        val boys = clsStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.BOY }
-        val girls = clsStudents.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.GIRL }
-        val muslim = clsStudents.count { it.religion.contains("ইসলাম") || it.religion.contains("Islam", true) }
-        val hindu = clsStudents.count { it.religion.contains("হিন্দু") || it.religion.contains("Hindu", true) }
+        val named = clsStudents.namedStudents()
+        val total = named.size
+        val boys = named.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.BOY }
+        val girls = named.count { StudentGender.fromRaw(it.x[X_KEY_GENDER]) == StudentGender.GIRL }
+        val muslim = named.count { it.religion.contains("ইসলাম") || it.religion.contains("Islam", true) }
+        val hindu = named.count { it.religion.contains("হিন্দু") || it.religion.contains("Hindu", true) }
         val otherRel = (total - muslim - hindu).coerceAtLeast(0)
-        val special = clsStudents.count { it.x[X_KEY_SPECIAL_NEEDS].orEmpty().isNotBlank() && it.x[X_KEY_SPECIAL_NEEDS] != "NONE" }
+        val special = named.count { it.x[X_KEY_SPECIAL_NEEDS].orEmpty().isNotBlank() && it.x[X_KEY_SPECIAL_NEEDS] != "NONE" }
         val appeared = ResultSummaryPlanner.parseNonNegativeInt(sr?.appearedText)
         val passed = ResultSummaryPlanner.parseNonNegativeInt(sr?.passedText)
         val failed = if (appeared != null && passed != null) (appeared - passed).coerceAtLeast(0) else null

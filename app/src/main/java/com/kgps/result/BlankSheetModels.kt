@@ -992,7 +992,7 @@ object BlankSheetPlanner {
                             cls = cls,
                             subjectKey = subKey,
                             subjectTitleBn = subTitle,
-                            totalStudentsInClass = clsStudents.size,
+                            totalStudentsInClass = clsStudents.countNamed(),
                             classPageIndex = idx + 1,
                             classTotalPages = chunks.size,
                             rowsPerPageCapacity = classPerPage,

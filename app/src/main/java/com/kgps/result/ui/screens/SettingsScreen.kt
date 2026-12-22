@@ -2265,7 +2265,7 @@ fun SettingsScreen(
             ) {
                 val allClsIds = remember(s.customClasses) { activeClassIds(s) }
                 val countByClass = remember(students, allClsIds) {
-                    allClsIds.associateWith { c -> students.count { it.cls == c } }
+                    allClsIds.associateWith { c -> students.count { it.cls == c && it.name.isNotBlank() } }
                 }
                 SettingsCsvJsonContent(
                     permissions = permissions,
@@ -3002,7 +3002,7 @@ fun SettingsScreen(
     }
 
     pendingRemoveCustomClass?.let { cc ->
-        val stuCount = students.count { it.cls == cc.id }
+        val stuCount = students.count { it.cls == cc.id && it.name.isNotBlank() }
         val desc = if (stuCount > 0) {
             "এই শ্রেণির নামের তালিকা সরানো হবে। বর্তমানে থাকা ${bn(stuCount.toString())} জন শিক্ষার্থীর ডাটা মুছে যাবে না।"
         } else {

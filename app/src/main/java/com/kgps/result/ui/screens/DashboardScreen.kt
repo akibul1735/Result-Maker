@@ -116,6 +116,7 @@ import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fmt
+import com.kgps.result.hasName
 import com.kgps.result.partitionQuickTools
 import com.kgps.result.ui.components.BatchReportDialog
 import com.kgps.result.ui.theme.AmberBg
@@ -203,11 +204,11 @@ fun DashboardScreen(
 
     val allowedStudentCount = remember(students, visibleClasses) {
         val allowed = visibleClasses.toSet()
-        students.count { it.cls in allowed }
+        students.count { it.cls in allowed && it.hasName }
     }
     val studentCountsByClass = remember(students, visibleClasses) {
         val allowed = visibleClasses.toSet()
-        students.filter { it.cls in allowed }.groupingBy { it.cls }.eachCount()
+        students.filter { it.cls in allowed && it.hasName }.groupingBy { it.cls }.eachCount()
     }
 
     val summaryState = produceState<DashboardSummary?>(

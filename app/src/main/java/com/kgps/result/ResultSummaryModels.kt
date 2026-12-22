@@ -398,7 +398,7 @@ object ResultSummaryPlanner {
         included: Boolean
     ): ResultSummaryRowEntry {
         val label = classShortBn(classId, settings)
-        val classStudents = students.filter { it.cls == classId }
+        val classStudents = students.filter { it.cls == classId && it.hasName }
         val totalText = if (classStudents.isNotEmpty()) classStudents.size.toString() else ""
         if (sourceTerm.term < 0 || classStudents.isEmpty()) {
             return ResultSummaryRowEntry(
