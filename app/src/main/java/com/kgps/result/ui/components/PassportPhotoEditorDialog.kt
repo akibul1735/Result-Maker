@@ -129,6 +129,7 @@ fun PassportPhotoEditorDialog(
         )
     }
     var isAnalyzing by remember(rawBitmap, isExistingPhoto) { mutableStateOf(!isExistingPhoto) }
+    var isSaving by remember { mutableStateOf(false) }
     var hasRunAnalysis by remember(rawBitmap, isExistingPhoto) { mutableStateOf(!isExistingPhoto) }
     var settings by remember(rawBitmap, isExistingPhoto) {
         mutableStateOf(
@@ -155,7 +156,18 @@ fun PassportPhotoEditorDialog(
     val runAutoAnalysis: () -> Unit = {
         scope.launch {
             isAnalyzing = true
-            val res = PassportPhotoEngine.analyzeForPassport(rawBitmap)
+            val res = try {
+                PassportPhotoEngine.analyzeForPassport(rawBitmap)
+            } catch (_: Throwable) {
+                PassportPreparedSource(
+                    rawBitmap = rawBitmap,
+                    faces = emptyList(),
+                    primaryFaceIndex = 0,
+                    personMask = null,
+                    maskWidth = 0,
+                    maskHeight = 0
+                )
+            }
             prepared = res
             hasRunAnalysis = true
             val hasMask = res.personMask != null
@@ -176,7 +188,18 @@ fun PassportPhotoEditorDialog(
     LaunchedEffect(rawBitmap, isExistingPhoto) {
         if (!isExistingPhoto) {
             isAnalyzing = true
-            val res = PassportPhotoEngine.analyzeForPassport(rawBitmap)
+            val res = try {
+                PassportPhotoEngine.analyzeForPassport(rawBitmap)
+            } catch (_: Throwable) {
+                PassportPreparedSource(
+                    rawBitmap = rawBitmap,
+                    faces = emptyList(),
+                    primaryFaceIndex = 0,
+                    personMask = null,
+                    maskWidth = 0,
+                    maskHeight = 0
+                )
+            }
             prepared = res
             hasRunAnalysis = true
             val hasMask = res.personMask != null
@@ -197,12 +220,16 @@ fun PassportPhotoEditorDialog(
     LaunchedEffect(prepared, settings) {
         val src = prepared ?: return@LaunchedEffect
         val rendered = withContext(Dispatchers.Default) {
-            PassportPhotoEngine.renderPassportBitmap(
-                source = src,
-                settings = settings,
-                outputWidth = PassportPhotoEngine.DEFAULT_OUTPUT_W,
-                outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
-            )
+            try {
+                PassportPhotoEngine.renderPassportBitmap(
+                    source = src,
+                    settings = settings,
+                    outputWidth = PassportPhotoEngine.DEFAULT_OUTPUT_W,
+                    outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
+                )
+            } catch (_: Throwable) {
+                rawBitmap.takeIf { !it.isRecycled }
+            }
         }
         previewBitmap = rendered
     }
@@ -433,7 +460,7 @@ fun PassportPhotoEditorDialog(
                                 alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize()
                             )
-                        } else {
+                        } else if (!rawBitmap.isRecycled) {
                             Image(
                                 bitmap = rawBitmap.asImageBitmap(),
                                 contentDescription = "আসল ছবি",
@@ -811,24 +838,49 @@ fun PassportPhotoEditorDialog(
                             Text("বাতিল", fontWeight = FontWeight.SemiBold)
                         }
                         Button(
-                            enabled = !isAnalyzing && previewBitmap != null,
+                            enabled = !isAnalyzing && !isSaving && !rawBitmap.isRecycled,
                             onClick = {
-                                val src = prepared ?: return@Button
-                                val finalOut = PassportPhotoEngine.renderPassportBitmap(
-                                    source = src,
-                                    settings = settings,
-                                    outputWidth = PassportPhotoEngine.DEFAULT_OUTPUT_W,
-                                    outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
-                                )
-                                onApply(finalOut)
+                                if (isSaving) return@Button
+                                isSaving = true
+                                scope.launch {
+                                    val finalOut = withContext(Dispatchers.Default) {
+                                        val src = prepared
+                                        if (src != null) {
+                                            try {
+                                                PassportPhotoEngine.renderPassportBitmap(
+                                                    source = src,
+                                                    settings = settings,
+                                                    outputWidth = PassportPhotoEngine.DEFAULT_OUTPUT_W,
+                                                    outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
+                                                )
+                                            } catch (_: Throwable) {
+                                                previewBitmap?.takeIf { !it.isRecycled } ?: rawBitmap
+                                            }
+                                        } else {
+                                            previewBitmap?.takeIf { !it.isRecycled } ?: rawBitmap
+                                        }
+                                    }
+                                    isSaving = false
+                                    if (!finalOut.isRecycled) {
+                                        onApply(finalOut)
+                                    }
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("passport_save_btn")
                         ) {
-                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            if (isSaving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            }
                             Spacer(Modifier.width(5.dp))
-                            Text("সংরক্ষণ করুন", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(if (isSaving) "সংরক্ষণ হচ্ছে..." else "সংরক্ষণ করুন", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

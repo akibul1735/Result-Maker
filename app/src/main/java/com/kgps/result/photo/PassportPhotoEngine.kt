@@ -123,95 +123,121 @@ object PassportPhotoEngine {
     }
 
     suspend fun analyzeForPassport(src: Bitmap): PassportPreparedSource = withContext(Dispatchers.Default) {
-        val work = downscaleIfNeeded(src, MAX_WORK_SIDE)
-        val inputImage = InputImage.fromBitmap(work, 0)
+        if (src.isRecycled || src.width <= 0 || src.height <= 0) {
+            return@withContext PassportPreparedSource(
+                rawBitmap = src,
+                faces = emptyList(),
+                primaryFaceIndex = 0,
+                personMask = null,
+                maskWidth = 0,
+                maskHeight = 0
+            )
+        }
+        val work = try {
+            downscaleIfNeeded(src, MAX_WORK_SIDE)
+        } catch (_: Throwable) {
+            src
+        }
+        try {
+            val inputImage = InputImage.fromBitmap(work, 0)
 
-        val rawFaces = detectAllFaces(inputImage)
-        val segResult = segmentSubjects(inputImage, work.width, work.height)
-        val sortedFaces = rawFaces.sortedBy { it.boundingBox.centerX() }
+            val rawFaces = detectAllFaces(inputImage)
+            val segResult = segmentSubjects(inputImage, work.width, work.height)
+            val sortedFaces = rawFaces.sortedBy { it.boundingBox.centerX() }
 
-        val preparedFaces = sortedFaces.mapIndexed { idx, mlFace ->
-            val bounds = RectF(mlFace.boundingBox)
-            val eyeRoll = computeEyeRollDeg(mlFace)
-            val jawRoll = computeJawRollDeg(mlFace)
-            val (eyeCx, eyeCy) = computeEyeCenter(mlFace, bounds)
+            val preparedFaces = sortedFaces.mapIndexed { idx, mlFace ->
+                val bounds = RectF(mlFace.boundingBox)
+                val eyeRoll = computeEyeRollDeg(mlFace)
+                val jawRoll = computeJawRollDeg(mlFace)
+                val (eyeCx, eyeCy) = computeEyeCenter(mlFace, bounds)
 
-            val faceMask = if (segResult.foregroundMask != null && segResult.maskW > 0 && segResult.maskH > 0) {
-                if (sortedFaces.size > 1) {
-                    buildSelectedPersonMask(
-                        fullW = segResult.maskW,
-                        fullH = segResult.maskH,
-                        foregroundMask = segResult.foregroundMask,
-                        subjects = segResult.subjects,
-                        selectedBounds = bounds,
-                        otherBounds = sortedFaces.filterIndexed { i, _ -> i != idx }.map { RectF(it.boundingBox) }
-                    )
+                val faceMask = if (segResult.foregroundMask != null && segResult.maskW > 0 && segResult.maskH > 0) {
+                    if (sortedFaces.size > 1) {
+                        buildSelectedPersonMask(
+                            fullW = segResult.maskW,
+                            fullH = segResult.maskH,
+                            foregroundMask = segResult.foregroundMask,
+                            subjects = segResult.subjects,
+                            selectedBounds = bounds,
+                            otherBounds = sortedFaces.filterIndexed { i, _ -> i != idx }.map { RectF(it.boundingBox) }
+                        )
+                    } else {
+                        segResult.foregroundMask
+                    }
+                } else null
+
+                val neckMetrics = if (faceMask != null && segResult.maskW > 0 && segResult.maskH > 0) {
+                    estimateShoulderAndNeckTilt(faceMask, segResult.maskW, segResult.maskH, bounds)
                 } else {
-                    segResult.foregroundMask
+                    NeckShoulderMetrics(shoulderRollDeg = null, neckLeanDeg = 0f)
                 }
-            } else null
 
-            val neckMetrics = if (faceMask != null && segResult.maskW > 0 && segResult.maskH > 0) {
-                estimateShoulderAndNeckTilt(faceMask, segResult.maskW, segResult.maskH, bounds)
-            } else {
-                NeckShoulderMetrics(shoulderRollDeg = null, neckLeanDeg = 0f)
+                val combinedRoll = combineHeadAndNeckRollDeg(
+                    eyeRollDeg = eyeRoll,
+                    jawRollDeg = jawRoll,
+                    shoulderRollDeg = neckMetrics.shoulderRollDeg,
+                    neckLeanDeg = neckMetrics.neckLeanDeg
+                )
+
+                PassportFaceInfo(
+                    index = idx,
+                    bounds = bounds,
+                    detectedRollDeg = combinedRoll,
+                    eyeRollDeg = eyeRoll,
+                    shoulderRollDeg = neckMetrics.shoulderRollDeg,
+                    eyeCenterX = eyeCx,
+                    eyeCenterY = eyeCy,
+                    thumbnail = cropFaceThumbnail(work, bounds)
+                )
             }
 
-            val combinedRoll = combineHeadAndNeckRollDeg(
-                eyeRollDeg = eyeRoll,
-                jawRollDeg = jawRoll,
-                shoulderRollDeg = neckMetrics.shoulderRollDeg,
-                neckLeanDeg = neckMetrics.neckLeanDeg
-            )
+            val primaryIdx = if (preparedFaces.isEmpty()) {
+                0
+            } else {
+                val imgCx = work.width * 0.5f
+                preparedFaces.maxByOrNull { f ->
+                    val area = f.bounds.width() * f.bounds.height()
+                    val centerPenalty = 1f - (abs(f.bounds.centerX() - imgCx) / work.width.coerceAtLeast(1)).coerceIn(0f, 0.5f) * 0.35f
+                    area * centerPenalty
+                }?.index ?: 0
+            }
 
-            PassportFaceInfo(
-                index = idx,
-                bounds = bounds,
-                detectedRollDeg = combinedRoll,
-                eyeRollDeg = eyeRoll,
-                shoulderRollDeg = neckMetrics.shoulderRollDeg,
-                eyeCenterX = eyeCx,
-                eyeCenterY = eyeCy,
-                thumbnail = cropFaceThumbnail(work, bounds)
+            PassportPreparedSource(
+                rawBitmap = work,
+                faces = preparedFaces,
+                primaryFaceIndex = primaryIdx,
+                personMask = segResult.foregroundMask,
+                maskWidth = segResult.maskW,
+                maskHeight = segResult.maskH,
+                subjects = segResult.subjects
+            )
+        } catch (_: Throwable) {
+            PassportPreparedSource(
+                rawBitmap = work,
+                faces = emptyList(),
+                primaryFaceIndex = 0,
+                personMask = null,
+                maskWidth = 0,
+                maskHeight = 0
             )
         }
-
-        val primaryIdx = if (preparedFaces.isEmpty()) {
-            0
-        } else {
-            val imgCx = work.width * 0.5f
-            preparedFaces.maxByOrNull { f ->
-                val area = f.bounds.width() * f.bounds.height()
-                val centerPenalty = 1f - (abs(f.bounds.centerX() - imgCx) / work.width.coerceAtLeast(1)).coerceIn(0f, 0.5f) * 0.35f
-                area * centerPenalty
-            }?.index ?: 0
-        }
-
-        PassportPreparedSource(
-            rawBitmap = work,
-            faces = preparedFaces,
-            primaryFaceIndex = primaryIdx,
-            personMask = segResult.foregroundMask,
-            maskWidth = segResult.maskW,
-            maskHeight = segResult.maskH,
-            subjects = segResult.subjects
-        )
     }
 
     private suspend fun detectAllFaces(image: InputImage): List<Face> {
-        val options = FaceDetectorOptions.Builder()
-            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
-            .setMinFaceSize(0.08f)
-            .build()
-        val detector = FaceDetection.getClient(options)
+        var detector: com.google.mlkit.vision.face.FaceDetector? = null
         return try {
+            val options = FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                .setMinFaceSize(0.08f)
+                .build()
+            detector = FaceDetection.getClient(options)
             detector.process(image).awaitResult().orEmpty()
                 .filter { it.boundingBox.width() >= 18 && it.boundingBox.height() >= 18 }
         } catch (_: Throwable) {
             emptyList()
         } finally {
-            runCatching { detector.close() }
+            runCatching { detector?.close() }
         }
     }
 
@@ -227,15 +253,16 @@ object PassportPhotoEngine {
         imageWidth: Int,
         imageHeight: Int
     ): SegResult {
-        val multiOptions = SubjectSegmenterOptions.SubjectResultOptions.Builder()
-            .enableConfidenceMask()
-            .build()
-        val options = SubjectSegmenterOptions.Builder()
-            .enableForegroundConfidenceMask()
-            .enableMultipleSubjects(multiOptions)
-            .build()
-        val segmenter = SubjectSegmentation.getClient(options)
+        var segmenter: com.google.mlkit.vision.segmentation.subject.SubjectSegmenter? = null
         return try {
+            val multiOptions = SubjectSegmenterOptions.SubjectResultOptions.Builder()
+                .enableConfidenceMask()
+                .build()
+            val options = SubjectSegmenterOptions.Builder()
+                .enableForegroundConfidenceMask()
+                .enableMultipleSubjects(multiOptions)
+                .build()
+            segmenter = SubjectSegmentation.getClient(options)
             val result = segmenter.process(image).awaitResult() ?: return SegResult(null, 0, 0, emptyList())
             val count = imageWidth * imageHeight
             val fgArr = result.foregroundConfidenceMask?.let { buf ->
@@ -258,7 +285,7 @@ object PassportPhotoEngine {
             // Fallback: try foreground mask only if multi-subject fails on older Play Services module
             segmentForegroundOnly(image, imageWidth, imageHeight)
         } finally {
-            runCatching { segmenter.close() }
+            runCatching { segmenter?.close() }
         }
     }
 
@@ -267,11 +294,12 @@ object PassportPhotoEngine {
         imageWidth: Int,
         imageHeight: Int
     ): SegResult {
-        val options = SubjectSegmenterOptions.Builder()
-            .enableForegroundConfidenceMask()
-            .build()
-        val segmenter = SubjectSegmentation.getClient(options)
+        var segmenter: com.google.mlkit.vision.segmentation.subject.SubjectSegmenter? = null
         return try {
+            val options = SubjectSegmenterOptions.Builder()
+                .enableForegroundConfidenceMask()
+                .build()
+            segmenter = SubjectSegmentation.getClient(options)
             val result = segmenter.process(image).awaitResult() ?: return SegResult(null, 0, 0, emptyList())
             val maskBuf = result.foregroundConfidenceMask ?: return SegResult(null, 0, 0, emptyList())
             maskBuf.rewind()
@@ -282,7 +310,7 @@ object PassportPhotoEngine {
         } catch (_: Throwable) {
             SegResult(null, 0, 0, emptyList())
         } finally {
-            runCatching { segmenter.close() }
+            runCatching { segmenter?.close() }
         }
     }
 
@@ -1058,11 +1086,11 @@ object PassportPhotoEngine {
         val longest = max(w, h)
         if (longest <= maxSide) {
             return if (src.config == Bitmap.Config.ARGB_8888) src
-            else src.copy(Bitmap.Config.ARGB_8888, false)
+            else runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: src
         }
         val ratio = maxSide.toFloat() / longest.toFloat()
         val dw = (w * ratio).roundToInt().coerceAtLeast(1)
         val dh = (h * ratio).roundToInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, dw, dh, true)
+        return runCatching { Bitmap.createScaledBitmap(src, dw, dh, true) }.getOrNull() ?: src
     }
 }

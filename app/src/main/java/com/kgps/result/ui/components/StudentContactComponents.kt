@@ -428,7 +428,7 @@ fun StudentPhotoAvatar(
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
+        if (bitmap != null && !bitmap.isRecycled) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি",
@@ -481,9 +481,13 @@ fun StudentPhotoManagerDialog(
     val loadUriForPassport: (Uri) -> Unit = { uri ->
         scope.launch {
             val decoded = withContext(Dispatchers.IO) {
-                VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 1600)
+                try {
+                    VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 1600)
+                } catch (_: Throwable) {
+                    null
+                }
             }
-            if (decoded != null) {
+            if (decoded != null && !decoded.isRecycled && decoded.width > 0 && decoded.height > 0) {
                 pendingPassportIsExisting = false
                 pendingPassportBitmap = decoded
             } else {
@@ -587,7 +591,7 @@ fun StudentPhotoManagerDialog(
                         .border(1.2.dp, TealPrimary.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (currentBitmap != null) {
+                    if (currentBitmap != null && !currentBitmap.isRecycled) {
                         Image(
                             bitmap = currentBitmap.asImageBitmap(),
                             contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি",
@@ -747,13 +751,21 @@ fun StudentPhotoManagerDialog(
             studentName = studentName,
             isExistingPhoto = pendingPassportIsExisting,
             onApply = { finalBmp ->
-                val saved = StudentPhotoStore.savePhotoBitmap(context, studentId, finalBmp)
-                if (saved != null) {
-                    onMessage("পাসপোর্ট ছবি সংরক্ষিত হয়েছে")
-                } else {
-                    onMessage("ছবি সংরক্ষণ করা যায়নি")
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        try {
+                            StudentPhotoStore.savePhotoBitmap(context, studentId, finalBmp)
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                    if (saved != null) {
+                        onMessage("পাসপোর্ট ছবি সংরক্ষিত হয়েছে")
+                    } else {
+                        onMessage("ছবি সংরক্ষণ করা যায়নি")
+                    }
+                    pendingPassportBitmap = null
                 }
-                pendingPassportBitmap = null
             },
             onOpenManualCrop = {
                 pendingManualCropBitmap = rawBmp
@@ -772,24 +784,32 @@ fun StudentPhotoManagerDialog(
             titleOverride = "শিক্ষার্থীর ছবি ক্রপ ও সাজান",
             onRestoreOriginal = {},
             onApplyQuadEdit = { rotate90Steps, straightenDeg, cropQuad, filterMode ->
-                val transformed = VisionImageOptimizer.transformQuadBitmap(
-                    src = rawBmp,
-                    rotate90Steps = rotate90Steps,
-                    straightenDegrees = straightenDeg,
-                    cropQuad = cropQuad
-                )
-                val finalBmp = if (filterMode.isEnhanced) {
-                    VisionImageOptimizer.enhanceDocumentBitmap(transformed, filterMode)
-                } else {
-                    transformed
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        try {
+                            val transformed = VisionImageOptimizer.transformQuadBitmap(
+                                src = rawBmp,
+                                rotate90Steps = rotate90Steps,
+                                straightenDegrees = straightenDeg,
+                                cropQuad = cropQuad
+                            )
+                            val finalBmp = if (filterMode.isEnhanced) {
+                                VisionImageOptimizer.enhanceDocumentBitmap(transformed, filterMode)
+                            } else {
+                                transformed
+                            }
+                            StudentPhotoStore.savePhotoBitmap(context, studentId, finalBmp)
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                    if (saved != null) {
+                        onMessage("শিক্ষার্থীর ছবি সংরক্ষিত হয়েছে")
+                    } else {
+                        onMessage("ছবি সংরক্ষণ করা যায়নি")
+                    }
+                    pendingManualCropBitmap = null
                 }
-                val saved = StudentPhotoStore.savePhotoBitmap(context, studentId, finalBmp)
-                if (saved != null) {
-                    onMessage("শিক্ষার্থীর ছবি সংরক্ষিত হয়েছে")
-                } else {
-                    onMessage("ছবি সংরক্ষণ করা যায়নি")
-                }
-                pendingManualCropBitmap = null
             },
             onDismiss = { pendingManualCropBitmap = null }
         )

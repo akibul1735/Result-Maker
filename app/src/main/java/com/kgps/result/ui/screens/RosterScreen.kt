@@ -161,8 +161,6 @@ import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
 import com.kgps.result.ui.theme.EmeraldSoft
-import com.kgps.result.ui.theme.GirlCardBg
-import com.kgps.result.ui.theme.GirlCardBorder
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.IndigoSoft
 import com.kgps.result.ui.theme.RoseBg
@@ -1243,19 +1241,11 @@ private fun StudentDeckCard(
             .testTag("student_card_${student.id}")
             .clickable(onClick = onToggleExpand),
         colors = CardDefaults.cardColors(
-            containerColor = when {
-                isGirl -> GirlCardBg
-                expanded -> MaterialTheme.colorScheme.surface
-                else -> SlateBg
-            }
+            containerColor = if (expanded) MaterialTheme.colorScheme.surface else SlateBg
         ),
         border = BorderStroke(
             width = if (expanded) 1.3.dp else 1.dp,
-            color = when {
-                expanded -> TealPrimary.copy(alpha = 0.55f)
-                isGirl -> GirlCardBorder
-                else -> SlateOutline
-            }
+            color = if (expanded) TealPrimary.copy(alpha = 0.55f) else SlateOutline
         ),
         shape = RoundedCornerShape(12.dp)
     ) {
@@ -1264,7 +1254,7 @@ private fun StudentDeckCard(
                 .fillMaxWidth()
                 .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = if (expanded) 9.dp else 0.dp)
         ) {
-                // 1. Profile Header: Photo + [Roll + Name, secondary chips, DOB] + [Age above Grade/%]
+                // 1. Profile Header: Photo + [Roll + Name, DOB, secondary chips] + [Age, Grade/%, Merit]
                 val promoPillSpec = if (showPromoStatusPill) {
                     val promoStatus = student.x[X_KEY_PROMO_STATUS]?.trim()?.uppercase().orEmpty()
                     when (promoStatus) {
@@ -1276,7 +1266,6 @@ private fun StudentDeckCard(
                 } else null
                 val hasSecondaryBadges = student.religion.isNotBlank() ||
                     student.isSpecialNeeds ||
-                    (ranked != null && ranked.rank > 0) ||
                     promoPillSpec != null
 
                 Row(
@@ -1303,14 +1292,22 @@ private fun StudentDeckCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Surface(
-                                color = if (hasData) TealContainer else SlateSurfaceVariant,
+                                color = when {
+                                    isGirl -> RoseDanger
+                                    hasData -> TealContainer
+                                    else -> SlateSurfaceVariant
+                                },
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     text = if (student.roll <= 0) "—" else bn(student.roll.toString().padStart(2, '0')),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (hasData) TealDark else SlateText,
+                                    color = when {
+                                        isGirl -> Color.White
+                                        hasData -> TealDark
+                                        else -> SlateText
+                                    },
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 5.5.dp, vertical = 2.dp)
                                 )
@@ -1359,26 +1356,6 @@ private fun StudentDeckCard(
                                     SpecialNeedsBadge(compact = true)
                                 }
 
-                                if (ranked != null && ranked.rank > 0) {
-                                    val rankText = if (ranked.isJointRank) {
-                                        "যৌথ ${ordinalBn(ranked.rank)}"
-                                    } else {
-                                        "মেধা ${ordinalBn(ranked.rank)}"
-                                    }
-                                    Surface(
-                                        color = TealSoft,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = rankText,
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = TealDark,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-
                                 promoPillSpec?.let { (label, bg, fg) ->
                                     Surface(
                                         color = bg,
@@ -1397,7 +1374,7 @@ private fun StudentDeckCard(
                         }
                     }
 
-                    // Age stacked directly above Grade & Percentage pill
+                    // Age stacked above Grade & Percentage pill, Merit rank at bottom on far right
                     Column(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1440,6 +1417,29 @@ private fun StudentDeckCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                             )
                         }
+
+                        if (ranked != null && ranked.rank > 0) {
+                            val rankText = if (ranked.isJointRank) {
+                                "যৌথ ${ordinalBn(ranked.rank)}"
+                            } else {
+                                "মেধা ${ordinalBn(ranked.rank)}"
+                            }
+                            Surface(
+                                color = TealSoft,
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("student_card_merit_${student.id}")
+                            ) {
+                                Text(
+                                    text = rankText,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1448,7 +1448,7 @@ private fun StudentDeckCard(
                 // 2. Compact 2-Column Upfront Box (Father, Mother, Village, Mobile)
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.8.dp, if (isGirl) GirlCardBorder.copy(alpha = 0.75f) else SlateOutline),
+                    border = BorderStroke(0.8.dp, SlateOutline),
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {

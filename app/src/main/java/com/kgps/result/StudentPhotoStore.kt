@@ -126,7 +126,7 @@ object StudentPhotoStore {
         if (studentId.isBlank() || rawBitmap.isRecycled || rawBitmap.width <= 0 || rawBitmap.height <= 0) {
             return null
         }
-        return runCatching {
+        return try {
             val scaled = downscaleForPortrait(rawBitmap, MAX_PORTRAIT_PX)
             val target = photoFile(ctx, studentId)
             val tmp = File(target.parentFile, "${target.name}.tmp")
@@ -142,7 +142,9 @@ object StudentPhotoStore {
             _photoVersion.update { it + 1 }
             LocalDataChangeBus.emitStudentPhotoChanged(studentId = studentId, deleted = false)
             scaled
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun deletePhoto(ctx: Context, studentId: String, notifyCloudSync: Boolean = true) {
@@ -201,12 +203,11 @@ object StudentPhotoStore {
         val h = src.height
         val longest = max(w, h)
         if (longest <= maxLongestSide) {
-            return if (src.config == Bitmap.Config.ARGB_8888) src.copy(Bitmap.Config.ARGB_8888, false)
-            else src.copy(Bitmap.Config.ARGB_8888, false)
+            return runCatching { src.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: src
         }
         val ratio = maxLongestSide.toFloat() / longest.toFloat()
         val dstW = (w * ratio).roundToInt().coerceAtLeast(1)
         val dstH = (h * ratio).roundToInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(src, dstW, dstH, true)
+        return runCatching { Bitmap.createScaledBitmap(src, dstW, dstH, true) }.getOrNull() ?: src
     }
 }
