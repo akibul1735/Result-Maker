@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -390,7 +391,10 @@ fun StudentPhotoAvatar(
     studentId: String,
     studentName: String,
     size: Dp = 54.dp,
+    width: Dp = size,
+    height: Dp = size,
     cornerRadius: Dp = 10.dp,
+    contentScale: ContentScale = ContentScale.Crop,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -421,9 +425,10 @@ fun StudentPhotoAvatar(
     val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
-            .size(size)
+            .width(width)
+            .height(height)
             .clip(shape)
-            .background(if (bitmap != null) SlateSurfaceVariant else TealContainer)
+            .background(if (bitmap != null) Color.White else TealContainer)
             .border(1.dp, if (bitmap != null) TealPrimary.copy(alpha = 0.35f) else SlateOutline, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
@@ -432,14 +437,14 @@ fun StudentPhotoAvatar(
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি",
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
             Text(
                 text = initial,
-                fontSize = (size.value * 0.40f).sp,
+                fontSize = (width.value * 0.40f).sp,
                 fontWeight = FontWeight.Bold,
                 color = TealDark
             )

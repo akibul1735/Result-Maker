@@ -107,6 +107,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -331,6 +332,7 @@ fun RosterScreen(
                 studentsByClass = emptyMap(),
                 matchingByClass = emptyMap(),
                 rankMapByClass = emptyMap(),
+                termRankMapsByClass = emptyMap(),
                 rolllessCountByClass = emptyMap(),
                 displayedClasses = rosterClasses
             )
@@ -339,6 +341,7 @@ fun RosterScreen(
     val studentsByClass = rosterData.studentsByClass
     val matchingByClass = rosterData.matchingByClass
     val rankMapByClass = rosterData.rankMapByClass
+    val termRankMapsByClass = rosterData.termRankMapsByClass
     val rolllessCountByClass = rosterData.rolllessCountByClass
     val displayedClasses = rosterData.displayedClasses
 
@@ -386,11 +389,18 @@ fun RosterScreen(
                     entries += RosterFlatEntry.EmptyClass(cls = c)
                 } else {
                     val rankMap = rankMapByClass[c].orEmpty()
+                    val termMaps = termRankMapsByClass[c].orEmpty()
                     matching.forEachIndexed { idx, s ->
+                        val perTerm = buildMap<Int, RankedStudentResult> {
+                            (1..3).forEach { t ->
+                                termMaps[t]?.get(s.id)?.let { put(t, it) }
+                            }
+                        }
                         entries += RosterFlatEntry.StudentRow(
                             cls = c,
                             student = s,
                             ranked = rankMap[s.id],
+                            termRankedMap = perTerm,
                             isLast = idx == matching.lastIndex
                         )
                     }
@@ -845,6 +855,7 @@ fun RosterScreen(
                                                 settings = settings,
                                                 syncMeta = syncMeta[s.id],
                                                 ranked = entry.ranked,
+                                                termRankedMap = entry.termRankedMap,
                                                 expanded = isDeckExpanded,
                                                 canManage = permissions.canManageStudents && permissions.canAccessClass(s.cls) && !isYearEditLocked,
                                                 canExportPdf = permissions.canExportPdf,
@@ -1192,6 +1203,7 @@ private fun StudentDeckCard(
     settings: Settings,
     syncMeta: StudentSyncMeta?,
     ranked: RankedStudentResult?,
+    termRankedMap: Map<Int, RankedStudentResult> = emptyMap(),
     expanded: Boolean,
     canManage: Boolean,
     canExportPdf: Boolean,
@@ -1271,13 +1283,15 @@ private fun StudentDeckCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StudentPhotoAvatar(
                         studentId = student.id,
                         studentName = student.name,
-                        size = 56.dp,
-                        cornerRadius = 11.dp,
+                        width = 62.dp,
+                        height = 80.dp,
+                        cornerRadius = 10.dp,
+                        contentScale = ContentScale.Fit,
                         onClick = onOpenPhoto,
                         modifier = Modifier.testTag("student_card_photo_${student.id}")
                     )
@@ -1420,13 +1434,14 @@ private fun StudentDeckCard(
 
                         if (ranked != null && ranked.rank > 0) {
                             val rankText = if (ranked.isJointRank) {
-                                "যৌথ ${ordinalBn(ranked.rank)}"
+                                "মেধাক্রম: যৌথ ${ordinalBn(ranked.rank)}"
                             } else {
-                                "মেধা ${ordinalBn(ranked.rank)}"
+                                "মেধাক্রম: ${ordinalBn(ranked.rank)}"
                             }
                             Surface(
                                 color = TealSoft,
-                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(0.9.dp, TealPrimary.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(7.dp),
                                 modifier = Modifier.testTag("student_card_merit_${student.id}")
                             ) {
                                 Text(
@@ -1436,7 +1451,7 @@ private fun StudentDeckCard(
                                     color = TealDark,
                                     maxLines = 1,
                                     softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 6.5.dp, vertical = 2.5.dp)
                                 )
                             }
                         }
@@ -1629,6 +1644,8 @@ private fun StudentDeckCard(
                         settings = settings,
                         syncMeta = syncMeta,
                         eval = eval,
+                        ranked = ranked,
+                        termRankedMap = termRankedMap,
                         canManage = canManage,
                         canExportPdf = canExportPdf,
                         onOpenEditor = onOpenEditor,
@@ -1714,6 +1731,8 @@ private fun StudentDeckExpandedDetail(
     settings: Settings,
     syncMeta: StudentSyncMeta?,
     eval: com.kgps.result.StudentEvalSummary?,
+    ranked: RankedStudentResult? = null,
+    termRankedMap: Map<Int, RankedStudentResult> = emptyMap(),
     canManage: Boolean,
     canExportPdf: Boolean,
     onOpenEditor: () -> Unit,
@@ -1745,8 +1764,8 @@ private fun StudentDeckExpandedDetail(
             }
     }
 
-    val latestRemark = remember(student.x) {
-        listOf(3, 2, 1).firstNotNullOfOrNull { t ->
+    val termRemarks = remember(student.x) {
+        (1..3).mapNotNull { t ->
             student.x["REM_$t"]?.trim()?.takeIf { it.isNotEmpty() }?.let { t to it }
         }
     }
@@ -1754,8 +1773,7 @@ private fun StudentDeckExpandedDetail(
     val hasExtraIdentityBlock = ageInfo != null ||
         profile.email.isNotBlank() ||
         remainingAddress.isNotBlank() ||
-        remainingCustomLines.isNotEmpty() ||
-        latestRemark != null
+        remainingCustomLines.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -1810,15 +1828,6 @@ private fun StudentDeckExpandedDetail(
                             lineHeight = 15.sp
                         )
                     }
-                    if (latestRemark != null) {
-                        Text(
-                            text = "${termNameBn(latestRemark.first)} মন্তব্য: ${latestRemark.second}",
-                            fontSize = 11.sp,
-                            color = TealDark,
-                            fontWeight = FontWeight.Medium,
-                            lineHeight = 15.sp
-                        )
-                    }
                 }
             }
         }
@@ -1868,6 +1877,28 @@ private fun StudentDeckExpandedDetail(
                             fontWeight = FontWeight.Bold,
                             color = if (hasMarks) SlateText else SlateMuted
                         )
+                        val tRanked = termRankedMap[term]
+                        if (hasMarks && tRanked != null && tRanked.rank > 0) {
+                            Surface(
+                                color = TealSoft,
+                                border = BorderStroke(0.6.dp, TealPrimary.copy(alpha = 0.4f)),
+                                shape = RoundedCornerShape(5.dp),
+                                modifier = Modifier.testTag("roster_term_merit_${student.id}_$term")
+                            ) {
+                                Text(
+                                    text = if (tRanked.isJointRank) {
+                                        "মেধাক্রম: যৌথ ${ordinalBn(tRanked.rank)}"
+                                    } else {
+                                        "মেধাক্রম: ${ordinalBn(tRanked.rank)}"
+                                    },
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TealDark,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        }
                         if (hasMarks && settings.resultRules.showTermPassFailInDashboard) {
                             val termPf = ResultRulesEngine.termPassFailBreakdown(
                                 student = student,
@@ -1908,51 +1939,208 @@ private fun StudentDeckExpandedDetail(
             }
         }
 
-        // Subject-wise Breakdown
-        if (eval?.hasAnyData == true) {
-            Text(
-                text = "বিষয়ভিত্তিক গড় নম্বর",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = SlateText
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+        // Per-Term Remarks Section
+        Surface(
+            color = SlateBg,
+            border = BorderStroke(0.8.dp, SlateOutline),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("roster_term_remarks_${student.id}")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                subjects.forEach { sub ->
-                    val shortTitle = sub.bn.substringBefore(" (").let {
-                        when {
-                            it.startsWith("ধর্মশিক্ষা") -> "ধর্ম"
-                            it.startsWith("সামাজিক বিজ্ঞান") -> "স.বিজ্ঞান"
-                            it.startsWith("বাংলাদেশ ও বিশ্বপরিচয়") -> "বাওবি"
-                            it.startsWith("শারীরিক") -> "শারীরিক"
-                            else -> it
+                Text(
+                    text = "প্রান্তিকভিত্তিক মন্তব্য",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateText
+                )
+                if (termRemarks.isEmpty()) {
+                    Text(
+                        text = "কোনো প্রান্তিক মন্তব্য সংরক্ষিত হয়নি",
+                        fontSize = 10.5.sp,
+                        color = SlateMuted
+                    )
+                } else {
+                    termRemarks.forEach { (term, rem) ->
+                        Text(
+                            text = "${termNameBn(term)}: $rem",
+                            fontSize = 10.5.sp,
+                            color = TealDark,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 14.5.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Subject-wise Breakdown with 4 Tabs: ১ম প্রান্তিক, ২য়, ৩য়, চূড়ান্ত
+        if (eval?.hasAnyData == true) {
+            var selectedSubjectTab by remember(student.id) { mutableStateOf(0) } // 0 = চূড়ান্ত (গড়), 1..3 = term
+            val subjectTabs = remember {
+                listOf(
+                    1 to "১ম প্রান্তিক",
+                    2 to "২য়",
+                    3 to "৩য়",
+                    0 to "চূড়ান্ত"
+                )
+            }
+            val precision = settings.resultRules.markDecimalPrecision
+            val selectedEval = if (selectedSubjectTab in 1..3) termRankedMap[selectedSubjectTab]?.eval else eval
+            val selectedRanked = if (selectedSubjectTab in 1..3) termRankedMap[selectedSubjectTab] else ranked
+            val tabHasMarks = if (selectedSubjectTab in 1..3) {
+                subjects.any { sub ->
+                    student.m.keys.any { it.startsWith("${sub.key}_${selectedSubjectTab}_") } ||
+                        student.isSubTermAbsent(sub, selectedSubjectTab)
+                }
+            } else {
+                eval.hasAnyData
+            }
+            val sectionTitle = when (selectedSubjectTab) {
+                1 -> "১ম প্রান্তিক বিষয়ভিত্তিক নম্বর"
+                2 -> "২য় প্রান্তিক বিষয়ভিত্তিক নম্বর"
+                3 -> "৩য় প্রান্তিক বিষয়ভিত্তিক নম্বর"
+                else -> "চূড়ান্ত বিষয়ভিত্তিক গড় নম্বর"
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = sectionTitle,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (tabHasMarks && selectedRanked != null && selectedRanked.rank > 0) {
+                        Surface(
+                            color = TealSoft,
+                            border = BorderStroke(0.7.dp, TealPrimary.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = if (selectedRanked.isJointRank) {
+                                    "মেধাক্রম: যৌথ ${ordinalBn(selectedRanked.rank)}"
+                                } else {
+                                    "মেধাক্রম: ${ordinalBn(selectedRanked.rank)}"
+                                },
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TealDark,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
                         }
                     }
-                    val activeTerms = eval.activeTerms
-                    val precision = settings.resultRules.markDecimalPrecision
-                    val avgScore = if (activeTerms.isNotEmpty()) {
-                        ResultRulesEngine.subjectAvg(student, sub, activeTerms, precision)
-                    } else 0.0
-                    val isFailed = sub.key in eval.failedSubjectKeys
-                    val isAbsent = sub.key in eval.absentSubjectKeys
-                    Surface(
-                        color = if (isFailed || isAbsent) RoseBg else SlateBg,
-                        border = BorderStroke(
-                            0.8.dp,
-                            if (isFailed || isAbsent) RoseDanger.copy(alpha = 0.5f) else SlateOutline
-                        ),
-                        shape = RoundedCornerShape(7.dp)
+                }
+
+                // 4 compact tab chips with 48.dp touch targets
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("roster_subject_tabs_${student.id}"),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    subjectTabs.forEach { (tabKey, tabLabel) ->
+                        val isSelected = selectedSubjectTab == tabKey
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("roster_subject_tab_${student.id}_$tabKey")
+                                .clickable { selectedSubjectTab = tabKey }
+                        ) {
+                            Surface(
+                                color = if (isSelected) TealPrimary else SlateBg,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.dp else 0.8.dp,
+                                    color = if (isSelected) TealPrimary else SlateOutline
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = tabLabel,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else SlateText,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!tabHasMarks) {
+                    Text(
+                        text = "${termNameBn(selectedSubjectTab)}-এ এখনো কোনো নম্বর এন্ট্রি হয়নি",
+                        fontSize = 10.5.sp,
+                        color = SlateMuted,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = "$shortTitle: ${fmt(avgScore, precision)}/${bn(sub.max.toString())}" +
-                                if (isAbsent) " (অনু)" else if (isFailed) "*" else "",
-                            fontSize = 10.5.sp,
-                            fontWeight = if (isFailed || isAbsent) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isFailed || isAbsent) RoseDanger else SlateText,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                        )
+                        subjects.forEach { sub ->
+                            val shortTitle = sub.bn.substringBefore(" (").let {
+                                when {
+                                    it.startsWith("ধর্মশিক্ষা") -> "ধর্ম"
+                                    it.startsWith("সামাজিক বিজ্ঞান") -> "স.বিজ্ঞান"
+                                    it.startsWith("বাংলাদেশ ও বিশ্বপরিচয়") -> "বাওবি"
+                                    it.startsWith("শারীরিক") -> "শারীরিক"
+                                    else -> it
+                                }
+                            }
+                            val score = if (selectedSubjectTab in 1..3) {
+                                student.total(sub, selectedSubjectTab, precision)
+                            } else {
+                                val activeTerms = eval.activeTerms
+                                if (activeTerms.isNotEmpty()) {
+                                    ResultRulesEngine.subjectAvg(student, sub, activeTerms, precision)
+                                } else 0.0
+                            }
+                            val isFailed = if (selectedSubjectTab in 1..3) {
+                                selectedEval?.failedSubjectKeys?.contains(sub.key) == true
+                            } else {
+                                sub.key in eval.failedSubjectKeys
+                            }
+                            val isAbsent = if (selectedSubjectTab in 1..3) {
+                                student.isSubTermAbsent(sub, selectedSubjectTab)
+                            } else {
+                                sub.key in eval.absentSubjectKeys
+                            }
+                            Surface(
+                                color = if (isFailed || isAbsent) RoseBg else SlateBg,
+                                border = BorderStroke(
+                                    0.8.dp,
+                                    if (isFailed || isAbsent) RoseDanger.copy(alpha = 0.5f) else SlateOutline
+                                ),
+                                shape = RoundedCornerShape(7.dp)
+                            ) {
+                                Text(
+                                    text = "$shortTitle: ${fmt(score, precision)}/${bn(sub.max.toString())}" +
+                                        if (isAbsent) " (অনু)" else if (isFailed) "*" else "",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (isFailed || isAbsent) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isFailed || isAbsent) RoseDanger else SlateText,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2274,6 +2462,7 @@ private data class RosterComputedData(
     val studentsByClass: Map<Int, List<Student>>,
     val matchingByClass: Map<Int, List<Student>>,
     val rankMapByClass: Map<Int, Map<String, RankedStudentResult>>,
+    val termRankMapsByClass: Map<Int, Map<Int, Map<String, RankedStudentResult>>>,
     val rolllessCountByClass: Map<Int, Int>,
     val displayedClasses: List<Int>
 )
@@ -2314,6 +2503,7 @@ private sealed interface RosterFlatEntry {
         val cls: Int,
         val student: Student,
         val ranked: RankedStudentResult?,
+        val termRankedMap: Map<Int, RankedStudentResult> = emptyMap(),
         val isLast: Boolean
     ) : RosterFlatEntry {
         override val key: String = "stu_${cls}_${student.id}"
@@ -2344,13 +2534,19 @@ private fun buildRosterComputedData(
     val studentsByClass = HashMap<Int, List<Student>>(rosterClasses.size)
     val rolllessCountByClass = HashMap<Int, Int>(rosterClasses.size)
     val rankMapByClass = HashMap<Int, Map<String, RankedStudentResult>>(rosterClasses.size)
+    val termRankMapsByClass = HashMap<Int, Map<Int, Map<String, RankedStudentResult>>>(rosterClasses.size)
     val matchingByClass = HashMap<Int, List<Student>>(rosterClasses.size)
 
     rosterClasses.forEach { c ->
         val list = grouped[c]?.sortedWith(comparator).orEmpty()
         studentsByClass[c] = list
         rolllessCountByClass[c] = list.count { it.roll <= 0 }
-        rankMapByClass[c] = ResultRulesEngine.rankMapForClass(list, settings.resultRules, settings = settings)
+        rankMapByClass[c] = ResultRulesEngine.rankMapForClass(list, settings.resultRules, scopedTerm = 0, settings = settings)
+        val perTerm = HashMap<Int, Map<String, RankedStudentResult>>(3)
+        (1..3).forEach { t ->
+            perTerm[t] = ResultRulesEngine.rankMapForClass(list, settings.resultRules, scopedTerm = t, settings = settings)
+        }
+        termRankMapsByClass[c] = perTerm
         matchingByClass[c] = if (q.isEmpty()) {
             list
         } else {
@@ -2380,6 +2576,7 @@ private fun buildRosterComputedData(
         studentsByClass = studentsByClass,
         matchingByClass = matchingByClass,
         rankMapByClass = rankMapByClass,
+        termRankMapsByClass = termRankMapsByClass,
         rolllessCountByClass = rolllessCountByClass,
         displayedClasses = displayedClasses
     )
