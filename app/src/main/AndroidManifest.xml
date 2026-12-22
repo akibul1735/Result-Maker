@@ -55,7 +55,7 @@
         android:theme="@style/Theme.ResultMaker">
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="face,subject_segment" />
+            android:value="face" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -50,6 +50,12 @@
 -keep class com.google.android.gms.internal.mlkit_vision_document_scanner.zzug { *; }
 -keep class * extends com.google.android.gms.internal.mlkit_vision_document_scanner.zzug { *; }
 
+# ML Kit Face Detection reflection & internal classes (prevents R8 stripping in release builds)
+-keep class com.google.mlkit.vision.face.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_face.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_face_bundled.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { public <init>(); }
+
 # FileProvider (manifest)
 -keep class androidx.core.content.FileProvider { *; }
 

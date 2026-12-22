@@ -141,7 +141,8 @@ dependencies {
     implementation("com.google.guava:guava:32.1.3-android")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
-    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    // Disabled unused beta dependency due to uncatchable native SIGSEGV crashes on Android 16/MTE:
+    // implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

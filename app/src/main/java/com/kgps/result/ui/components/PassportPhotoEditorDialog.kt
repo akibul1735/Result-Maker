@@ -102,7 +102,9 @@ import com.kgps.result.ui.theme.SlateText
 import com.kgps.result.ui.theme.TealDark
 import com.kgps.result.ui.theme.TealPrimary
 import com.kgps.result.ui.theme.TealSoft
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -160,11 +162,16 @@ fun PassportPhotoEditorDialog(
     val compareInteraction = remember { MutableInteractionSource() }
     val holdingCompare by compareInteraction.collectIsPressedAsState()
 
+    var analysisJob by remember { mutableStateOf<Job?>(null) }
+
     val runAutoAnalysis: (PassportBgColor?, Int?) -> Unit = { desiredBg, desiredCustomColor ->
-        scope.launch {
+        analysisJob?.cancel()
+        analysisJob = scope.launch {
             isAnalyzing = true
             val res = try {
-                PassportPhotoEngine.analyzeForPassport(rawBitmap)
+                PassportPhotoEngine.analyzeForPassport(rawBitmap, context)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {
                 PassportPreparedSource(
                     rawBitmap = rawBitmap,
@@ -207,7 +214,9 @@ fun PassportPhotoEditorDialog(
         if (!isExistingPhoto) {
             isAnalyzing = true
             val res = try {
-                PassportPhotoEngine.analyzeForPassport(rawBitmap)
+                PassportPhotoEngine.analyzeForPassport(rawBitmap, context)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {
                 PassportPreparedSource(
                     rawBitmap = rawBitmap,
@@ -245,6 +254,8 @@ fun PassportPhotoEditorDialog(
                     outputWidth = PassportPhotoEngine.DEFAULT_OUTPUT_W,
                     outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
                 )
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {
                 rawBitmap.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
             }
@@ -254,6 +265,7 @@ fun PassportPhotoEditorDialog(
 
     DisposableEffect(Unit) {
         onDispose {
+            analysisJob?.cancel()
             previewBitmap = null
         }
     }
@@ -644,7 +656,7 @@ fun PassportPhotoEditorDialog(
                                             )
                                         }
                                     }
-                                    if (srcInfo != null && (srcInfo.usedFallbackMask || srcInfo.personMask == null)) {
+                                    if (srcInfo != null && (srcInfo.personMask == null || srcInfo.faces.isEmpty())) {
                                         TextButton(
                                             onClick = {
                                                 runAutoAnalysis(

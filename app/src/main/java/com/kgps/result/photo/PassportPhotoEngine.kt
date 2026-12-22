@@ -1,5 +1,6 @@
 package com.kgps.result.photo
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,18 +9,20 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
-import com.google.mlkit.vision.segmentation.subject.Subject
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -138,7 +141,12 @@ object PassportPhotoEngine {
     const val DEFAULT_OUTPUT_W = 420
     const val DEFAULT_OUTPUT_H = 540
     private const val MAX_WORK_SIDE = 800
+    private const val MAX_ML_DETECT_SIDE = 640
     private const val FACE_THUMB_PX = 96
+    private const val ML_SAFETY_PREFS = "passport_ml_safety"
+    private const val KEY_FACE_IN_FLIGHT = "face_detect_in_flight"
+    private const val KEY_FACE_NATIVE_BLOCKED = "face_detect_native_blocked"
+    private const val FACE_DETECT_TIMEOUT_MS = 4500L
 
     private suspend fun <T> Task<T>.awaitResult(): T? = suspendCancellableCoroutine { cont ->
         addOnSuccessListener { res -> if (cont.isActive) cont.resume(res) }
@@ -146,7 +154,45 @@ object PassportPhotoEngine {
         addOnCanceledListener { if (cont.isActive) cont.resume(null) }
     }
 
-    suspend fun analyzeForPassport(src: Bitmap): PassportPreparedSource = withContext(Dispatchers.Default) {
+    private fun isNativeFaceDetectSafe(context: Context?): Boolean {
+        if (context == null) return true
+        return try {
+            val prefs = context.applicationContext.getSharedPreferences(ML_SAFETY_PREFS, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_FACE_NATIVE_BLOCKED, false)) {
+                return false
+            }
+            if (prefs.getBoolean(KEY_FACE_IN_FLIGHT, false)) {
+                // Previous ML Kit call was killed mid-flight (native SIGSEGV / OS abort).
+                // Permanently trip circuit breaker on this device to prevent crash loops.
+                prefs.edit()
+                    .putBoolean(KEY_FACE_NATIVE_BLOCKED, true)
+                    .putBoolean(KEY_FACE_IN_FLIGHT, false)
+                    .commit()
+                return false
+            }
+            val availability = GoogleApiAvailability.getInstance()
+                .isGooglePlayServicesAvailable(context.applicationContext)
+            availability == ConnectionResult.SUCCESS
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun markFaceDetectInFlight(context: Context?, inFlight: Boolean) {
+        if (context == null) return
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(ML_SAFETY_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_FACE_IN_FLIGHT, inFlight)
+                .commit()
+        }
+    }
+
+    suspend fun analyzeForPassport(
+        src: Bitmap,
+        context: Context? = null
+    ): PassportPreparedSource = withContext(Dispatchers.Default) {
         if (src.isRecycled || src.width <= 0 || src.height <= 0) {
             return@withContext PassportPreparedSource(
                 rawBitmap = src,
@@ -162,19 +208,38 @@ object PassportPhotoEngine {
         } catch (_: Throwable) {
             src
         }
+        if (work.isRecycled || work.width <= 0 || work.height <= 0) {
+            return@withContext PassportPreparedSource(
+                rawBitmap = src,
+                faces = emptyList(),
+                primaryFaceIndex = 0,
+                personMask = null,
+                maskWidth = 0,
+                maskHeight = 0
+            )
+        }
         try {
-            val inputImage = InputImage.fromBitmap(work, 0)
-
-            val rawFaces = detectAllFaces(inputImage)
-            val segResult = segmentSubjects(inputImage, work.width, work.height)
+            val (rawFaces, scaleX, scaleY) = if (isNativeFaceDetectSafe(context)) {
+                detectAllFacesSafely(work, context)
+            } else {
+                Triple(emptyList(), 1f, 1f)
+            }
             val sortedFaces = rawFaces.sortedBy { it.boundingBox.centerX() }
 
             val preparedFaces = sortedFaces.mapIndexed { idx, mlFace ->
-                val bounds = RectF(mlFace.boundingBox)
+                val rawBox = mlFace.boundingBox
+                val bounds = RectF(
+                    rawBox.left * scaleX,
+                    rawBox.top * scaleY,
+                    rawBox.right * scaleX,
+                    rawBox.bottom * scaleY
+                )
                 val eyeRoll = computeEyeRollDeg(mlFace)
                 val jawRoll = computeJawRollDeg(mlFace)
                 val eulerRoll = (-mlFace.headEulerAngleZ).coerceIn(-25f, 25f)
-                val (eyeCx, eyeCy) = computeEyeCenter(mlFace, bounds)
+                val (rawEyeCx, rawEyeCy) = computeEyeCenter(mlFace, RectF(rawBox))
+                val eyeCx = rawEyeCx * scaleX
+                val eyeCy = rawEyeCy * scaleY
 
                 val stableRoll = resolveStableFaceRollDeg(
                     eyeRollDeg = eyeRoll,
@@ -206,52 +271,25 @@ object PassportPhotoEngine {
             }
             val primaryFaceBounds = preparedFaces.firstOrNull { it.index == primaryIdx }?.bounds
 
-            val mlMaskUsable = segResult.foregroundMask != null &&
-                segResult.maskW > 0 &&
-                segResult.maskH > 0 &&
-                isMaskUsable(segResult.foregroundMask, segResult.maskW, segResult.maskH, primaryFaceBounds)
-
-            val finalMask: FloatArray?
-            val finalMaskW: Int
-            val finalMaskH: Int
-            val finalSubjects: List<PassportSubjectMask>
-            val usedFallback: Boolean
-
-            if (mlMaskUsable) {
-                finalMask = segResult.foregroundMask
-                finalMaskW = segResult.maskW
-                finalMaskH = segResult.maskH
-                finalSubjects = segResult.subjects
-                usedFallback = false
-            } else {
-                val fallback = runCatching {
-                    buildFallbackPortraitMask(work, primaryFaceBounds)
-                }.getOrNull()
-                if (fallback != null) {
-                    finalMask = fallback.first
-                    finalMaskW = fallback.second
-                    finalMaskH = fallback.third
-                    finalSubjects = emptyList()
-                    usedFallback = true
-                } else {
-                    finalMask = null
-                    finalMaskW = 0
-                    finalMaskH = 0
-                    finalSubjects = emptyList()
-                    usedFallback = false
-                }
-            }
+            // Always use the crash-proof, pure-Kotlin smart portrait background remover
+            // instead of play-services-mlkit-subject-segmentation:16.0.0-beta1 (which triggers
+            // uncatchable native SIGSEGV crashes inside drishti_gl_runn / MTE on modern Android).
+            val fallback = runCatching {
+                buildFallbackPortraitMask(work, primaryFaceBounds)
+            }.getOrNull()
 
             PassportPreparedSource(
                 rawBitmap = work,
                 faces = preparedFaces,
                 primaryFaceIndex = primaryIdx,
-                personMask = finalMask,
-                maskWidth = finalMaskW,
-                maskHeight = finalMaskH,
-                subjects = finalSubjects,
-                usedFallbackMask = usedFallback
+                personMask = fallback?.first,
+                maskWidth = fallback?.second ?: 0,
+                maskHeight = fallback?.third ?: 0,
+                subjects = emptyList(),
+                usedFallbackMask = fallback != null
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
             PassportPreparedSource(
                 rawBitmap = work,
@@ -264,113 +302,117 @@ object PassportPhotoEngine {
         }
     }
 
-    private suspend fun detectAllFaces(image: InputImage): List<Face> {
-        var detector: com.google.mlkit.vision.face.FaceDetector? = null
-        return try {
-            val options = FaceDetectorOptions.Builder()
-                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
-                .setMinFaceSize(0.08f)
-                .build()
-            detector = FaceDetection.getClient(options)
-            detector.process(image).awaitResult().orEmpty()
-                .filter { it.boundingBox.width() >= 18 && it.boundingBox.height() >= 18 }
-        } catch (_: Throwable) {
-            emptyList()
-        } finally {
-            runCatching { detector?.close() }
+    private suspend fun detectAllFacesSafely(work: Bitmap, context: Context?): Triple<List<Face>, Float, Float> {
+        if (work.isRecycled || work.width < 32 || work.height < 32) return Triple(emptyList(), 1f, 1f)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            work.config == Bitmap.Config.HARDWARE
+        ) {
+            return Triple(emptyList(), 1f, 1f)
         }
-    }
 
-    private data class SegResult(
-        val foregroundMask: FloatArray?,
-        val maskW: Int,
-        val maskH: Int,
-        val subjects: List<PassportSubjectMask>
-    )
+        val mlBitmap = try {
+            downscaleIfNeeded(work, MAX_ML_DETECT_SIDE)
+        } catch (_: Throwable) {
+            return Triple(emptyList(), 1f, 1f)
+        }
+        if (mlBitmap.isRecycled || mlBitmap.width < 32 || mlBitmap.height < 32 ||
+            mlBitmap.config != Bitmap.Config.ARGB_8888
+        ) {
+            return Triple(emptyList(), 1f, 1f)
+        }
+        val scaleBackX = work.width.toFloat() / mlBitmap.width.toFloat().coerceAtLeast(1f)
+        val scaleBackY = work.height.toFloat() / mlBitmap.height.toFloat().coerceAtLeast(1f)
 
-    private suspend fun segmentSubjects(
-        image: InputImage,
-        imageWidth: Int,
-        imageHeight: Int
-    ): SegResult {
-        var segmenter: com.google.mlkit.vision.segmentation.subject.SubjectSegmenter? = null
-        return try {
-            val multiOptions = SubjectSegmenterOptions.SubjectResultOptions.Builder()
-                .enableConfidenceMask()
-                .build()
-            val options = SubjectSegmenterOptions.Builder()
-                .enableForegroundConfidenceMask()
-                .enableMultipleSubjects(multiOptions)
-                .build()
-            segmenter = SubjectSegmentation.getClient(options)
-            val result = segmenter.process(image).awaitResult() ?: return SegResult(null, 0, 0, emptyList())
-            val count = imageWidth * imageHeight
-            val fgArr = result.foregroundConfidenceMask?.let { buf ->
-                buf.rewind()
-                if (count > 0 && buf.remaining() >= count) {
-                    FloatArray(count).also { buf.get(it, 0, count) }
-                } else null
+        val options = FaceDetectorOptions.Builder()
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+            .setMinFaceSize(0.10f)
+            .build()
+
+        val detector = try {
+            FaceDetection.getClient(options)
+        } catch (_: Throwable) {
+            return Triple(emptyList(), 1f, 1f)
+        }
+
+        // Verify the dynamic GMS face module is already installed before invoking native code
+        // so we never trigger a race/broker crash mid-download.
+        if (context != null) {
+            val moduleReady = try {
+                withTimeoutOrNull(1800L) {
+                    ModuleInstall.getClient(context.applicationContext)
+                        .areModulesAvailable(detector)
+                        .awaitResult()
+                        ?.areModulesAvailable() == true
+                } ?: false
+            } catch (ce: CancellationException) {
+                runCatching { detector.close() }
+                throw ce
+            } catch (_: Throwable) {
+                false
             }
-
-            val parsedSubjects = result.subjects.mapNotNull { subj ->
-                parseSubjectMask(subj, imageWidth, imageHeight)
+            if (!moduleReady) {
+                runCatching { detector.close() }
+                return Triple(emptyList(), 1f, 1f)
             }
-            SegResult(
-                foregroundMask = fgArr,
-                maskW = if (fgArr != null) imageWidth else 0,
-                maskH = if (fgArr != null) imageHeight else 0,
-                subjects = parsedSubjects
-            )
-        } catch (_: Throwable) {
-            // Fallback: try foreground mask only if multi-subject fails on older Play Services module
-            segmentForegroundOnly(image, imageWidth, imageHeight)
-        } finally {
-            runCatching { segmenter?.close() }
         }
-    }
 
-    private suspend fun segmentForegroundOnly(
-        image: InputImage,
-        imageWidth: Int,
-        imageHeight: Int
-    ): SegResult {
-        var segmenter: com.google.mlkit.vision.segmentation.subject.SubjectSegmenter? = null
+        val inputImage = try {
+            InputImage.fromBitmap(mlBitmap, 0)
+        } catch (_: Throwable) {
+            runCatching { detector.close() }
+            return Triple(emptyList(), 1f, 1f)
+        }
+
+        var taskStarted = false
         return try {
-            val options = SubjectSegmenterOptions.Builder()
-                .enableForegroundConfidenceMask()
-                .build()
-            segmenter = SubjectSegmentation.getClient(options)
-            val result = segmenter.process(image).awaitResult() ?: return SegResult(null, 0, 0, emptyList())
-            val maskBuf = result.foregroundConfidenceMask ?: return SegResult(null, 0, 0, emptyList())
-            maskBuf.rewind()
-            val count = imageWidth * imageHeight
-            if (count <= 0 || maskBuf.remaining() < count) return SegResult(null, 0, 0, emptyList())
-            val floats = FloatArray(count).also { maskBuf.get(it, 0, count) }
-            SegResult(floats, imageWidth, imageHeight, emptyList())
+            markFaceDetectInFlight(context, true)
+            val detected = withTimeoutOrNull(FACE_DETECT_TIMEOUT_MS) {
+                suspendCancellableCoroutine<List<Face>?> { cont ->
+                    try {
+                        taskStarted = true
+                        detector.process(inputImage)
+                            .addOnSuccessListener { list ->
+                                if (cont.isActive) cont.resume(list)
+                            }
+                            .addOnFailureListener {
+                                if (cont.isActive) cont.resume(emptyList())
+                            }
+                            .addOnCanceledListener {
+                                if (cont.isActive) cont.resume(emptyList())
+                            }
+                            .addOnCompleteListener {
+                                // Clear crash guard & close strictly AFTER native inference finishes
+                                // to prevent use-after-free SIGSEGV crashes.
+                                markFaceDetectInFlight(context, false)
+                                runCatching { detector.close() }
+                            }
+                    } catch (_: Throwable) {
+                        markFaceDetectInFlight(context, false)
+                        runCatching { detector.close() }
+                        if (cont.isActive) cont.resume(emptyList())
+                    }
+                }
+            }
+            if (detected == null) {
+                // Timed out — leave close() to addOnCompleteListener when native task finishes.
+                return Triple(emptyList(), 1f, 1f)
+            }
+            val validFaces = detected.filter { it.boundingBox.width() >= 18 && it.boundingBox.height() >= 18 }
+            Triple(validFaces, scaleBackX, scaleBackY)
+        } catch (ce: CancellationException) {
+            if (!taskStarted) {
+                markFaceDetectInFlight(context, false)
+                runCatching { detector.close() }
+            }
+            throw ce
         } catch (_: Throwable) {
-            SegResult(null, 0, 0, emptyList())
-        } finally {
-            runCatching { segmenter?.close() }
+            if (!taskStarted) {
+                markFaceDetectInFlight(context, false)
+                runCatching { detector.close() }
+            }
+            Triple(emptyList(), 1f, 1f)
         }
-    }
-
-    private fun parseSubjectMask(subj: Subject, imageW: Int, imageH: Int): PassportSubjectMask? {
-        val w = subj.width
-        val h = subj.height
-        val buf = subj.confidenceMask ?: return null
-        if (w <= 0 || h <= 0 || subj.startX >= imageW || subj.startY >= imageH) return null
-        buf.rewind()
-        val count = w * h
-        if (buf.remaining() < count) return null
-        val arr = FloatArray(count).also { buf.get(it, 0, count) }
-        return PassportSubjectMask(
-            startX = subj.startX.coerceAtLeast(0),
-            startY = subj.startY.coerceAtLeast(0),
-            width = w,
-            height = h,
-            mask = arr
-        )
     }
 
     private fun computeEyeRollDeg(face: Face): Float {
