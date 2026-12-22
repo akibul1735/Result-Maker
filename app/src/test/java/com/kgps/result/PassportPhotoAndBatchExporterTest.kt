@@ -2,11 +2,15 @@ package com.kgps.result
 
 import com.kgps.result.photo.BatchPhotoExporter
 import com.kgps.result.photo.FloatBox
+import com.kgps.result.photo.PassportBgColor
+import com.kgps.result.photo.PassportCustomBgStore
+import com.kgps.result.photo.PassportEditSettings
 import com.kgps.result.photo.PassportPhotoEngine
 import com.kgps.result.photo.PhotoNamePattern
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -147,10 +151,11 @@ class PassportPhotoAndBatchExporterTest {
     }
 
     @Test
-    fun isMaskUsableAndFallbackPortraitMaskSeparateWallFromSubject() {
-        val w = 64
-        val h = 80
-        val face = FloatBox(left = 20f, top = 18f, right = 44f, bottom = 42f)
+    fun isMaskUsableAndFallbackPortraitMaskSeparateWallFromSubjectWithoutWhiteOval() {
+        val w = 80
+        val h = 100
+        // Slightly generous ML Kit face box like the real student portrait screenshot
+        val face = FloatBox(left = 24f, top = 22f, right = 56f, bottom = 58f)
 
         // Degenerate masks rejected
         assertFalse(PassportPhotoEngine.isMaskUsableBounds(FloatArray(w * h) { 0f }, w, h, face))
@@ -159,19 +164,25 @@ class PassportPhotoAndBatchExporterTest {
         // Face-erased mask rejected even though overall foreground ratio looks plausible
         val faceErased = FloatArray(w * h) { idx ->
             val y = idx / w
-            if (y > 48) 1f else 0f
+            if (y > 60) 1f else 0f
         }
         assertFalse(PassportPhotoEngine.isMaskUsableBounds(faceErased, w, h, face))
 
-        // Synthetic plain light-gray wall with darker centered head + torso
-        val wallColor = (0xFF shl 24) or (225 shl 16) or (228 shl 8) or 230
-        val subjectColor = (0xFF shl 24) or (60 shl 16) or (75 shl 8) or 95
+        // Synthetic white wall with warm skin head, narrower neck, and dark purple shoulders
+        val wallColor = (0xFF shl 24) or (246 shl 16) or (246 shl 8) or 246
+        val skinColor = (0xFF shl 24) or (210 shl 16) or (165 shl 8) or 132
+        val hairColor = (0xFF shl 24) or (30 shl 16) or (28 shl 8) or 32
+        val uniformColor = (0xFF shl 24) or (112 shl 16) or (46 shl 8) or 98
         val pixels = IntArray(w * h) { idx ->
             val x = idx % w
             val y = idx / w
-            val inHead = x in 20..44 && y in 16..44
-            val inTorso = x in 12..52 && y in 44 until h
-            if (inHead || inTorso) subjectColor else wallColor
+            when {
+                x in 34..46 && y in 52..64 -> skinColor // neck
+                x in 30..50 && y in 26..52 -> skinColor // face narrower than face box
+                x in 28..52 && y in 18..36 -> hairColor // hair crown
+                x in 10..70 && y in 64 until h -> uniformColor // shoulders/uniform
+                else -> wallColor
+            }
         }
 
         val fallback = PassportPhotoEngine.computeFallbackPortraitMaskForBounds(pixels, w, h, face)
@@ -182,8 +193,55 @@ class PassportPhotoAndBatchExporterTest {
         // Corners should be background (<= 0.1f)
         assertTrue("Top-left corner mask=${mask[0]}", mask[0] <= 0.1f)
         assertTrue("Top-right corner mask=${mask[w - 1]}", mask[w - 1] <= 0.1f)
-        // Center of face should stay solid foreground (>= 0.9f)
-        val centerIdx = 30 * w + 32
-        assertTrue("Face center mask=${mask[centerIdx]}", mask[centerIdx] >= 0.9f)
+        // White wall right beside the face & neck (inside old giant oval!) MUST be removed (<= 0.1f)
+        val besideCheekLeft = 44 * w + 24
+        val besideNeckRight = 56 * w + 54
+        assertTrue("Wall beside left cheek should be removed, got ${mask[besideCheekLeft]}", mask[besideCheekLeft] <= 0.1f)
+        assertTrue("Wall beside right neck should be removed, got ${mask[besideNeckRight]}", mask[besideNeckRight] <= 0.1f)
+        // Center of face and purple uniform should remain solid foreground (>= 0.9f)
+        assertTrue("Face center mask=${mask[40 * w + 40]}", mask[40 * w + 40] >= 0.9f)
+        assertTrue("Uniform center mask=${mask[80 * w + 40]}", mask[80 * w + 40] >= 0.9f)
+    }
+
+    @Test
+    fun customBgStoreHandlesHexRoundTripHsvAndSavedPalette() {
+        val sampleBlue = 0xFF1E73BE.toInt()
+        assertEquals("#1E73BE", PassportCustomBgStore.formatHexColor(sampleBlue))
+        assertEquals(sampleBlue, PassportCustomBgStore.parseHexColor("#1e73be"))
+        assertEquals(sampleBlue, PassportCustomBgStore.parseHexColor("1E73BE"))
+        assertEquals(0xFF00FFAA.toInt(), PassportCustomBgStore.parseHexColor("#0FA"))
+        assertNull(PassportCustomBgStore.parseHexColor("not-a-color"))
+
+        // HSV round-trip preserves RGB closely
+        val (h, s, v) = PassportCustomBgStore.argbToHsv(sampleBlue)
+        assertEquals(sampleBlue, PassportCustomBgStore.hsvToArgb(h, s, v))
+
+        // Saved colors deduplicate newest-first, serialize/deserialize, and remove cleanly
+        var list = emptyList<Int>()
+        list = PassportCustomBgStore.addColor(list, 0xFF112233.toInt())
+        list = PassportCustomBgStore.addColor(list, 0xFF445566.toInt())
+        list = PassportCustomBgStore.addColor(list, 0xFF112233.toInt())
+        assertEquals(listOf(0xFF112233.toInt(), 0xFF445566.toInt()), list)
+
+        val serialized = PassportCustomBgStore.serializeColors(list)
+        assertEquals(list, PassportCustomBgStore.deserializeColors(serialized))
+
+        val removed = PassportCustomBgStore.removeColor(list, 0xFF112233.toInt())
+        assertEquals(listOf(0xFF445566.toInt()), removed)
+
+        // Contrast helper distinguishes light and dark colors
+        assertTrue(PassportCustomBgStore.isLightColor(0xFFFFFFFF.toInt()))
+        assertFalse(PassportCustomBgStore.isLightColor(0xFF1A4E8A.toInt()))
+
+        // PassportEditSettings resolves custom and preset colors accurately
+        val customSettings = PassportEditSettings(
+            removeBg = true,
+            bgColor = PassportBgColor.CUSTOM,
+            customBgColorInt = sampleBlue
+        )
+        assertEquals(sampleBlue, customSettings.resolvedBgColorInt())
+        assertNull(customSettings.copy(bgColor = PassportBgColor.ORIGINAL).resolvedBgColorInt())
+        assertNull(customSettings.copy(removeBg = false).resolvedBgColorInt())
+        assertEquals(PassportBgColor.SKY_BLUE.colorInt, customSettings.copy(bgColor = PassportBgColor.SKY_BLUE).resolvedBgColorInt())
     }
 }

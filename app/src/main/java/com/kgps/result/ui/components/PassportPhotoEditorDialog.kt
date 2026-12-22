@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Tune
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +85,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.bn
 import com.kgps.result.photo.PassportBgColor
+import com.kgps.result.photo.PassportCustomBgStore
 import com.kgps.result.photo.PassportEditSettings
 import com.kgps.result.photo.PassportPhotoEngine
 import com.kgps.result.photo.PassportPreparedSource
@@ -147,14 +150,17 @@ fun PassportPhotoEditorDialog(
             }
         )
     }
+    val context = LocalContext.current
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showGuide by remember { mutableStateOf(!isExistingPhoto) }
     var showSliders by remember { mutableStateOf(isExistingPhoto) }
+    var showColorPicker by remember { mutableStateOf(false) }
+    var savedCustomColors by remember(context) { mutableStateOf(PassportCustomBgStore.load(context)) }
 
     val compareInteraction = remember { MutableInteractionSource() }
     val holdingCompare by compareInteraction.collectIsPressedAsState()
 
-    val runAutoAnalysis: (PassportBgColor?) -> Unit = { desiredBg ->
+    val runAutoAnalysis: (PassportBgColor?, Int?) -> Unit = { desiredBg, desiredCustomColor ->
         scope.launch {
             isAnalyzing = true
             val res = try {
@@ -178,11 +184,17 @@ fun PassportPhotoEditorDialog(
                 desiredBg != null && !desiredBg.isOriginal -> desiredBg
                 else -> PassportBgColor.OFF_WHITE
             }
+            val chosenCustomInt = if (chosenBg == PassportBgColor.CUSTOM) {
+                desiredCustomColor ?: settings.customBgColorInt ?: PassportCustomBgStore.STUDIO_PRESETS.first()
+            } else {
+                settings.customBgColorInt
+            }
             settings = PassportEditSettings(
                 autoCrop = hasFaces,
                 autoStraighten = hasFaces,
                 removeBg = hasMask && !chosenBg.isOriginal,
                 bgColor = chosenBg,
+                customBgColorInt = chosenCustomInt,
                 selectedFaceIndex = res.primaryFaceIndex,
                 smartEnhance = true,
                 enhanceStrength = 0.65f
@@ -634,7 +646,12 @@ fun PassportPhotoEditorDialog(
                                     }
                                     if (srcInfo != null && (srcInfo.usedFallbackMask || srcInfo.personMask == null)) {
                                         TextButton(
-                                            onClick = { runAutoAnalysis(settings.bgColor.takeIf { !it.isOriginal }) },
+                                            onClick = {
+                                                runAutoAnalysis(
+                                                    settings.bgColor.takeIf { !it.isOriginal },
+                                                    settings.customBgColorInt
+                                                )
+                                            },
                                             enabled = !isAnalyzing,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                             modifier = Modifier
@@ -661,9 +678,61 @@ fun PassportPhotoEditorDialog(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    PassportBgColor.entries.forEach { bg ->
+                                    val hasMask = prepared?.personMask != null
+                                    // Custom Color Picker Chip
+                                    val isUnsavedCustomActive = settings.bgColor == PassportBgColor.CUSTOM &&
+                                        settings.removeBg &&
+                                        settings.customBgColorInt != null &&
+                                        settings.customBgColorInt !in savedCustomColors
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clickable(enabled = !isAnalyzing) { showColorPicker = true }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .testTag("passport_bg_picker_btn")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    color = if (isUnsavedCustomActive) {
+                                                        Color(settings.customBgColorInt!!)
+                                                    } else {
+                                                        TealSoft
+                                                    }
+                                                )
+                                                .border(
+                                                    width = if (isUnsavedCustomActive) 2.5.dp else 1.dp,
+                                                    color = TealPrimary,
+                                                    shape = CircleShape
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Palette,
+                                                contentDescription = "কাস্টম রঙ বাছাই করুন",
+                                                tint = if (isUnsavedCustomActive && !PassportCustomBgStore.isLightColor(settings.customBgColorInt!!)) {
+                                                    Color.White
+                                                } else {
+                                                    TealDark
+                                                },
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "পিকার",
+                                            fontSize = 9.sp,
+                                            fontWeight = if (isUnsavedCustomActive) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = TealDark,
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    // Standard Preset Swatches (excluding CUSTOM pseudo-entry)
+                                    PassportBgColor.entries.filter { it != PassportBgColor.CUSTOM }.forEach { bg ->
                                         val selected = settings.bgColor == bg && (bg.isOriginal || settings.removeBg)
-                                        val hasMask = prepared?.personMask != null
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier
@@ -675,7 +744,7 @@ fun PassportPhotoEditorDialog(
                                                             removeBg = !bg.isOriginal
                                                         )
                                                     } else {
-                                                        runAutoAnalysis(bg)
+                                                        runAutoAnalysis(bg, null)
                                                     }
                                                 }
                                                 .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -696,10 +765,11 @@ fun PassportPhotoEditorDialog(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 if (selected) {
+                                                    val lightBg = bg.colorInt?.let { PassportCustomBgStore.isLightColor(it) } ?: true
                                                     Icon(
                                                         Icons.Rounded.Check,
                                                         contentDescription = null,
-                                                        tint = if (bg == PassportBgColor.SKY_BLUE) Color.White else TealDark,
+                                                        tint = if (lightBg) TealDark else Color.White,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 } else if (bg.isOriginal) {
@@ -709,6 +779,61 @@ fun PassportPhotoEditorDialog(
                                             Text(
                                                 text = bg.labelBn,
                                                 fontSize = 9.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) TealDark else SlateMuted,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    // User-Saved Custom Color Swatches
+                                    savedCustomColors.forEachIndexed { idx, colorInt ->
+                                        val selected = settings.bgColor == PassportBgColor.CUSTOM &&
+                                            settings.removeBg &&
+                                            settings.customBgColorInt == colorInt
+                                        val hexLabel = PassportCustomBgStore.formatHexColor(colorInt)
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clickable(enabled = !isAnalyzing) {
+                                                    if (hasMask) {
+                                                        settings = settings.copy(
+                                                            bgColor = PassportBgColor.CUSTOM,
+                                                            customBgColorInt = colorInt,
+                                                            removeBg = true
+                                                        )
+                                                    } else {
+                                                        runAutoAnalysis(PassportBgColor.CUSTOM, colorInt)
+                                                    }
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                .testTag("passport_bg_saved_$idx")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(colorInt))
+                                                    .border(
+                                                        width = if (selected) 2.5.dp else 1.dp,
+                                                        color = if (selected) TealPrimary else SlateOutline,
+                                                        shape = CircleShape
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (selected) {
+                                                    Icon(
+                                                        Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        tint = if (PassportCustomBgStore.isLightColor(colorInt)) TealDark else Color.White,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = hexLabel,
+                                                fontSize = 8.5.sp,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (selected) TealDark else SlateMuted,
                                                 maxLines = 1
@@ -739,7 +864,7 @@ fun PassportPhotoEditorDialog(
                                 active = false,
                                 enabled = !isAnalyzing,
                                 icon = Icons.Rounded.AutoFixHigh,
-                                onClick = { runAutoAnalysis(null) }
+                                onClick = { runAutoAnalysis(null, null) }
                             )
                         } else {
                             PassportMiniTogglePill(
@@ -973,6 +1098,48 @@ fun PassportPhotoEditorDialog(
                 }
             }
         }
+    }
+
+    if (showColorPicker) {
+        val initialColor = settings.resolvedBgColorInt()
+            ?: settings.customBgColorInt
+            ?: PassportBgColor.SKY_BLUE.colorInt
+            ?: PassportCustomBgStore.STUDIO_PRESETS.first()
+        PassportColorPickerDialog(
+            initialColorInt = initialColor,
+            savedColors = savedCustomColors,
+            onApplyColor = { colorInt ->
+                showColorPicker = false
+                val hasMask = prepared?.personMask != null
+                if (hasMask) {
+                    settings = settings.copy(
+                        bgColor = PassportBgColor.CUSTOM,
+                        customBgColorInt = colorInt,
+                        removeBg = true
+                    )
+                } else {
+                    runAutoAnalysis(PassportBgColor.CUSTOM, colorInt)
+                }
+            },
+            onSaveAndApplyColor = { colorInt ->
+                savedCustomColors = PassportCustomBgStore.saveColor(context, colorInt)
+                showColorPicker = false
+                val hasMask = prepared?.personMask != null
+                if (hasMask) {
+                    settings = settings.copy(
+                        bgColor = PassportBgColor.CUSTOM,
+                        customBgColorInt = colorInt,
+                        removeBg = true
+                    )
+                } else {
+                    runAutoAnalysis(PassportBgColor.CUSTOM, colorInt)
+                }
+            },
+            onDeleteSavedColor = { colorInt ->
+                savedCustomColors = PassportCustomBgStore.deleteColor(context, colorInt)
+            },
+            onDismiss = { showColorPicker = false }
+        )
     }
 }
 
