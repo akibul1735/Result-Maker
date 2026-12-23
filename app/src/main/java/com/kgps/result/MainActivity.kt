@@ -4535,6 +4535,7 @@ private fun WorkspaceAssistantSection(
     val geminiUsageByModel by vm.geminiUsageByModel.collectAsStateWithLifecycle()
     val geminiScanDelaySec by vm.geminiScanDelaySec.collectAsStateWithLifecycle()
     val savedCustomForms by vm.savedCustomForms.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
 
     AiAssistantScreen(
         state = aiState,
@@ -4543,6 +4544,7 @@ private fun WorkspaceAssistantSection(
         selectedClass = cls,
         permissions = permissions,
         isGeminiConfigured = isGeminiConfigured,
+        settings = settings,
         orderedModels = geminiOrderedModels,
         availableModels = geminiAvailableModels,
         customModels = geminiCustomModels,

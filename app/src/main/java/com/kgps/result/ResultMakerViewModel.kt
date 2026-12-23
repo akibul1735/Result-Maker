@@ -170,12 +170,13 @@ data class AiAssistantState(
         AiChatMessage(
             id = "welcome-msg",
             isUser = false,
-            text = "আসসালামু আলাইকুম! আমি আপনার শ্রেণিকক্ষ সহায়ক। নম্বর বিভাজন, অভিভাবক সভার সারসংক্ষেপ বা প্রান্তিক মতামতের খসড়া নিয়ে প্রশ্ন করতে পারেন।\n\nএছাড়া 'নম্বরপত্র ছবি স্ক্যান' ট্যাব থেকে পুরো শ্রেণির নম্বরপত্র ছবি তুলে সরাসরি প্রিভিউ দেখে ইমপোর্ট করতে পারবেন।",
-            modelLabel = "Gemini AI",
+            text = "আসসালামু আলাইকুম! আমি আপনার স্মার্ট বিদ্যালয় সহায়ক। আপনার প্রশ্ন অনুযায়ী শুধু প্রাসঙ্গিক তথ্য (ফলাফল, হাজিরা, শিশু জরিপ, হিসাব খাতা, আর্কাইভ বা মাসিক রিটার্ন) বাছাই করে রঙিন ছক, KPI কার্ড ও বার/পাই/ডোনাট/লাইন চার্টে উত্তর দিতে পারি।",
+            modelLabel = "Smart Gemini AI",
             isPlaceholder = false
         )
     ),
     val chatLoading: Boolean = false,
+    val chatStageText: String? = null,
     val chatError: String? = null,
     val selectedImageBitmap: Bitmap? = null,
     val cropSourceBitmap: Bitmap? = null,
@@ -5079,11 +5080,12 @@ class ResultMakerViewModel(
                     AiChatMessage(
                         id = UUID.randomUUID().toString(),
                         isUser = false,
-                        text = "নতুন কথোপকথন শুরু হয়েছে। শ্রেণিকক্ষ বা ফলাফল সংক্রান্ত যেকোনো প্রশ্ন করুন।",
-                        modelLabel = "Gemini AI",
+                        text = "নতুন কথোপকথন শুরু হয়েছে। ফলাফল, হাজিরা, শিশু জরিপ, হিসাব খাতা বা যেকোনো চার্ট/ছক নিয়ে প্রশ্ন করুন।",
+                        modelLabel = "Smart Gemini AI",
                         isPlaceholder = false
                     )
                 ),
+                chatStageText = null,
                 chatError = null
             )
         }
@@ -5113,45 +5115,122 @@ class ResultMakerViewModel(
             isUser = true,
             text = clean
         )
-        val selectedStudent = _aiState.value.contextStudentId?.let { id ->
-            students.value.find { it.id == id }
-        }
-        val contextText = selectedStudent?.let { buildStudentAiContext(it) }
+        val focusedStudentId = _aiState.value.contextStudentId
         val prevHistory = _aiState.value.chatMessages
         val mode = _aiState.value.modelMode
+        val currentSettings = settings.value
+        val currentStudents = students.value
+        val currentLeavers = selectedYearLeavers.value
+        val allLeavers = allLeaversAcrossYears.value
+        val sessions = multiYearState.value.sessions
+        val perms = activePermissions.value
+        val selectedYear = selectedAcademicYear.value
 
         _aiState.update {
             it.copy(
                 chatMessages = it.chatMessages + userMsg,
                 chatLoading = true,
+                chatStageText = "প্রশ্ন বিশ্লেষণ হচ্ছে...",
                 chatError = null
             )
         }
 
         viewModelScope.launch {
+            var packet: com.kgps.result.ai.AiContextPacket? = null
             try {
-                val reply = aiRepository.chat(prevHistory, clean, mode, contextText)
+                val plan = com.kgps.result.ai.SmartAiQueryRouter.route(
+                    query = clean,
+                    settings = currentSettings,
+                    selectedStudentId = focusedStudentId
+                )
+                _aiState.update {
+                    it.copy(chatStageText = "তথ্য বাছাই হচ্ছে: ${plan.routerReasonBn}")
+                }
+                val built = withContext(Dispatchers.IO) {
+                    com.kgps.result.ai.SmartAiDataBuilder.buildPacket(
+                        ctx = appContext,
+                        ownerId = currentUserId,
+                        plan = plan,
+                        students = currentStudents,
+                        settings = currentSettings,
+                        selectedYearLeavers = currentLeavers,
+                        allLeaversAcrossYears = allLeavers,
+                        academicSessions = sessions,
+                        permissions = perms,
+                        focusedStudentId = focusedStudentId,
+                        selectedAcademicYear = selectedYear
+                    )
+                }
+                packet = built
+
+                val isConfigured = GeminiApiConfig.isConfigured(appContext)
+                if (!isConfigured && built.offlineFallback.hasRichVisuals) {
+                    val botMsg = AiChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        isUser = false,
+                        text = built.offlineFallback.summaryText,
+                        modelLabel = "লোকাল বিশ্লেষণ · অফলাইন",
+                        isPlaceholder = true,
+                        structured = built.offlineFallback
+                    )
+                    _aiState.update {
+                        it.copy(
+                            chatMessages = it.chatMessages + botMsg,
+                            chatLoading = false,
+                            chatStageText = null
+                        )
+                    }
+                    return@launch
+                }
+
+                _aiState.update {
+                    it.copy(chatStageText = "AI উত্তর, ছক ও চার্ট তৈরি হচ্ছে...")
+                }
+                val reply = aiRepository.chatSmart(prevHistory, clean, mode, built)
                 val botMsg = AiChatMessage(
                     id = UUID.randomUUID().toString(),
                     isUser = false,
                     text = reply.text,
                     modelLabel = reply.modelLabel,
-                    isPlaceholder = reply.isPlaceholder
+                    isPlaceholder = reply.isPlaceholder,
+                    structured = reply.structured
                 )
                 _aiState.update {
                     it.copy(
                         chatMessages = it.chatMessages + botMsg,
-                        chatLoading = false
+                        chatLoading = false,
+                        chatStageText = null
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _aiState.update {
-                    it.copy(
-                        chatLoading = false,
-                        chatError = e.message ?: "AI উত্তর তৈরি করা যায়নি"
+                val fallback = packet?.offlineFallback
+                if (fallback != null && fallback.hasRichVisuals) {
+                    val botMsg = AiChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        isUser = false,
+                        text = fallback.summaryText,
+                        modelLabel = "লোকাল বিশ্লেষণ · বিকল্প",
+                        isPlaceholder = true,
+                        structured = fallback
                     )
+                    _aiState.update {
+                        it.copy(
+                            chatMessages = it.chatMessages + botMsg,
+                            chatLoading = false,
+                            chatStageText = null,
+                            chatError = "Gemini API সংযোগে সমস্যা (${e.message?.take(70) ?: "ত্রুটি"}) — নিচে সঠিক লোকাল বিশ্লেষণ দেখানো হলো।"
+                        )
+                    }
+                } else {
+                    _aiState.update {
+                        it.copy(
+                            chatLoading = false,
+                            chatStageText = null,
+                            chatError = e.message ?: "AI উত্তর তৈরি করা যায়নি"
+                        )
+                    }
                 }
             }
         }

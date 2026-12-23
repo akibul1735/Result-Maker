@@ -352,7 +352,8 @@ data class AiChatMessage(
     val isUser: Boolean,
     val text: String,
     val modelLabel: String? = null,
-    val isPlaceholder: Boolean = false
+    val isPlaceholder: Boolean = false,
+    val structured: StructuredAiResponse? = null
 )
 
 data class ExtractedMarkItem(
@@ -494,7 +495,8 @@ fun validateScannedStudentRow(
 data class AiChatReply(
     val text: String,
     val modelLabel: String,
-    val isPlaceholder: Boolean = false
+    val isPlaceholder: Boolean = false,
+    val structured: StructuredAiResponse? = null
 )
 
 data class AiDraftRemarkResult(
@@ -515,6 +517,13 @@ interface AiRepository {
         modelMode: AiModelMode,
         studentContext: String?
     ): AiChatReply
+
+    suspend fun chatSmart(
+        history: List<AiChatMessage>,
+        latestUserMessage: String,
+        modelMode: AiModelMode,
+        contextPacket: AiContextPacket
+    ): AiChatReply = chat(history, latestUserMessage, modelMode, contextPacket.contextText.take(280))
 
     suspend fun analyzeMarksheetImage(
         bitmap: Bitmap,
@@ -1906,6 +1915,76 @@ class DirectGeminiAiRepository(
             text = replyText,
             modelLabel = "$usedModel · $modeTag$fallbackNote",
             isPlaceholder = false
+        )
+    }
+
+    override suspend fun chatSmart(
+        history: List<AiChatMessage>,
+        latestUserMessage: String,
+        modelMode: AiModelMode,
+        contextPacket: AiContextPacket
+    ): AiChatReply {
+        val apiKey = requireApiKey()
+        val modelId = resolveModelId(modelMode)
+        val recentTurns = history.takeLast(4).joinToString("\n") { m ->
+            val who = if (m.isUser) "শ" else "স"
+            val snippet = m.structured?.summaryText ?: m.text
+            "$who: ${snippet.take(180)}"
+        }
+        val preferredHint = contextPacket.plan.preferredChart?.let {
+            "ব্যবহারকারী বিশেষভাবে '${it.labelBn}' (${it.id}) দেখতে চেয়েছেন।"
+        } ?: ""
+        val tableHint = if (contextPacket.plan.wantsTable) {
+            "ব্যবহারকারী ছক/টেবিল আকারে তথ্য দেখতে চেয়েছেন।"
+        } else ""
+
+        val prompt = buildString {
+            appendLine("আপনি বাংলাদেশের সরকারি প্রাথমিক বিদ্যালয়ের (প্রাক–৫ম) স্মার্ট ডেটা বিশ্লেষক ও শিক্ষক সহায়ক।")
+            appendLine("সহজ, নির্ভুল ও প্রাতিষ্ঠানিক বাংলায় উত্তর দিন। প্রদত্ত ডেটার সংখ্যা হুবহু ব্যবহার করুন—নিজে থেকে কোনো সংখ্যা বা নাম বানাবেন না।")
+            appendLine("NCTB: ১–২য়(বাং/ইং/গণিত=ধারাবাহিক ৫০+সামষ্টিক ৫০), ৩–৫ম(ধারাবাহিক ৩০+সামষ্টিক ৭০)।")
+            if (preferredHint.isNotBlank()) appendLine(preferredHint)
+            if (tableHint.isNotBlank()) appendLine(tableHint)
+            appendLine("\n--- অ্যাপ থেকে বাছাইকৃত প্রাসঙ্গিক তথ্য ---")
+            appendLine(contextPacket.contextText.take(9000))
+            if (recentTurns.isNotBlank()) {
+                appendLine("\n--- পূর্ববর্তী সংক্ষিপ্ত আলাপ ---")
+                appendLine(recentTurns)
+            }
+            appendLine("\n--- শিক্ষকের প্রশ্ন ---")
+            appendLine(latestUserMessage)
+            appendLine()
+            append(StructuredAiResponseParser.toJsonSchemaPromptHint())
+        }
+
+        val payload = JSONObject().apply {
+            put("contents", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().put("text", prompt))
+                    })
+                })
+            })
+            put("generationConfig", JSONObject().apply {
+                put("temperature", if (modelMode == AiModelMode.FAST) 0.2 else 0.35)
+                put("maxOutputTokens", 3072)
+                put("responseMimeType", "application/json")
+            })
+        }
+
+        val (rawReply, usedModel) = callGenerateContentResilient(apiKey, modelId, payload)
+        val parsed = StructuredAiResponseParser.parse(
+            rawReply = rawReply,
+            usedSources = contextPacket.usedSources,
+            includeContactInfoUsed = contextPacket.plan.includeContactInfo
+        )
+        val modeTag = if (modelMode == AiModelMode.FAST) "দ্রুত" else "বিস্তারিত"
+        val fallbackNote = if (usedModel != modelId) " · বিকল্প" else ""
+        return AiChatReply(
+            text = parsed.summaryText,
+            modelLabel = "$usedModel · $modeTag$fallbackNote",
+            isPlaceholder = false,
+            structured = parsed
         )
     }
 

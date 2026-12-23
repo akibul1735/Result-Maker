@@ -207,6 +207,9 @@ import com.kgps.result.ai.NormalizedCropQuad
 import com.kgps.result.ai.QueuedPageStatus
 import com.kgps.result.ai.RowValidationReport
 import com.kgps.result.ai.ScannedSheetGroup
+import com.kgps.result.DEFAULT_SETTINGS
+import com.kgps.result.Settings
+import com.kgps.result.ai.AiReportExporter
 import com.kgps.result.ai.ScannedSheetMergeHelper
 import com.kgps.result.ai.ScannedStudentRow
 import com.kgps.result.ai.VisionFilterMode
@@ -224,6 +227,7 @@ import com.kgps.result.parseMarkNumberOrNull
 import com.kgps.result.subjectsFor
 import com.kgps.result.termNameBn
 import com.kgps.result.termOrdinalBn
+import com.kgps.result.ui.components.AiStructuredAnswerView
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -252,6 +256,7 @@ fun AiAssistantScreen(
     selectedClass: Int,
     permissions: TeacherPermissions,
     isGeminiConfigured: Boolean,
+    settings: Settings = DEFAULT_SETTINGS,
     orderedModels: List<String> = emptyList(),
     availableModels: List<DiscoveredGeminiModel> = emptyList(),
     customModels: List<String> = emptyList(),
@@ -1032,15 +1037,19 @@ fun AiAssistantScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         listOf(
-                            "প্রান্তিক মতামত খসড়া লিখুন" to "মতামত খসড়া",
-                            "NCTB প্রাথমিক মূল্যায়ন নম্বর বিভাজন ব্যাখ্যা করুন" to "নম্বর বিভাজন",
-                            "অভিভাবক সভার জন্য সংক্ষিপ্ত সারসংক্ষেপ তৈরি করুন" to "অভিভাবক সভা"
+                            "সকল শ্রেণির ফলাফল ও পাসের হার বার চার্ট এবং ছকে দেখাও" to "ফলাফল ও চার্ট",
+                            "মাসিক হাজিরার তুলনা লাইন চার্ট ও ছকে দেখাও" to "হাজিরার ধারা",
+                            "শিশু জরিপের সারসংক্ষেপ ডোনাট চার্টে দেখাও" to "শিশু জরিপ",
+                            "হিসাব খাতার আয়, ব্যয় ও জের ছক ও বার চার্টে দেখাও" to "হিসাব খাতা",
+                            "অনুত্তীর্ণ ও দুর্বল শিক্ষার্থীদের তালিকা দাও" to "দুর্বল তালিকা",
+                            "চলে যাওয়া শিক্ষার্থীদের আর্কাইভ সারসংক্ষেপ দাও" to "আর্কাইভ"
                         ).forEachIndexed { idx, (prompt, shortLabel) ->
                             Surface(
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, SlateOutline),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clickable { onSendChat(prompt) }
                                     .testTag("ai_quick_prompt_$idx")
                             ) {
@@ -1049,7 +1058,7 @@ fun AiAssistantScreen(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TealDark,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -1068,11 +1077,14 @@ fun AiAssistantScreen(
                             ) {
                                 Surface(
                                     color = if (msg.isUser) TealPrimary else MaterialTheme.colorScheme.surface,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = if (isBot) BorderStroke(1.dp, SlateOutline) else null,
-                                    modifier = Modifier.widthIn(max = 560.dp)
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = if (isBot) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                                    modifier = Modifier.widthIn(max = if (isBot && msg.structured?.hasRichVisuals == true) 620.dp else 560.dp)
                                 ) {
-                                    Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Column(
+                                        Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         if (isBot && !msg.modelLabel.isNullOrBlank()) {
                                             Text(
                                                 msg.modelLabel,
@@ -1081,12 +1093,36 @@ fun AiAssistantScreen(
                                                 color = TealPrimary
                                             )
                                         }
-                                        Text(
-                                            msg.text,
-                                            fontSize = 12.5.sp,
-                                            lineHeight = 18.sp,
-                                            color = if (msg.isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                        )
+                                        val structured = msg.structured
+                                        if (isBot && structured != null) {
+                                            AiStructuredAnswerView(
+                                                structured = structured,
+                                                onFollowUpClick = onSendChat,
+                                                onCopyText = { data ->
+                                                    AiReportExporter.copyToClipboard(context, data, settings.school)
+                                                    Toast.makeText(context, "রিপোর্ট কপি হয়েছে", Toast.LENGTH_SHORT).show()
+                                                },
+                                                onShareText = { data ->
+                                                    runCatching { AiReportExporter.shareText(context, data, settings.school) }
+                                                        .onFailure { Toast.makeText(context, "শেয়ার করা যায়নি", Toast.LENGTH_SHORT).show() }
+                                                },
+                                                onExportCsv = { data ->
+                                                    runCatching { AiReportExporter.shareCsv(context, data, settings.school) }
+                                                        .onFailure { Toast.makeText(context, "CSV তৈরি করা যায়নি: ${it.message}", Toast.LENGTH_SHORT).show() }
+                                                },
+                                                onExportPdf = { data ->
+                                                    runCatching { AiReportExporter.exportAndSharePdf(context, data, settings) }
+                                                        .onFailure { Toast.makeText(context, "PDF তৈরি করা যায়নি: ${it.message}", Toast.LENGTH_SHORT).show() }
+                                                }
+                                            )
+                                        } else {
+                                            Text(
+                                                msg.text,
+                                                fontSize = 12.5.sp,
+                                                lineHeight = 18.sp,
+                                                color = if (msg.isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1094,13 +1130,24 @@ fun AiAssistantScreen(
 
                         if (state.chatLoading) {
                             item {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(2.dp)
+                                Surface(
+                                    color = TealPrimary.copy(alpha = 0.08f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.8.dp, TealPrimary.copy(alpha = 0.25f))
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                    Text("উত্তর তৈরি হচ্ছে...", fontSize = 11.5.sp, color = SlateMuted)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = TealPrimary)
+                                        Text(
+                                            state.chatStageText ?: "উত্তর তৈরি হচ্ছে...",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = TealDark
+                                        )
+                                    }
                                 }
                             }
                         }
