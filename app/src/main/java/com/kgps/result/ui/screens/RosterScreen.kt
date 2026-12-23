@@ -1256,11 +1256,18 @@ private fun StudentDeckCard(
             .testTag("student_card_${student.id}")
             .clickable(onClick = onToggleExpand),
         colors = CardDefaults.cardColors(
-            containerColor = if (expanded) MaterialTheme.colorScheme.surface else SlateBg
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (expanded) 2.5.dp else 1.2.dp
         ),
         border = BorderStroke(
-            width = if (expanded) 1.3.dp else 1.dp,
-            color = if (expanded) TealPrimary.copy(alpha = 0.55f) else SlateOutline
+            width = if (expanded) 1.35.dp else 1.dp,
+            color = if (expanded) {
+                TealPrimary.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f)
+            }
         ),
         shape = RoundedCornerShape(12.dp)
     ) {
@@ -1471,8 +1478,8 @@ private fun StudentDeckCard(
 
                 // 2. Compact 2-Column Upfront Box (Father, Mother, Village, Mobile)
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.8.dp, SlateOutline),
+                    color = SlateBg,
+                    border = BorderStroke(0.8.dp, SlateOutline.copy(alpha = 0.9f)),
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -2408,7 +2415,8 @@ private fun ArchivedLeaverCard(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SlateOutline),
+        shadowElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f)),
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
             .fillMaxWidth()
