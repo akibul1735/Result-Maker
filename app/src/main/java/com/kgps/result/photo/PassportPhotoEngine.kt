@@ -1055,11 +1055,72 @@ object PassportPhotoEngine {
         return c * c * (3f - 2f * c)
     }
 
+    /**
+     * Composites the background mask onto the raw bitmap once so interactive pan/zoom/slider
+     * updates can reuse the cutout at 60+ fps without re-processing the full mask every frame.
+     */
+    fun buildCompositedBaseBitmap(
+        source: PassportPreparedSource,
+        bgColor: Int,
+        featherAmount: Float,
+        selectedFaceIndex: Int
+    ): Bitmap {
+        val raw = source.rawBitmap
+        if (raw.isRecycled || raw.width <= 0 || raw.height <= 0) return raw
+        val hasMask = source.personMask != null &&
+            source.maskWidth > 0 &&
+            source.maskHeight > 0 &&
+            source.personMask.size >= source.maskWidth * source.maskHeight
+        if (!hasMask) return raw
+        return try {
+            val activeFace = source.faceAt(selectedFaceIndex)
+            val maskSx = source.maskWidth.toFloat() / raw.width.toFloat().coerceAtLeast(1f)
+            val maskSy = source.maskHeight.toFloat() / raw.height.toFloat().coerceAtLeast(1f)
+            val activeMask = if (activeFace != null && source.faces.size > 1) {
+                buildSelectedPersonMask(
+                    fullW = source.maskWidth,
+                    fullH = source.maskHeight,
+                    foregroundMask = source.personMask!!,
+                    subjects = source.subjects,
+                    selectedBounds = RectF(
+                        activeFace.bounds.left * maskSx,
+                        activeFace.bounds.top * maskSy,
+                        activeFace.bounds.right * maskSx,
+                        activeFace.bounds.bottom * maskSy
+                    ),
+                    otherBounds = source.faces.filter { it.index != activeFace.index }.map { f ->
+                        RectF(
+                            f.bounds.left * maskSx,
+                            f.bounds.top * maskSy,
+                            f.bounds.right * maskSx,
+                            f.bounds.bottom * maskSy
+                        )
+                    }
+                )
+            } else {
+                source.personMask!!
+            }
+            compositeBackground(
+                src = raw,
+                mask = activeMask,
+                maskW = source.maskWidth,
+                maskH = source.maskHeight,
+                bgColor = bgColor,
+                featherAmount = featherAmount,
+                usedFallbackMask = source.usedFallbackMask
+            )
+        } catch (_: Throwable) {
+            raw
+        }
+    }
+
     fun renderPassportBitmap(
         source: PassportPreparedSource,
         settings: PassportEditSettings,
         outputWidth: Int = DEFAULT_OUTPUT_W,
-        outputHeight: Int = DEFAULT_OUTPUT_H
+        outputHeight: Int = DEFAULT_OUTPUT_H,
+        preCompositedBase: Bitmap? = null,
+        skipSharpen: Boolean = false
     ): Bitmap {
         val raw = source.rawBitmap
         if (raw.isRecycled || raw.width <= 0 || raw.height <= 0) {
@@ -1076,45 +1137,20 @@ object PassportPhotoEngine {
                 source.personMask.size >= source.maskWidth * source.maskHeight
             val applyBgRemove = resolvedBgColor != null && hasMask
 
-            val baseBitmap = if (applyBgRemove) {
-                val maskSx = source.maskWidth.toFloat() / raw.width.toFloat().coerceAtLeast(1f)
-                val maskSy = source.maskHeight.toFloat() / raw.height.toFloat().coerceAtLeast(1f)
-                val activeMask = if (activeFace != null && source.faces.size > 1) {
-                    buildSelectedPersonMask(
-                        fullW = source.maskWidth,
-                        fullH = source.maskHeight,
-                        foregroundMask = source.personMask!!,
-                        subjects = source.subjects,
-                        selectedBounds = RectF(
-                            activeFace.bounds.left * maskSx,
-                            activeFace.bounds.top * maskSy,
-                            activeFace.bounds.right * maskSx,
-                            activeFace.bounds.bottom * maskSy
-                        ),
-                        otherBounds = source.faces.filter { it.index != activeFace.index }.map { f ->
-                            RectF(
-                                f.bounds.left * maskSx,
-                                f.bounds.top * maskSy,
-                                f.bounds.right * maskSx,
-                                f.bounds.bottom * maskSy
-                            )
-                        }
-                    )
-                } else {
-                    source.personMask!!
-                }
-                compositeBackground(
-                    src = raw,
-                    mask = activeMask,
-                    maskW = source.maskWidth,
-                    maskH = source.maskHeight,
+            val usablePrecomp = preCompositedBase?.takeIf {
+                applyBgRemove && !it.isRecycled && it.width > 0 && it.height > 0
+            }
+            val baseBitmap = when {
+                usablePrecomp != null -> usablePrecomp
+                applyBgRemove -> buildCompositedBaseBitmap(
+                    source = source,
                     bgColor = resolvedBgColor!!,
                     featherAmount = settings.featherAmount,
-                    usedFallbackMask = source.usedFallbackMask
+                    selectedFaceIndex = settings.selectedFaceIndex
                 )
-            } else {
-                raw
+                else -> raw
             }
+            val ownsBaseBitmap = baseBitmap !== raw && baseBitmap !== usablePrecomp
 
         val manual90 = (settings.manualRotate90Steps % 4 + 4) % 4
         // Skip autoStraighten after manual 90°/180°/270° rotation because original face angle is stale
@@ -1198,7 +1234,7 @@ object PassportPhotoEngine {
         }
 
         canvas.drawBitmap(baseBitmap, drawMatrix, paint)
-        if (baseBitmap !== raw && !baseBitmap.isRecycled) {
+        if (ownsBaseBitmap && !baseBitmap.isRecycled) {
             baseBitmap.recycle()
         }
 
@@ -1219,7 +1255,12 @@ object PassportPhotoEngine {
                     safeOutH * 0.74f
                 )
             }
-            applySmartPortraitPolish(out, focusOutRect, settings.enhanceStrength.coerceIn(0f, 1f))
+            applySmartPortraitPolish(
+                bitmap = out,
+                focusRect = focusOutRect,
+                strength = settings.enhanceStrength.coerceIn(0f, 1f),
+                skipSharpen = skipSharpen
+            )
         }
 
         out
@@ -1392,8 +1433,9 @@ object PassportPhotoEngine {
         val p90 = histogramPercentile(hist, count, 0.90f) / 255f
         val spread = (p90 - p10).coerceAtLeast(0.15f)
 
-        // Very gentle exposure nudge toward natural portrait brightness (~0.56)
-        val rawExposure = ((0.56f - meanLuma) * 0.42f).coerceIn(-0.07f, 0.09f)
+        // Balanced portrait brightness lift targeting ~0.62 so faces never look dark/dim,
+        // while keeping bright faces from overexposing.
+        val rawExposure = ((0.62f - meanLuma) * 0.48f + 0.022f).coerceIn(-0.04f, 0.13f)
         val exposureShift = rawExposure * s
 
         // Subtle contrast lift only when image looks flat
@@ -1434,7 +1476,12 @@ object PassportPhotoEngine {
         return 255
     }
 
-    private fun applySmartPortraitPolish(bitmap: Bitmap, focusRect: RectF, strength: Float) {
+    private fun applySmartPortraitPolish(
+        bitmap: Bitmap,
+        focusRect: RectF,
+        strength: Float,
+        skipSharpen: Boolean = false
+    ) {
         val w = bitmap.width
         val h = bitmap.height
         if (w < 3 || h < 3 || !bitmap.isMutable) return
@@ -1450,30 +1497,58 @@ object PassportPhotoEngine {
         val gGain = params.gGain
         val bGain = params.bGain
 
-        // Step 1: Tone + subtle white balance + tiny saturation polish
-        for (i in pixels.indices) {
-            val px = pixels[i]
-            var r = ((px shr 16) and 0xFF) * rGain + expAdd
-            var g = ((px shr 8) and 0xFF) * gGain + expAdd
-            var b = (px and 0xFF) * bGain + expAdd
+        // Soft face-centered radial fill-light geometry (luma-weighted so highlights never clip)
+        val faceCx = focusRect.centerX()
+        val faceCy = focusRect.centerY()
+        val faceRx = (focusRect.width() * 0.72f).coerceAtLeast(w * 0.24f)
+        val faceRy = (focusRect.height() * 0.78f).coerceAtLeast(h * 0.26f)
+        val maxFaceFill = 19f * strength.coerceIn(0f, 1f)
 
-            r = (r - 127.5f) * contrast + 127.5f
-            g = (g - 127.5f) * contrast + 127.5f
-            b = (b - 127.5f) * contrast + 127.5f
+        // Step 1: Tone + soft face fill-light + subtle white balance + tiny saturation polish
+        for (y in 0 until h) {
+            val rowOff = y * w
+            val dy = (y - faceCy) / faceRy
+            val dy2 = dy * dy
+            for (x in 0 until w) {
+                val i = rowOff + x
+                val px = pixels[i]
+                var r = ((px shr 16) and 0xFF) * rGain + expAdd
+                var g = ((px shr 8) and 0xFF) * gGain + expAdd
+                var b = (px and 0xFF) * bGain + expAdd
 
-            val luma = 0.299f * r + 0.587f * g + 0.114f * b
-            r = luma + (r - luma) * sat
-            g = luma + (g - luma) * sat
-            b = luma + (b - luma) * sat
+                val dx = (x - faceCx) / faceRx
+                val dist2 = dx * dx + dy2
+                if (dist2 < 1.0f && maxFaceFill > 0.2f) {
+                    val radial = 1f - dist2
+                    val smoothFalloff = radial * radial
+                    val rawLuma = (0.299f * r + 0.587f * g + 0.114f * b).coerceIn(0f, 255f)
+                    // Emphasize midtones/shadows so dark faces brighten cleanly without blowing out whites
+                    val normL = rawLuma / 255f
+                    val shadowWeight = (1f - normL * normL * 0.88f).coerceIn(0f, 1f)
+                    val fillBoost = maxFaceFill * smoothFalloff * shadowWeight
+                    r += fillBoost
+                    g += fillBoost
+                    b += fillBoost
+                }
 
-            val ri = r.roundToInt().coerceIn(0, 255)
-            val gi = g.roundToInt().coerceIn(0, 255)
-            val bi = b.roundToInt().coerceIn(0, 255)
-            pixels[i] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
+                r = (r - 127.5f) * contrast + 127.5f
+                g = (g - 127.5f) * contrast + 127.5f
+                b = (b - 127.5f) * contrast + 127.5f
+
+                val luma = 0.299f * r + 0.587f * g + 0.114f * b
+                r = luma + (r - luma) * sat
+                g = luma + (g - luma) * sat
+                b = luma + (b - luma) * sat
+
+                val ri = r.roundToInt().coerceIn(0, 255)
+                val gi = g.roundToInt().coerceIn(0, 255)
+                val bi = b.roundToInt().coerceIn(0, 255)
+                pixels[i] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
+            }
         }
 
-        // Step 2: Light 3x3 micro-sharpen (subtle clarity, no halo)
-        val sharp = params.sharpenAmount
+        // Step 2: Light 3x3 micro-sharpen (subtle clarity, no halo; skipped during fast drag previews)
+        val sharp = if (skipSharpen) 0f else params.sharpenAmount
         if (sharp > 0.01f) {
             val srcCopy = pixels.copyOf()
             for (y in 1 until h - 1) {

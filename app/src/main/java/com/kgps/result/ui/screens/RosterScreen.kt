@@ -115,7 +115,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.ArchivedStudentRecord
+import com.kgps.result.photo.PassportPhotoPrefsStore
+import kotlin.math.roundToInt
 import com.kgps.result.LeaverCategory
 import com.kgps.result.PROMO_STATUS_NEW
 import com.kgps.result.PROMO_STATUS_PROMOTED
@@ -1285,11 +1288,17 @@ private fun StudentDeckCard(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val cardContext = LocalContext.current
+                    remember(cardContext) { PassportPhotoPrefsStore.load(cardContext) }
+                    val passportPhotoSize by PassportPhotoPrefsStore.sizeFlow.collectAsStateWithLifecycle()
+                    val avatarWidthDp = 62f
+                    val avatarHeightDp = (avatarWidthDp / passportPhotoSize.aspect).roundToInt().dp
+
                     StudentPhotoAvatar(
                         studentId = student.id,
                         studentName = student.name,
-                        width = 62.dp,
-                        height = 80.dp,
+                        width = avatarWidthDp.dp,
+                        height = avatarHeightDp,
                         cornerRadius = 10.dp,
                         contentScale = ContentScale.Fit,
                         onClick = onOpenPhoto,

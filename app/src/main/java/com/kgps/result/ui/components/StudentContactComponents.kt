@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +27,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,9 +41,10 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -49,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,16 +70,21 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.StudentPhotoStore
-import com.kgps.result.photo.PassportPhotoEngine
+import com.kgps.result.photo.PassportPhotoPrefsStore
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.ai.VisionFilterMode
 import com.kgps.result.ai.VisionImageOptimizer
@@ -462,6 +474,8 @@ fun StudentPhotoManagerDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    remember(context) { PassportPhotoPrefsStore.load(context) }
+    val photoSize by PassportPhotoPrefsStore.sizeFlow.collectAsStateWithLifecycle()
     val photoVersion by StudentPhotoStore.photoVersion.collectAsStateWithLifecycle()
     val cachedBitmap = remember(studentId, photoVersion) {
         StudentPhotoStore.peekMemoryCache(studentId)
@@ -478,6 +492,8 @@ fun StudentPhotoManagerDialog(
     val currentBitmap = currentBitmapState.value
 
     var showCameraDialog by remember { mutableStateOf(false) }
+    var showFullscreenPhoto by remember { mutableStateOf(false) }
+    var showDownloadDialog by remember { mutableStateOf(false) }
     var pendingPassportBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingPassportIsExisting by remember { mutableStateOf(false) }
     var pendingManualCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -559,170 +575,321 @@ fun StudentPhotoManagerDialog(
         }
     }
 
-    AlertDialog(
+    val hasPhoto = currentBitmap != null && !currentBitmap.isRecycled
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = studentName.ifBlank { "শিক্ষার্থীর ছবি" },
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SlateText
-                    )
-                    Text(
-                        text = if (currentBitmap != null) "প্রোফাইল ছবি" else "এখনো কোনো ছবি যুক্ত করা হয়নি",
-                        fontSize = 11.5.sp,
-                        color = SlateMuted
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন")
-                }
-            }
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp),
+            tonalElevation = 4.dp,
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp)
+                .testTag("student_photo_manager_dialog")
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(156.dp)
-                        .aspectRatio(PassportPhotoEngine.PASSPORT_ASPECT)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (currentBitmap != null) SlateSurfaceVariant else TealSoft)
-                        .border(1.2.dp, TealPrimary.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
+                // Compact Header Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    if (currentBitmap != null && !currentBitmap.isRecycled) {
-                        Image(
-                            bitmap = currentBitmap.asImageBitmap(),
-                            contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি",
-                            contentScale = ContentScale.Fit,
-                            alignment = Alignment.TopCenter,
-                            modifier = Modifier.fillMaxSize()
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = studentName.ifBlank { "শিক্ষার্থীর ছবি" },
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Text(
+                            text = if (hasPhoto) {
+                                "প্রোফাইল ছবি · ${photoSize.labelBn} · বড় করতে ছবিতে ট্যাপ করুন"
+                            } else {
+                                "এখনো ছবি যুক্ত নেই · ${photoSize.labelBn}"
+                            },
+                            fontSize = 11.sp,
+                            color = SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("student_photo_close_btn")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = SlateText)
+                    }
+                }
+
+                // Wide Horizontal Body: Photo Left + Actions Right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Left: Passport-ratio photo preview (tap existing photo for full-screen)
+                    Box(
+                        modifier = Modifier
+                            .width(108.dp)
+                            .aspectRatio(photoSize.aspect)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (hasPhoto) SlateSurfaceVariant else TealSoft)
+                            .border(1.2.dp, TealPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .then(
+                                if (hasPhoto) {
+                                    Modifier
+                                        .clickable { showFullscreenPhoto = true }
+                                        .testTag("student_photo_preview_tap")
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (hasPhoto && currentBitmap != null) {
+                            Image(
+                                bitmap = currentBitmap.asImageBitmap(),
+                                contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর ছবি, বড় করে দেখতে ট্যাপ করুন",
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.TopCenter,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.48f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(5.dp)
+                                    .size(22.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Fullscreen,
+                                        contentDescription = "ফুল স্ক্রিন",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(TealContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = studentName.trim().take(1).ifEmpty { "?" },
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TealDark
+                                    )
+                                }
+                                Text("ছবি নেই", fontSize = 11.sp, color = SlateMuted)
+                            }
+                        }
+                    }
+
+                    // Right: Compact 2x2 action grid + remove link
+                    if (canEditPhoto) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { showCameraDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("student_photo_camera_btn")
+                                ) {
+                                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ক্যামেরা", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = openGalleryWithBrowse,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.6f)),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("student_photo_gallery_btn")
+                                ) {
+                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("গ্যালারি", fontSize = 12.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = openFileManagerChooser,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("student_photo_file_btn")
+                                ) {
+                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ফাইল", fontSize = 12.sp, color = TealDark, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                                if (hasPhoto && currentBitmap != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            pendingPassportIsExisting = true
+                                            pendingPassportBitmap = currentBitmap
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("student_photo_passport_edit_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("সাজান", fontSize = 12.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                if (hasPhoto) {
+                                    TextButton(
+                                        onClick = { showDownloadDialog = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("student_photo_download_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("ডাউনলোড", fontSize = 12.sp, color = TealDark, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    TextButton(
+                                        onClick = { pendingDeletePhoto = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("student_photo_remove_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("ছবি সরান", fontSize = 12.sp, color = RoseDanger, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                } else {
+                                    Spacer(Modifier.width(1.dp))
+                                    TextButton(
+                                        onClick = onDismiss,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text("ঠিক আছে", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(CircleShape)
-                                    .background(TealContainer),
-                                contentAlignment = Alignment.Center
+                            Text(
+                                text = if (hasPhoto) "বড় করে দেখতে ছবিতে ট্যাপ করুন, অথবা নিচ থেকে ডাউনলোড করুন।" else "ছবি যুক্ত করার অনুমতি নেই।",
+                                fontSize = 12.sp,
+                                color = SlateMuted
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = studentName.trim().take(1).ifEmpty { "?" },
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TealDark
-                                )
-                            }
-                            Text("ছবি নেই", fontSize = 12.sp, color = SlateMuted)
-                        }
-                    }
-                }
-
-                if (canEditPhoto) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { showCameraDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("student_photo_camera_btn")
-                        ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("ক্যামেরা", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = openGalleryWithBrowse,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.6f)),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("student_photo_gallery_btn")
-                        ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("গ্যালারি", fontSize = 12.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = openFileManagerChooser,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("student_photo_file_btn")
-                        ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = TealDark, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("ফাইল ম্যানেজার", fontSize = 11.5.sp, color = TealDark, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                        if (currentBitmap != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    pendingPassportIsExisting = true
-                                    pendingPassportBitmap = currentBitmap
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("student_photo_passport_edit_btn")
-                            ) {
-                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("পাসপোর্ট সাজান", fontSize = 11.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                if (hasPhoto) {
+                                    OutlinedButton(
+                                        onClick = { showDownloadDialog = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.6f)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("student_photo_download_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("ডাউনলোড", fontSize = 12.sp, color = TealPrimary, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                TextButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("ঠিক আছে", fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
-
-                    if (currentBitmap != null) {
-                        TextButton(
-                            onClick = { pendingDeletePhoto = true },
-                            modifier = Modifier.testTag("student_photo_remove_btn")
-                        ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = RoseDanger, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("ছবি সরান", fontSize = 12.sp, color = RoseDanger)
-                        }
-                    }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("ঠিক আছে")
             }
         }
-    )
+    }
+
+    if (showFullscreenPhoto && hasPhoto && currentBitmap != null) {
+        FullscreenStudentPhotoDialog(
+            bitmap = currentBitmap,
+            studentName = studentName,
+            photoSizeLabel = photoSize.labelBn,
+            onDownload = {
+                showFullscreenPhoto = false
+                showDownloadDialog = true
+            },
+            onDismiss = { showFullscreenPhoto = false }
+        )
+    }
+
+    if (showDownloadDialog && hasPhoto && currentBitmap != null) {
+        PassportPhotoDownloadDialog(
+            sourceBitmap = currentBitmap,
+            studentName = studentName,
+            initialSize = photoSize,
+            onDismiss = { showDownloadDialog = false },
+            onMessage = onMessage
+        )
+    }
 
     if (pendingDeletePhoto) {
         val labelName = studentName.ifBlank { "শিক্ষার্থী" }
@@ -824,3 +991,101 @@ fun StudentPhotoManagerDialog(
         )
     }
 }
+
+@Composable
+private fun FullscreenStudentPhotoDialog(
+    bitmap: Bitmap,
+    studentName: String,
+    photoSizeLabel: String,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        BackHandler(onBack = onDismiss)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xEE000000))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .testTag("student_photo_fullscreen_dialog")
+        ) {
+            if (!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "${studentName.ifBlank { "শিক্ষার্থী" }}-এর পূর্ণ আকারের ছবি",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 68.dp)
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                                scale = nextScale
+                                offset = if (nextScale <= 1.01f) {
+                                    Offset.Zero
+                                } else {
+                                    val maxX = size.width * (nextScale - 1f) * 0.5f
+                                    val maxY = size.height * (nextScale - 1f) * 0.5f
+                                    Offset(
+                                        x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                        y = (offset.y + pan.y).coerceIn(-maxY, maxY)
+                                    )
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = studentName.ifBlank { "শিক্ষার্থীর ছবি" },
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "পাসপোর্ট সাইজ · $photoSizeLabel",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp
+                    )
+                }
+                IconButton(
+                    onClick = onDownload,
+                    modifier = Modifier.testTag("student_photo_fullscreen_download_btn")
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = "ডাউনলোড করুন", tint = Color.White)
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("student_photo_fullscreen_close_btn")
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "বন্ধ করুন", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+

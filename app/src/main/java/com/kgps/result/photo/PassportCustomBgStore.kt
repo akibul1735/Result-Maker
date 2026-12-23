@@ -1,6 +1,9 @@
 package com.kgps.result.photo
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.roundToInt
 
 /**
@@ -153,5 +156,72 @@ object PassportCustomBgStore {
         }.let { if (it < 0f) it + 360f else it }
         val s = if (maxC < 1e-5f) 0f else delta / maxC
         return Triple(h, s, maxC)
+    }
+}
+
+enum class PassportPhotoSize(
+    val id: String,
+    val labelBn: String,
+    val subtitleBn: String,
+    val aspect: Float,
+    val outputWidth: Int,
+    val outputHeight: Int
+) {
+    MM_35X45(
+        id = "35x45",
+        labelBn = "৩৫×৪৫ মিমি",
+        subtitleBn = "স্কুল আইডি ও ভিসা স্ট্যান্ডার্ড (৭:৯)",
+        aspect = 35f / 45f,
+        outputWidth = 420,
+        outputHeight = 540
+    ),
+    MM_45X55(
+        id = "45x55",
+        labelBn = "৪৫×৫৫ মিমি",
+        subtitleBn = "বাংলাদেশ পাসপোর্ট স্ট্যান্ডার্ড (৯:১১)",
+        aspect = 45f / 55f,
+        outputWidth = 450,
+        outputHeight = 550
+    );
+
+    companion object {
+        fun fromId(id: String?): PassportPhotoSize =
+            entries.firstOrNull { it.id == id } ?: MM_35X45
+    }
+}
+
+object PassportPhotoPrefsStore {
+    private const val PREFS_NAME = "passport_photo_prefs"
+    private const val KEY_PHOTO_SIZE = "passport_photo_size_id"
+
+    private val _sizeFlow = MutableStateFlow(PassportPhotoSize.MM_35X45)
+    val sizeFlow: StateFlow<PassportPhotoSize> = _sizeFlow.asStateFlow()
+
+    @Volatile
+    private var loaded = false
+
+    fun load(context: Context): PassportPhotoSize {
+        if (loaded) return _sizeFlow.value
+        val saved = runCatching {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_PHOTO_SIZE, null)
+        }.getOrNull()
+        val resolved = PassportPhotoSize.fromId(saved)
+        _sizeFlow.value = resolved
+        loaded = true
+        return resolved
+    }
+
+    fun setSize(context: Context, size: PassportPhotoSize) {
+        _sizeFlow.value = size
+        loaded = true
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PHOTO_SIZE, size.id)
+                .apply()
+        }
     }
 }

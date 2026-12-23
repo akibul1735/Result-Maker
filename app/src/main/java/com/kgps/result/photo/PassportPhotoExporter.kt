@@ -1,0 +1,478 @@
+package com.kgps.result.photo
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+enum class PassportExportDpi(
+    val dpi: Int,
+    val labelBn: String,
+    val noteBn: String
+) {
+    DPI_150(150, "১৫০ DPI", "ওয়েব ও অনলাইন ফর্ম"),
+    DPI_300(300, "৩০০ DPI", "প্রিন্ট স্ট্যান্ডার্ড"),
+    DPI_600(600, "৬০০ DPI", "উচ্চ রেজোলিউশন");
+}
+
+enum class PassportExportFormat(
+    val extension: String,
+    val mimeType: String,
+    val labelBn: String
+) {
+    JPEG("jpg", "image/jpeg", "JPEG"),
+    PNG("png", "image/png", "PNG");
+}
+
+data class PassportExportSpec(
+    val size: PassportPhotoSize = PassportPhotoSize.MM_35X45,
+    val dpi: PassportExportDpi = PassportExportDpi.DPI_300,
+    val maxSizeKb: Int? = null,
+    val format: PassportExportFormat = PassportExportFormat.JPEG,
+    val enhanceLight: Boolean = true
+)
+
+data class PassportExportResult(
+    val bytes: ByteArray,
+    val width: Int,
+    val height: Int,
+    val dpi: Int,
+    val format: PassportExportFormat,
+    val jpegQualityUsed: Int?,
+    val withinKbLimit: Boolean,
+    val downscaledForKbLimit: Boolean
+) {
+    val sizeKb: Double get() = bytes.size / 1024.0
+}
+
+data class PassportGallerySaveResult(
+    val success: Boolean,
+    val uri: Uri? = null,
+    val displayName: String = "",
+    val requiresSafFallback: Boolean = false,
+    val errorMessage: String? = null
+)
+
+/**
+ * Zero-bloat, fully offline passport photo exporter:
+ * - Physical millimeter -> exact pixel dimensions for 150 / 300 / 600 DPI
+ * - Embeds real JPEG JFIF DPI density metadata so printers & portals detect the chosen DPI
+ * - Binary-searches JPEG quality (with graceful downscale fallback) to stay strictly under any KB limit
+ * - Applies lightweight Unsharp Mask + gentle shadow clarity lift with 0 MB extra model bloat
+ */
+object PassportPhotoExporter {
+
+    private const val MM_PER_INCH = 25.4f
+    private const val MIN_JPEG_QUALITY = 12
+    private const val MAX_JPEG_QUALITY = 98
+    private const val DEFAULT_JPEG_QUALITY = 95
+
+    val KB_LIMIT_PRESETS: List<Int?> = listOf(null, 50, 100, 200, 300, 500)
+
+    fun pixelDimensions(size: PassportPhotoSize, dpi: PassportExportDpi): Pair<Int, Int> =
+        pixelDimensions(size, dpi.dpi)
+
+    fun pixelDimensions(size: PassportPhotoSize, dpi: Int): Pair<Int, Int> {
+        val safeDpi = dpi.coerceIn(72, 1200)
+        val mmW = when (size) {
+            PassportPhotoSize.MM_35X45 -> 35f
+            PassportPhotoSize.MM_45X55 -> 45f
+        }
+        val mmH = when (size) {
+            PassportPhotoSize.MM_35X45 -> 45f
+            PassportPhotoSize.MM_45X55 -> 55f
+        }
+        val pxW = (mmW / MM_PER_INCH * safeDpi).roundToInt().coerceAtLeast(32)
+        val pxH = (mmH / MM_PER_INCH * safeDpi).roundToInt().coerceAtLeast(32)
+        return pxW to pxH
+    }
+
+    /**
+     * Patches or inserts a standard JFIF APP0 header with unit=1 (dots per inch)
+     * and exact X/Y DPI density values. Pure Kotlin byte operation for JVM testing.
+     */
+    internal fun injectJpegDpi(jpegBytes: ByteArray, dpi: Int): ByteArray {
+        if (jpegBytes.size < 4 || jpegBytes[0] != 0xFF.toByte() || jpegBytes[1] != 0xD8.toByte()) {
+            return jpegBytes
+        }
+        val safeDpi = dpi.coerceIn(72, 1200)
+        val hi = ((safeDpi shr 8) and 0xFF).toByte()
+        val lo = (safeDpi and 0xFF).toByte()
+
+        // If an APP0 JFIF segment is already right after SOI, patch in-place
+        if (jpegBytes.size >= 18 &&
+            jpegBytes[2] == 0xFF.toByte() &&
+            jpegBytes[3] == 0xE0.toByte()
+        ) {
+            val segLen = ((jpegBytes[4].toInt() and 0xFF) shl 8) or (jpegBytes[5].toInt() and 0xFF)
+            val isJfif = segLen >= 16 &&
+                jpegBytes[6] == 'J'.code.toByte() &&
+                jpegBytes[7] == 'F'.code.toByte() &&
+                jpegBytes[8] == 'I'.code.toByte() &&
+                jpegBytes[9] == 'F'.code.toByte() &&
+                jpegBytes[10] == 0.toByte()
+            if (isJfif) {
+                val out = jpegBytes.copyOf()
+                out[13] = 1 // units: 1 = dots per inch
+                out[14] = hi
+                out[15] = lo
+                out[16] = hi
+                out[17] = lo
+                return out
+            }
+        }
+
+        // Otherwise insert a valid 18-byte JFIF APP0 marker directly after SOI (FF D8)
+        val app0 = byteArrayOf(
+            0xFF.toByte(), 0xE0.toByte(),
+            0x00, 0x10,
+            'J'.code.toByte(), 'F'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 0x00,
+            0x01, 0x02, // JFIF v1.02
+            0x01,       // units: 1 = dots per inch
+            hi, lo,     // Xdensity
+            hi, lo,     // Ydensity
+            0x00, 0x00  // no thumbnail
+        )
+        val out = ByteArray(jpegBytes.size + app0.size)
+        out[0] = jpegBytes[0]
+        out[1] = jpegBytes[1]
+        System.arraycopy(app0, 0, out, 2, app0.size)
+        System.arraycopy(jpegBytes, 2, out, 2 + app0.size, jpegBytes.size - 2)
+        return out
+    }
+
+    /**
+     * Reads back JFIF DPI density from a JPEG byte array (used for tests and verification).
+     */
+    internal fun readJpegDpi(jpegBytes: ByteArray): Pair<Int, Int>? {
+        if (jpegBytes.size < 18 ||
+            jpegBytes[0] != 0xFF.toByte() ||
+            jpegBytes[1] != 0xD8.toByte() ||
+            jpegBytes[2] != 0xFF.toByte() ||
+            jpegBytes[3] != 0xE0.toByte()
+        ) {
+            return null
+        }
+        val isJfif = jpegBytes[6] == 'J'.code.toByte() &&
+            jpegBytes[7] == 'F'.code.toByte() &&
+            jpegBytes[8] == 'I'.code.toByte() &&
+            jpegBytes[9] == 'F'.code.toByte() &&
+            jpegBytes[10] == 0.toByte()
+        if (!isJfif || jpegBytes[13].toInt() != 1) return null
+        val xDpi = ((jpegBytes[14].toInt() and 0xFF) shl 8) or (jpegBytes[15].toInt() and 0xFF)
+        val yDpi = ((jpegBytes[16].toInt() and 0xFF) shl 8) or (jpegBytes[17].toInt() and 0xFF)
+        return xDpi to yDpi
+    }
+
+    /**
+     * Pure-Kotlin lightweight portrait enhancer (Unsharp Mask + gentle shadow clarity lift).
+     * Runs safely offline with zero external libraries or native crashes.
+     */
+    internal fun enhancePortraitPixels(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        sharpenAmount: Float = 0.42f,
+        clarityLift: Float = 0.035f
+    ): IntArray {
+        val count = width * height
+        if (width < 3 || height < 3 || pixels.size < count) return pixels
+
+        // Separable 3-tap box blur for smooth unsharp halo control
+        val tempR = IntArray(count)
+        val tempG = IntArray(count)
+        val tempB = IntArray(count)
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                val xl = (x - 1).coerceAtLeast(0)
+                val xr = (x + 1).coerceAtMost(width - 1)
+                val p0 = pixels[row + xl]
+                val p1 = pixels[row + x]
+                val p2 = pixels[row + xr]
+                tempR[row + x] = (((p0 shr 16) and 0xFF) + ((p1 shr 16) and 0xFF) * 2 + ((p2 shr 16) and 0xFF)) shr 2
+                tempG[row + x] = (((p0 shr 8) and 0xFF) + ((p1 shr 8) and 0xFF) * 2 + ((p2 shr 8) and 0xFF)) shr 2
+                tempB[row + x] = ((p0 and 0xFF) + (p1 and 0xFF) * 2 + (p2 and 0xFF)) shr 2
+            }
+        }
+
+        val out = IntArray(count)
+        val s = sharpenAmount.coerceIn(0f, 1.2f)
+        val lift = clarityLift.coerceIn(0f, 0.12f)
+        for (y in 0 until height) {
+            val yt = (y - 1).coerceAtLeast(0) * width
+            val yc = y * width
+            val yb = (y + 1).coerceAtMost(height - 1) * width
+            for (x in 0 until width) {
+                val idx = yc + x
+                val px = pixels[idx]
+                val a = (px ushr 24) and 0xFF
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+
+                val br = (tempR[yt + x] + tempR[idx] * 2 + tempR[yb + x]) shr 2
+                val bg = (tempG[yt + x] + tempG[idx] * 2 + tempG[yb + x]) shr 2
+                val bb = (tempB[yt + x] + tempB[idx] * 2 + tempB[yb + x]) shr 2
+
+                // Threshold avoids amplifying flat-background JPEG noise
+                val dr = r - br
+                val dg = g - bg
+                val db = b - bb
+                val sr = if (abs(dr) >= 3) r + dr * s else r.toFloat()
+                val sg = if (abs(dg) >= 3) g + dg * s else g.toFloat()
+                val sb = if (abs(db) >= 3) b + db * s else b.toFloat()
+
+                // Gentle midtone/shadow lift so printed faces look bright and clear
+                val luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+                val boost = if (lift > 0f) (1f - luma * luma) * (lift * 255f) else 0f
+
+                val nr = (sr + boost).roundToInt().coerceIn(0, 255)
+                val ng = (sg + boost).roundToInt().coerceIn(0, 255)
+                val nb = (sb + boost).roundToInt().coerceIn(0, 255)
+                out[idx] = (a shl 24) or (nr shl 16) or (ng shl 8) or nb
+            }
+        }
+        return out
+    }
+
+    /**
+     * Pure helper to pick the best-fitting JPEG quality via binary search against a byte budget.
+     */
+    internal fun findMaxQualityUnderLimit(
+        maxBytes: Int,
+        minQuality: Int = MIN_JPEG_QUALITY,
+        maxQuality: Int = MAX_JPEG_QUALITY,
+        encodeAtQuality: (Int) -> ByteArray
+    ): Pair<Int, ByteArray> {
+        // Quick check at max quality first
+        val highBytes = encodeAtQuality(maxQuality)
+        if (highBytes.size <= maxBytes) {
+            return maxQuality to highBytes
+        }
+        var lo = minQuality
+        var hi = maxQuality - 1
+        var bestQ = minQuality
+        var bestBytes: ByteArray? = null
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val candidate = encodeAtQuality(mid)
+            if (candidate.size <= maxBytes) {
+                bestQ = mid
+                bestBytes = candidate
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return if (bestBytes != null) {
+            bestQ to bestBytes
+        } else {
+            minQuality to encodeAtQuality(minQuality)
+        }
+    }
+
+    fun renderExportBitmap(source: Bitmap, spec: PassportExportSpec): Bitmap {
+        val (targetW, targetH) = pixelDimensions(spec.size, spec.dpi)
+        val scaled = scaleCenterTopCrop(source, targetW, targetH)
+        if (!spec.enhanceLight) return scaled
+        return try {
+            val safeBmp = if (scaled.config == Bitmap.Config.ARGB_8888 && scaled.isMutable) {
+                scaled
+            } else {
+                scaled.copy(Bitmap.Config.ARGB_8888, true) ?: return scaled
+            }
+            val w = safeBmp.width
+            val h = safeBmp.height
+            val pixels = IntArray(w * h)
+            safeBmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            val enhanced = enhancePortraitPixels(pixels, w, h)
+            safeBmp.setPixels(enhanced, 0, w, 0, 0, w, h)
+            safeBmp
+        } catch (_: Throwable) {
+            scaled
+        }
+    }
+
+    fun encodeWithSpec(source: Bitmap, spec: PassportExportSpec): PassportExportResult {
+        val rendered = renderExportBitmap(source, spec)
+        val maxBytes = spec.maxSizeKb?.takeIf { it > 0 }?.times(1024)
+
+        if (spec.format == PassportExportFormat.PNG) {
+            val out = ByteArrayOutputStream()
+            rendered.compress(Bitmap.CompressFormat.PNG, 100, out)
+            val bytes = out.toByteArray()
+            val within = maxBytes == null || bytes.size <= maxBytes
+            return PassportExportResult(
+                bytes = bytes,
+                width = rendered.width,
+                height = rendered.height,
+                dpi = spec.dpi.dpi,
+                format = PassportExportFormat.PNG,
+                jpegQualityUsed = null,
+                withinKbLimit = within,
+                downscaledForKbLimit = false
+            )
+        }
+
+        // JPEG encoding with real JFIF DPI metadata & optional strict KB budget
+        val encodeJpeg: (Bitmap, Int) -> ByteArray = { bmp, q ->
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, q.coerceIn(MIN_JPEG_QUALITY, MAX_JPEG_QUALITY), baos)
+            injectJpegDpi(baos.toByteArray(), spec.dpi.dpi)
+        }
+
+        if (maxBytes == null) {
+            val bytes = encodeJpeg(rendered, DEFAULT_JPEG_QUALITY)
+            return PassportExportResult(
+                bytes = bytes,
+                width = rendered.width,
+                height = rendered.height,
+                dpi = spec.dpi.dpi,
+                format = PassportExportFormat.JPEG,
+                jpegQualityUsed = DEFAULT_JPEG_QUALITY,
+                withinKbLimit = true,
+                downscaledForKbLimit = false
+            )
+        }
+
+        var working = rendered
+        var downscaled = false
+        var bestResult: Pair<Int, ByteArray> = findMaxQualityUnderLimit(maxBytes) { q ->
+            encodeJpeg(working, q)
+        }
+
+        // If even min JPEG quality exceeds a very tight KB cap, step dimensions down gently
+        var passes = 0
+        while (bestResult.second.size > maxBytes && passes < 5 && working.width > 120 && working.height > 120) {
+            val nextW = (working.width * 0.85f).roundToInt().coerceAtLeast(100)
+            val nextH = (working.height * 0.85f).roundToInt().coerceAtLeast(100)
+            val smaller = runCatching { Bitmap.createScaledBitmap(working, nextW, nextH, true) }.getOrNull() ?: break
+            working = smaller
+            downscaled = true
+            bestResult = findMaxQualityUnderLimit(maxBytes) { q ->
+                encodeJpeg(working, q)
+            }
+            passes++
+        }
+
+        return PassportExportResult(
+            bytes = bestResult.second,
+            width = working.width,
+            height = working.height,
+            dpi = spec.dpi.dpi,
+            format = PassportExportFormat.JPEG,
+            jpegQualityUsed = bestResult.first,
+            withinKbLimit = bestResult.second.size <= maxBytes,
+            downscaledForKbLimit = downscaled
+        )
+    }
+
+    fun buildSuggestedFileName(
+        studentName: String,
+        spec: PassportExportSpec,
+        actualSizeBytes: Int? = null
+    ): String {
+        val safeName = studentName.trim()
+            .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+            .trim('_')
+            .take(28)
+            .ifBlank { "student" }
+        val kbPart = actualSizeBytes?.let { "_${((it + 1023) / 1024)}kb" }.orEmpty()
+        return "Passport_${safeName}_${spec.size.id}_${spec.dpi.dpi}dpi$kbPart.${spec.format.extension}"
+    }
+
+    fun saveToGallery(
+        context: Context,
+        result: PassportExportResult,
+        suggestedFileName: String
+    ): PassportGallerySaveResult {
+        // Android 10+ (API 29+): zero-permission MediaStore save into Pictures/ResultMaker
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.applicationContext.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, suggestedFileName)
+                put(MediaStore.Images.Media.MIME_TYPE, result.format.mimeType)
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ResultMaker")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            var insertedUri: Uri? = null
+            return try {
+                insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return PassportGallerySaveResult(
+                        success = false,
+                        requiresSafFallback = true,
+                        errorMessage = "গ্যালারিতে ফাইল তৈরি করা যায়নি"
+                    )
+                resolver.openOutputStream(insertedUri)?.use { out ->
+                    out.write(result.bytes)
+                    out.flush()
+                } ?: throw IllegalStateException("OutputStream null")
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(insertedUri, doneValues, null, null)
+                PassportGallerySaveResult(
+                    success = true,
+                    uri = insertedUri,
+                    displayName = suggestedFileName
+                )
+            } catch (t: Throwable) {
+                if (insertedUri != null) {
+                    runCatching { resolver.delete(insertedUri, null, null) }
+                }
+                PassportGallerySaveResult(
+                    success = false,
+                    requiresSafFallback = true,
+                    errorMessage = t.message ?: "সংরক্ষণে সমস্যা হয়েছে"
+                )
+            }
+        }
+        // API 24–28: use zero-permission SAF CreateDocument launcher instead of requesting legacy storage permission
+        return PassportGallerySaveResult(
+            success = false,
+            requiresSafFallback = true,
+            displayName = suggestedFileName
+        )
+    }
+
+    private fun scaleCenterTopCrop(src: Bitmap, targetW: Int, targetH: Int): Bitmap {
+        val safeSrc = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
+                src.copy(Bitmap.Config.ARGB_8888, false) ?: src
+            } else {
+                src
+            }
+        } catch (_: Throwable) {
+            src
+        }
+        val srcW = safeSrc.width.coerceAtLeast(1)
+        val srcH = safeSrc.height.coerceAtLeast(1)
+        val targetAspect = targetW.toFloat() / targetH.toFloat()
+        val srcAspect = srcW.toFloat() / srcH.toFloat()
+
+        val cropped = if (abs(srcAspect - targetAspect) < 0.01f) {
+            safeSrc
+        } else if (srcAspect > targetAspect) {
+            val cropW = (srcH * targetAspect).roundToInt().coerceIn(1, srcW)
+            val cropX = ((srcW - cropW) * 0.5f).roundToInt().coerceIn(0, srcW - cropW)
+            Bitmap.createBitmap(safeSrc, cropX, 0, cropW, srcH)
+        } else {
+            val cropH = (srcW / targetAspect).roundToInt().coerceIn(1, srcH)
+            // Keep top anchored gently so heads/hair are never clipped
+            val cropY = ((srcH - cropH) * 0.2f).roundToInt().coerceIn(0, srcH - cropH)
+            Bitmap.createBitmap(safeSrc, 0, cropY, srcW, cropH)
+        }
+        return if (cropped.width == targetW && cropped.height == targetH) {
+            cropped
+        } else {
+            Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+        }
+    }
+}

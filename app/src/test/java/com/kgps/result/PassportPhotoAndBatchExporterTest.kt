@@ -244,4 +244,70 @@ class PassportPhotoAndBatchExporterTest {
         assertNull(customSettings.copy(removeBg = false).resolvedBgColorInt())
         assertEquals(PassportBgColor.SKY_BLUE.colorInt, customSettings.copy(bgColor = PassportBgColor.SKY_BLUE).resolvedBgColorInt())
     }
+
+    @Test
+    fun passportPhotoSizeResolvesIdsAndAspects() {
+        assertEquals(com.kgps.result.photo.PassportPhotoSize.MM_35X45, com.kgps.result.photo.PassportPhotoSize.fromId("35x45"))
+        assertEquals(com.kgps.result.photo.PassportPhotoSize.MM_45X55, com.kgps.result.photo.PassportPhotoSize.fromId("45x55"))
+        assertEquals(com.kgps.result.photo.PassportPhotoSize.MM_35X45, com.kgps.result.photo.PassportPhotoSize.fromId("unknown"))
+        assertEquals(com.kgps.result.photo.PassportPhotoSize.MM_35X45, com.kgps.result.photo.PassportPhotoSize.fromId(null))
+
+        val s35 = com.kgps.result.photo.PassportPhotoSize.MM_35X45
+        val s45 = com.kgps.result.photo.PassportPhotoSize.MM_45X55
+        assertEquals(35f / 45f, s35.aspect, 0.0001f)
+        assertEquals(45f / 55f, s45.aspect, 0.0001f)
+        assertEquals(s35.aspect, s35.outputWidth.toFloat() / s35.outputHeight.toFloat(), 0.001f)
+        assertEquals(s45.aspect, s45.outputWidth.toFloat() / s45.outputHeight.toFloat(), 0.001f)
+    }
+
+    @Test
+    fun passportPhotoExporterDpiKbAndEnhancerWorkAccurately() {
+        val s35 = com.kgps.result.photo.PassportPhotoSize.MM_35X45
+        val s45 = com.kgps.result.photo.PassportPhotoSize.MM_45X55
+
+        // Exact physical mm -> pixel dimensions at 150 / 300 / 600 DPI
+        assertEquals(207 to 266, com.kgps.result.photo.PassportPhotoExporter.pixelDimensions(s35, com.kgps.result.photo.PassportExportDpi.DPI_150))
+        assertEquals(413 to 531, com.kgps.result.photo.PassportPhotoExporter.pixelDimensions(s35, com.kgps.result.photo.PassportExportDpi.DPI_300))
+        assertEquals(827 to 1063, com.kgps.result.photo.PassportPhotoExporter.pixelDimensions(s35, com.kgps.result.photo.PassportExportDpi.DPI_600))
+        assertEquals(531 to 650, com.kgps.result.photo.PassportPhotoExporter.pixelDimensions(s45, com.kgps.result.photo.PassportExportDpi.DPI_300))
+
+        // JFIF APP0 DPI injection (insertion case when no APP0 exists)
+        val bareJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xDB.toByte(), 0x00, 0x04, 0x00, 0x00)
+        val injected300 = com.kgps.result.photo.PassportPhotoExporter.injectJpegDpi(bareJpeg, 300)
+        assertEquals(300 to 300, com.kgps.result.photo.PassportPhotoExporter.readJpegDpi(injected300))
+
+        // JFIF APP0 DPI patching (in-place update when APP0 already exists)
+        val patched600 = com.kgps.result.photo.PassportPhotoExporter.injectJpegDpi(injected300, 600)
+        assertEquals(600 to 600, com.kgps.result.photo.PassportPhotoExporter.readJpegDpi(patched600))
+        assertEquals(injected300.size, patched600.size)
+
+        // Binary-search JPEG quality picks highest quality strictly under byte limit
+        val (bestQ, bestBytes) = com.kgps.result.photo.PassportPhotoExporter.findMaxQualityUnderLimit(
+            maxBytes = 50_000,
+            encodeAtQuality = { q -> ByteArray(q * 600) }
+        )
+        assertEquals(83, bestQ) // 83 * 600 = 49,800 <= 50,000; 84 * 600 = 50,400 > 50,000
+        assertTrue(bestBytes.size <= 50_000)
+
+        // Lightweight portrait enhancer preserves dimensions and lifts dark midtones slightly
+        val w = 8
+        val h = 8
+        val darkPx = (0xFF shl 24) or (80 shl 16) or (70 shl 8) or 60
+        val pixels = IntArray(w * h) { darkPx }
+        val enhanced = com.kgps.result.photo.PassportPhotoExporter.enhancePortraitPixels(pixels, w, h)
+        assertEquals(pixels.size, enhanced.size)
+        val centerR = (enhanced[4 * w + 4] shr 16) and 0xFF
+        assertTrue("Expected subtle shadow lift above 80, got $centerR", centerR > 80)
+
+        // Filename builder sanitizes unsafe path characters cleanly
+        val spec = com.kgps.result.photo.PassportExportSpec(
+            size = s35,
+            dpi = com.kgps.result.photo.PassportExportDpi.DPI_300,
+            format = com.kgps.result.photo.PassportExportFormat.JPEG
+        )
+        val name = com.kgps.result.photo.PassportPhotoExporter.buildSuggestedFileName("রাফি / ইসলাম?", spec, 82_000)
+        assertTrue(name.endsWith("_35x45_300dpi_81kb.jpg"))
+        assertFalse(name.contains("/"))
+        assertFalse(name.contains("?"))
+    }
 }

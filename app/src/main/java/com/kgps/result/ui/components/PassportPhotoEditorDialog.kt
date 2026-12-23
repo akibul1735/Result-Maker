@@ -7,7 +7,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -20,12 +23,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +52,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,9 +66,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,21 +82,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.bn
 import com.kgps.result.photo.PassportBgColor
 import com.kgps.result.photo.PassportCustomBgStore
 import com.kgps.result.photo.PassportEditSettings
 import com.kgps.result.photo.PassportPhotoEngine
+import com.kgps.result.photo.PassportPhotoPrefsStore
 import com.kgps.result.photo.PassportPreparedSource
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberNotice
@@ -153,11 +166,23 @@ fun PassportPhotoEditorDialog(
         )
     }
     val context = LocalContext.current
+    remember(context) { PassportPhotoPrefsStore.load(context) }
+    val photoSize by PassportPhotoPrefsStore.sizeFlow.collectAsStateWithLifecycle()
+    var compositedBase by remember(rawBitmap) { mutableStateOf<Bitmap?>(null) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showGuide by remember { mutableStateOf(!isExistingPhoto) }
     var showSliders by remember { mutableStateOf(isExistingPhoto) }
     var showColorPicker by remember { mutableStateOf(false) }
     var savedCustomColors by remember(context) { mutableStateOf(PassportCustomBgStore.load(context)) }
+
+    // GPU-accelerated live pan/pinch state (no bitmap re-render while finger is dragging)
+    var livePanOffset by remember { mutableStateOf(Offset.Zero) }
+    var liveScale by remember { mutableFloatStateOf(1f) }
+    var isGesturing by remember { mutableStateOf(false) }
+    var isSliderDragging by remember { mutableStateOf(false) }
+    var gestureCommitVersion by remember { mutableIntStateOf(0) }
+    val latestSettings by rememberUpdatedState(settings)
+    val latestIsAnalyzing by rememberUpdatedState(isAnalyzing)
 
     val compareInteraction = remember { MutableInteractionSource() }
     val holdingCompare by compareInteraction.collectIsPressedAsState()
@@ -244,15 +269,43 @@ fun PassportPhotoEditorDialog(
         }
     }
 
-    LaunchedEffect(prepared, settings) {
+    val activeBgColorInt = settings.resolvedBgColorInt()
+    LaunchedEffect(prepared, activeBgColorInt, settings.featherAmount, settings.selectedFaceIndex) {
         val src = prepared ?: return@LaunchedEffect
+        val hasMask = src.personMask != null && src.maskWidth > 0 && src.maskHeight > 0
+        if (activeBgColorInt == null || !hasMask) {
+            compositedBase = null
+            return@LaunchedEffect
+        }
+        val built = withContext(Dispatchers.Default) {
+            try {
+                PassportPhotoEngine.buildCompositedBaseBitmap(
+                    source = src,
+                    bgColor = activeBgColorInt,
+                    featherAmount = settings.featherAmount,
+                    selectedFaceIndex = settings.selectedFaceIndex
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        compositedBase = built?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+    }
+
+    LaunchedEffect(prepared, compositedBase, settings, photoSize, isSliderDragging) {
+        val src = prepared ?: return@LaunchedEffect
+        val versionAtStart = gestureCommitVersion
         val rendered = withContext(Dispatchers.Default) {
             try {
                 PassportPhotoEngine.renderPassportBitmap(
                     source = src,
                     settings = settings,
-                    outputWidth = PassportPhotoEngine.DEFAULT_OUTPUT_W,
-                    outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
+                    outputWidth = photoSize.outputWidth,
+                    outputHeight = photoSize.outputHeight,
+                    preCompositedBase = compositedBase,
+                    skipSharpen = isSliderDragging
                 )
             } catch (ce: CancellationException) {
                 throw ce
@@ -260,12 +313,20 @@ fun PassportPhotoEditorDialog(
                 rawBitmap.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
             }
         }
-        previewBitmap = rendered?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val valid = rendered?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        if (valid != null) {
+            previewBitmap = valid
+            if (!isGesturing && versionAtStart == gestureCommitVersion) {
+                livePanOffset = Offset.Zero
+                liveScale = 1f
+            }
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
             analysisJob?.cancel()
+            compositedBase = null
             previewBitmap = null
         }
     }
@@ -283,17 +344,17 @@ fun PassportPhotoEditorDialog(
                 .testTag("passport_photo_editor_dialog")
         ) {
             Column(Modifier.fillMaxSize()) {
-                // Compact Top Bar
+                // Slim Top Bar
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 2.dp,
+                    shadowElevation = 1.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 4.dp, vertical = 0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = onDismiss) {
@@ -302,15 +363,15 @@ fun PassportPhotoEditorDialog(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = if (isExistingPhoto && !hasRunAnalysis) "ছবি ম্যানুয়ালি সাজান" else "পাসপোর্ট ছবি সাজান",
-                                fontSize = 14.5.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = studentName.ifBlank { "শিক্ষার্থীর ছবি" },
-                                fontSize = 10.5.sp,
+                                text = "${studentName.ifBlank { "শিক্ষার্থীর ছবি" }} · ${photoSize.labelBn}",
+                                fontSize = 10.sp,
                                 color = SlateMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -331,7 +392,7 @@ fun PassportPhotoEditorDialog(
                                 shape = RoundedCornerShape(999.dp)
                             ) {
                                 Row(
-                                    Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -353,18 +414,20 @@ fun PassportPhotoEditorDialog(
                     }
                 }
 
-                // Body
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                // PINNED TOP PREVIEW (stays visible while controls scroll below)
+                val srcInfo = prepared
+                Surface(
+                    color = SlateBg,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Detection status badge
-                    val srcInfo = prepared
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // Compact detection status badge
                     if (isAnalyzing) {
                         Surface(
                             color = IndigoSoft,
@@ -461,74 +524,132 @@ fun PassportPhotoEditorDialog(
                         }
                     }
 
-                    // 35:45 Passport Preview with pinch/drag gestures
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.68f)
-                            .aspectRatio(PassportPhotoEngine.PASSPORT_ASPECT)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White)
-                            .border(2.dp, TealPrimary.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                            .pointerInput(isAnalyzing) {
-                                if (isAnalyzing) return@pointerInput
-                                detectTransformGestures { _, pan, zoomChange, _ ->
-                                    if (zoomChange != 1f || pan != Offset.Zero) {
-                                        val nextZoom = (settings.zoom * zoomChange).coerceIn(0.65f, 2.8f)
-                                        // offsetX/Y in PassportPhotoEngine scales by finalW * 0.45f, so 1 / 0.45 tracks finger 1:1 at every zoom
-                                        val panScale = 1.0f / 0.45f
-                                        val dx = -(pan.x / size.width.coerceAtLeast(1)) * panScale
-                                        val dy = -(pan.y / size.height.coerceAtLeast(1)) * panScale
-                                        settings = settings.copy(
-                                            zoom = nextZoom,
-                                            panX = (settings.panX + dx).coerceIn(-1.5f, 1.5f),
-                                            panY = (settings.panY + dy).coerceIn(-1.5f, 1.5f)
-                                        )
+                        // Pinned Passport Preview with smooth 60fps GPU drag/pinch gestures
+                        Box(
+                            modifier = Modifier
+                                .height(238.dp)
+                                .aspectRatio(photoSize.aspect, matchHeightConstraintsFirst = true)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(2.dp, TealPrimary.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        if (latestIsAnalyzing) return@awaitEachGesture
+                                        var panAccum = Offset.Zero
+                                        var scaleAccum = 1f
+                                        var moved = false
+                                        isGesturing = true
+                                        try {
+                                            do {
+                                                val event = awaitPointerEvent()
+                                                val canceled = event.changes.any { it.isConsumed }
+                                                if (!canceled) {
+                                                    val zoomChange = event.calculateZoom()
+                                                    val panChange = event.calculatePan()
+                                                    if (zoomChange != 1f || panChange != Offset.Zero) {
+                                                        moved = true
+                                                        val currentZoom = latestSettings.zoom
+                                                        val nextTotalZoom = (currentZoom * scaleAccum * zoomChange).coerceIn(0.65f, 2.8f)
+                                                        val appliedFactor = (nextTotalZoom / (currentZoom * scaleAccum).coerceAtLeast(0.01f))
+                                                        scaleAccum *= appliedFactor
+                                                        panAccum += panChange
+                                                        liveScale = scaleAccum
+                                                        livePanOffset = panAccum
+                                                        event.changes.forEach { if (it.id == down.id || it.pressed) it.consume() }
+                                                    }
+                                                }
+                                            } while (event.changes.any { it.pressed })
+                                        } finally {
+                                            isGesturing = false
+                                            if (moved) {
+                                                val s = latestSettings
+                                                val boxW = size.width.coerceAtLeast(1).toFloat()
+                                                val boxH = size.height.coerceAtLeast(1).toFloat()
+                                                val nextZoom = (s.zoom * scaleAccum).coerceIn(0.65f, 2.8f)
+                                                val effectiveScale = nextZoom / s.zoom.coerceAtLeast(0.01f)
+                                                val dx = -(panAccum.x / boxW) / 0.45f
+                                                val dy = -(panAccum.y / boxH) / 0.45f
+                                                gestureCommitVersion += 1
+                                                settings = s.copy(
+                                                    zoom = nextZoom,
+                                                    panX = (s.panX * effectiveScale + dx).coerceIn(-1.5f, 1.5f),
+                                                    panY = (s.panY * effectiveScale + dy).coerceIn(-1.5f, 1.5f)
+                                                )
+                                            } else {
+                                                livePanOffset = Offset.Zero
+                                                liveScale = 1f
+                                            }
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val shownBmp = if (holdingCompare) rawBitmap else previewBitmap
+                            val imageModifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    if (!holdingCompare) {
+                                        translationX = livePanOffset.x
+                                        translationY = livePanOffset.y
+                                        scaleX = liveScale
+                                        scaleY = liveScale
                                     }
                                 }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val shownBmp = if (holdingCompare) rawBitmap else previewBitmap
-                        if (shownBmp != null && !shownBmp.isRecycled && shownBmp.width > 0 && shownBmp.height > 0) {
-                            Image(
-                                bitmap = shownBmp.asImageBitmap(),
-                                contentDescription = "পাসপোর্ট ছবি প্রিভিউ",
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.TopCenter,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else if (!rawBitmap.isRecycled && rawBitmap.width > 0 && rawBitmap.height > 0) {
-                            Image(
-                                bitmap = rawBitmap.asImageBitmap(),
-                                contentDescription = "আসল ছবি",
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.TopCenter,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        if (showGuide && !holdingCompare) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val ovalW = size.width * 0.54f
-                                val ovalH = size.height * 0.50f
-                                val left = (size.width - ovalW) * 0.5f
-                                val top = size.height * 0.16f
-                                drawOval(
-                                    color = Color.White.copy(alpha = 0.65f),
-                                    topLeft = Offset(left, top),
-                                    size = Size(ovalW, ovalH),
-                                    style = Stroke(
-                                        width = 2.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
-                                    )
+                            if (shownBmp != null && !shownBmp.isRecycled && shownBmp.width > 0 && shownBmp.height > 0) {
+                                Image(
+                                    bitmap = shownBmp.asImageBitmap(),
+                                    contentDescription = "পাসপোর্ট ছবি প্রিভিউ",
+                                    contentScale = ContentScale.Fit,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = imageModifier
+                                )
+                            } else if (!rawBitmap.isRecycled && rawBitmap.width > 0 && rawBitmap.height > 0) {
+                                Image(
+                                    bitmap = rawBitmap.asImageBitmap(),
+                                    contentDescription = "আসল ছবি",
+                                    contentScale = ContentScale.Fit,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = imageModifier
                                 )
                             }
+                            if (showGuide && !holdingCompare) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val ovalW = size.width * 0.54f
+                                    val ovalH = size.height * 0.50f
+                                    val left = (size.width - ovalW) * 0.5f
+                                    val top = size.height * 0.16f
+                                    drawOval(
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        topLeft = Offset(left, top),
+                                        size = Size(ovalW, ovalH),
+                                        style = Stroke(
+                                            width = 2.dp.toPx(),
+                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                                        )
+                                    )
+                                }
+                            }
                         }
+                        Text(
+                            text = "${photoSize.labelBn} পাসপোর্ট · আঙুল দিয়ে টেনে বা জুম করে সাজান",
+                            fontSize = 9.5.sp,
+                            color = SlateMuted
+                        )
                     }
-                    Text(
-                        text = "৩৫×৪৫ মিমি পাসপোর্ট · আঙুল দিয়ে টেনে বা জুম করে সাজান",
-                        fontSize = 9.5.sp,
-                        color = SlateMuted
-                    )
+                }
+                HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f), thickness = 1.dp)
+
+                // SCROLLABLE CONTROLS BELOW (preview remains pinned above!)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
 
                     // Multiple Face / Person Selector (removes unselected people like background!)
                     val facesList = srcInfo?.faces.orEmpty()
@@ -927,7 +1048,7 @@ fun PassportPhotoEditorDialog(
                         )
                     }
 
-                    // Manual Tune Sliders
+                    // Compact Manual Tune Sliders (single-line rows to keep settings tight & preview live)
                     if (showSliders) {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
@@ -935,28 +1056,43 @@ fun PassportPhotoEditorDialog(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(0.dp)
+                            ) {
                                 PassportCompactSlider(
-                                    label = "সূক্ষ্ম সোজা করা",
+                                    label = "সোজা করা",
                                     valueText = "${bn(settings.fineStraightenDeg.roundToInt().toString())}°",
                                     value = settings.fineStraightenDeg,
                                     range = -15f..15f,
-                                    onChange = { settings = settings.copy(fineStraightenDeg = it) }
+                                    onChange = {
+                                        isSliderDragging = true
+                                        settings = settings.copy(fineStraightenDeg = it)
+                                    },
+                                    onChangeFinished = { isSliderDragging = false }
                                 )
                                 PassportCompactSlider(
                                     label = "জুম",
                                     valueText = "${bn((settings.zoom * 100).roundToInt().toString())}%",
                                     value = settings.zoom,
                                     range = 0.7f..2.6f,
-                                    onChange = { settings = settings.copy(zoom = it) }
+                                    onChange = {
+                                        isSliderDragging = true
+                                        settings = settings.copy(zoom = it)
+                                    },
+                                    onChangeFinished = { isSliderDragging = false }
                                 )
                                 if (settings.smartEnhance) {
                                     PassportCompactSlider(
-                                        label = "স্মার্ট ফিল্টার মাত্রা",
+                                        label = "স্মার্ট ফিল্টার",
                                         valueText = "${bn((settings.enhanceStrength * 100).roundToInt().toString())}%",
                                         value = settings.enhanceStrength,
                                         range = 0f..1f,
-                                        onChange = { settings = settings.copy(enhanceStrength = it) }
+                                        onChange = {
+                                            isSliderDragging = true
+                                            settings = settings.copy(enhanceStrength = it)
+                                        },
+                                        onChangeFinished = { isSliderDragging = false }
                                     )
                                 }
                                 if (settings.removeBg && !settings.bgColor.isOriginal && prepared?.personMask != null) {
@@ -965,15 +1101,23 @@ fun PassportPhotoEditorDialog(
                                         valueText = "${bn((settings.featherAmount * 100).roundToInt().toString())}%",
                                         value = settings.featherAmount,
                                         range = 0f..1f,
-                                        onChange = { settings = settings.copy(featherAmount = it) }
+                                        onChange = {
+                                            isSliderDragging = true
+                                            settings = settings.copy(featherAmount = it)
+                                        },
+                                        onChangeFinished = { isSliderDragging = false }
                                     )
                                 }
                                 PassportCompactSlider(
-                                    label = "আলো (ব্রাইটনেস)",
+                                    label = "ব্রাইটনেস",
                                     valueText = "${bn((settings.brightness * 100).roundToInt().toString())}%",
                                     value = settings.brightness,
                                     range = -0.25f..0.25f,
-                                    onChange = { settings = settings.copy(brightness = it) }
+                                    onChange = {
+                                        isSliderDragging = true
+                                        settings = settings.copy(brightness = it)
+                                    },
+                                    onChangeFinished = { isSliderDragging = false }
                                 )
                             }
                         }
@@ -1074,8 +1218,10 @@ fun PassportPhotoEditorDialog(
                                                 PassportPhotoEngine.renderPassportBitmap(
                                                     source = src,
                                                     settings = settings,
-                                                    outputWidth = PassportPhotoEngine.DEFAULT_OUTPUT_W,
-                                                    outputHeight = PassportPhotoEngine.DEFAULT_OUTPUT_H
+                                                    outputWidth = photoSize.outputWidth,
+                                                    outputHeight = photoSize.outputHeight,
+                                                    preCompositedBase = compositedBase,
+                                                    skipSharpen = false
                                                 )
                                             } catch (_: Throwable) {
                                                 previewBitmap?.takeIf { !it.isRecycled } ?: rawBitmap
@@ -1210,18 +1356,45 @@ private fun PassportCompactSlider(
     valueText: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
+    onChange: (Float) -> Unit,
+    onChangeFinished: () -> Unit = {}
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontSize = 10.5.sp, color = SlateText, fontWeight = FontWeight.Medium)
-            Text(valueText, fontSize = 10.5.sp, color = TealDark, fontWeight = FontWeight.Bold)
-        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            color = SlateText,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(74.dp)
+        )
         Slider(
             value = value,
             onValueChange = onChange,
+            onValueChangeFinished = onChangeFinished,
             valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = TealPrimary, activeTrackColor = TealPrimary)
+            colors = SliderDefaults.colors(
+                thumbColor = TealPrimary,
+                activeTrackColor = TealPrimary
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = valueText,
+            fontSize = 10.5.sp,
+            color = TealDark,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(40.dp)
         )
     }
 }
+

@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
@@ -121,7 +123,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.BENGALI_APP_FONT_LIST
+import com.kgps.result.photo.PassportPhotoPrefsStore
+import com.kgps.result.photo.PassportPhotoSize
 import com.kgps.result.BENGALI_PDF_FONT_LIST
 import com.kgps.result.CsvHeaderStyle
 import com.kgps.result.CustomClassDef
@@ -340,6 +345,8 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val ctx = LocalContext.current
+    remember(ctx) { PassportPhotoPrefsStore.load(ctx) }
+    val activePassportSize by PassportPhotoPrefsStore.sizeFlow.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val showCollaborationUi = activeSchool != null && activeSchool.joinCode != "LOCAL"
     val isAdmin = activeSchool?.isAdmin(currentUserId) ?: true
@@ -891,6 +898,15 @@ fun SettingsScreen(
             keywords = "decimal precision round fraction mark দশমিক রাউন্ড নম্বর ভগ্নাংশ",
             icon = Icons.Rounded.Tune,
             testTag = "settings_search_mark_precision"
+        ),
+        ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.PASSPORT_PHOTO_SIZE),
+            titleBn = "পাসপোর্ট ছবির সাইজ",
+            subtitleBn = "সক্রিয়: ${activePassportSize.labelBn}",
+            sectionLabelBn = "রিপোর্ট, প্রিন্ট ও ফর্ম",
+            keywords = "passport photo size 35x45 45x55 3545 4555 পাসপোর্ট ছবি সাইজ মাপ",
+            icon = Icons.Rounded.Badge,
+            testTag = "settings_search_passport_photo_size"
         ),
         ChromeSettingsSearchItem(
             pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.LOGO),
@@ -2071,6 +2087,96 @@ fun SettingsScreen(
                             onShowMessage("নম্বর হিসাবের দশমিক ঘর '${prec.labelBn}' নির্ধারিত হয়েছে")
                         }
                     )
+                }
+            }
+
+            SettingsTrackedGroup(
+                groupKey = "passport_photo_size",
+                title = "পাসপোর্ট ছবির সাইজ",
+                subtitle = "সক্রিয়: ${activePassportSize.labelBn} · ${activePassportSize.subtitleBn}",
+                badgeText = activePassportSize.labelBn,
+                icon = Icons.Rounded.Badge,
+                headerTestTag = "settings_group_passport_photo_size"
+            ) {
+                TreeBranchItem(isLast = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PassportPhotoSize.entries.forEach { sizeOption ->
+                            val selected = activePassportSize == sizeOption
+                            Surface(
+                                color = if (selected) TealContainer.copy(alpha = 0.65f) else SlateBg,
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) TealPrimary else SlateOutline
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 76.dp)
+                                    .testTag("settings_passport_size_${sizeOption.id}")
+                                    .clickable {
+                                        PassportPhotoPrefsStore.setSize(ctx, sizeOption)
+                                        onShowMessage("পাসপোর্ট ছবির সাইজ '${sizeOption.labelBn}' নির্ধারিত হয়েছে")
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    // Proportional mini portrait ratio preview box
+                                    val frameH = 44.dp
+                                    val frameW = (44f * sizeOption.aspect).dp
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = frameW, height = frameH)
+                                            .background(
+                                                color = if (selected) TealPrimary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                                                shape = RoundedCornerShape(4.dp)
+                                            )
+                                            .border(
+                                                width = 1.4.dp,
+                                                color = if (selected) TealPrimary else SlateMuted,
+                                                shape = RoundedCornerShape(4.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = TealDark,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = sizeOption.labelBn,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) TealDark else SlateText,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = sizeOption.subtitleBn,
+                                            fontSize = 10.sp,
+                                            color = SlateMuted,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
