@@ -177,4 +177,18 @@ class StudentProfileHelperTest {
         assertTrue(msg.contains("বিশেষ চাহিদাসম্পন্ন শিক্ষার্থী: হ্যাঁ"))
         assertTrue(msg.contains("একাডেমিক সারসংক্ষেপ"))
     }
+
+    @Test
+    fun `parseDateTriple understands flexible Bangla and English typed formats`() {
+        val expected = SimpleCalendarDate(year = 2019, month = 3, day = 15)
+        assertEquals(expected, StudentProfileHelper.parseDateTriple("15/03/2019"))
+        assertEquals(expected, StudentProfileHelper.parseDateTriple("১৫-০৩-২০১৯"))
+        assertEquals(expected, StudentProfileHelper.parseDateTriple("15 03 2019"))
+        assertEquals(expected, StudentProfileHelper.parseDateTriple("15032019"))
+        assertEquals(expected, StudentProfileHelper.parseDateTriple("২০১৯০৩১৫"))
+        assertEquals(SimpleCalendarDate(2019, 3, 5), StudentProfileHelper.parseDateTriple("৫.৩.২০১৯"))
+        assertEquals("১৫/০৩/২০১৯", expected.toBnDdMmYyyy())
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("gender_cf", "লিঙ্গ")))
+        assertTrue(isPromoOrInternalXKey(X_KEY_PROMO_STATUS))
+    }
 }

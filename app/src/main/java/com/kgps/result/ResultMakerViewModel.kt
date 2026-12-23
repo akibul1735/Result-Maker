@@ -8587,6 +8587,7 @@ class ResultMakerViewModel(
         religion: String,
         mobile: String,
         updateExistingStudentId: String?,
+        extras: com.kgps.result.ai.BirthCertManualExtras = com.kgps.result.ai.BirthCertManualExtras(),
         onSaved: () -> Unit = {}
     ) {
         if (!ensureYearUnlockedForEdit()) return
@@ -8624,7 +8625,8 @@ class ResultMakerViewModel(
             mobile = mobile,
             existingTarget = existingTarget,
             settings = settings.value,
-            isAdmin = school.isAdmin(currentUserId)
+            isAdmin = school.isAdmin(currentUserId),
+            extras = extras
         )
         val candidateStudent = if (existingTarget == null && !plan.student.x.containsKey(X_KEY_PROMO_STATUS)) {
             plan.student.copy(x = plan.student.x + (X_KEY_PROMO_STATUS to PROMO_STATUS_NEW))

@@ -50,7 +50,18 @@ enum class PrePrimaryAgeTier(val id: String, val labelBn: String, val shortBn: S
 
 fun isStudentProfileXKey(key: String): Boolean =
     key == X_KEY_FATHER || key == X_KEY_MOTHER || key == X_KEY_DOB || key == X_KEY_EMAIL ||
-        key == X_KEY_GENDER || key == X_KEY_PRE_AGE
+        key == X_KEY_GENDER || key == X_KEY_PRE_AGE ||
+        key == "SEX" || key == "sex" || key == "gender" || key == "লিঙ্গ" ||
+        key == "PRE_TIER" || key == "pre_age"
+
+fun isPromoOrInternalXKey(key: String): Boolean =
+    key == X_KEY_PROMO_STATUS ||
+        key == X_KEY_PROMO_PREV_YEAR ||
+        key == X_KEY_PROMO_PREV_CLS ||
+        key == X_KEY_PROMO_PREV_ROLL ||
+        key == X_KEY_PROMO_PREV_RANK ||
+        key == X_KEY_PROMO_NOTE
+
 
 data class SimpleCalendarDate(
     val year: Int,
@@ -130,15 +141,33 @@ object StudentProfileHelper {
     fun parseDateTriple(raw: String): SimpleCalendarDate? {
         val ascii = fromBn(raw).trim()
         if (ascii.isEmpty()) return null
-        val parts = ascii.split('/', '-', '.').map { it.trim() }.filter { it.isNotEmpty() }
-        if (parts.size != 3) return null
-        val p0 = parts[0].toIntOrNull() ?: return null
-        val p1 = parts[1].toIntOrNull() ?: return null
-        val p2 = parts[2].toIntOrNull() ?: return null
+        val normalized = ascii.replace(Regex("\\s+"), " ")
+        val parts = normalized.split('/', '-', '.', ' ')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
 
         val (day, month, year) = when {
-            parts[0].length == 4 -> Triple(p2, p1, p0) // yyyy-MM-dd
-            parts[2].length == 4 -> Triple(p0, p1, p2) // dd/MM/yyyy
+            parts.size == 3 -> {
+                val p0 = parts[0].toIntOrNull() ?: return null
+                val p1 = parts[1].toIntOrNull() ?: return null
+                val p2 = parts[2].toIntOrNull() ?: return null
+                when {
+                    parts[0].length == 4 -> Triple(p2, p1, p0) // yyyy-MM-dd
+                    parts[2].length == 4 -> Triple(p0, p1, p2) // dd/MM/yyyy
+                    else -> return null
+                }
+            }
+            parts.size == 1 && parts[0].length == 8 && parts[0].all { it.isDigit() } -> {
+                val digits = parts[0]
+                val firstFour = digits.substring(0, 4).toIntOrNull() ?: return null
+                if (firstFour in 1950..2100) {
+                    // yyyyMMdd
+                    Triple(digits.substring(6, 8).toInt(), digits.substring(4, 6).toInt(), firstFour)
+                } else {
+                    // ddMMyyyy
+                    Triple(digits.substring(0, 2).toInt(), digits.substring(2, 4).toInt(), digits.substring(4, 8).toInt())
+                }
+            }
             else -> return null
         }
 
@@ -248,7 +277,8 @@ object StudentProfileHelper {
         return FATHER_KEYWORDS.any { combined.contains(it) } ||
             MOTHER_KEYWORDS.any { combined.contains(it) } ||
             (!isNonDobBirthField(combined) && DOB_KEYWORDS.any { combined.contains(it) }) ||
-            EMAIL_KEYWORDS.any { combined.contains(it) }
+            EMAIL_KEYWORDS.any { combined.contains(it) } ||
+            GENDER_KEYWORDS.any { combined.contains(it) }
     }
 
     private fun findMatchingCustomFieldKey(

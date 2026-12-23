@@ -283,4 +283,43 @@ class BirthCertScannerTest {
         assertTrue(extracted.hasBarcodeMismatch)
         assertTrue(extracted.confidenceNotes.any { it.startsWith("সতর্কতা:") && it.contains("20026112358134941") })
     }
+
+    @Test
+    fun `buildStudentSavePlan persists manual student entry extras including special needs email tier promo and admission date`() {
+        val ext = ExtractedBirthCertificate(nameBn = "নুসরাত জাহান")
+        val settings = Settings()
+        val preId = com.kgps.result.prePrimaryClassIdFor(settings.customClasses)
+        val plan = BirthCertPostProcessor.buildStudentSavePlan(
+            extracted = ext,
+            cls = preId,
+            roll = 3,
+            religion = "ইসলাম",
+            mobile = "01700000000",
+            existingTarget = null,
+            settings = settings,
+            isAdmin = true,
+            extras = com.kgps.result.ai.BirthCertManualExtras(
+                email = "parent@example.com",
+                isSpecialNeeds = true,
+                prePrimaryTier = com.kgps.result.PrePrimaryAgeTier.AGE_4_PLUS,
+                promoStatus = com.kgps.result.PROMO_STATUS_REPEATER,
+                admissionDate = "০২/১২/২০২৬"
+            )
+        )
+        assertEquals("parent@example.com", com.kgps.result.StudentProfileHelper.resolveEmail(plan.student, settings))
+        assertTrue(plan.student.x[com.kgps.result.X_KEY_SPECIAL_NEEDS] == "1")
+        assertEquals("4+", plan.student.x[com.kgps.result.X_KEY_PRE_AGE])
+        assertEquals(com.kgps.result.PROMO_STATUS_REPEATER, plan.student.x[com.kgps.result.X_KEY_PROMO_STATUS])
+        assertEquals("০২/১২/২০২৬", plan.student.x[com.kgps.result.X_KEY_ADMISSION_DATE])
+
+        val suggestions = com.kgps.result.ui.components.buildAddressSuggestions(
+            listOf(
+                plan.student.copy(village = "কামারখালী", post = "কামারখালী", union = "সদর", upazila = "সদর", district = "ফরিদপুর"),
+                plan.student.copy(village = "কামারখালী", post = "কামারখালী", union = "সদর", upazila = "সদর", district = "ফরিদপুর"),
+                plan.student.copy(village = "নতুন বাজার", post = "সদর", union = "সদর", upazila = "সদর", district = "ফরিদপুর")
+            )
+        )
+        assertEquals("কামারখালী", suggestions.villages.first())
+        assertEquals(2, suggestions.presets.size)
+    }
 }

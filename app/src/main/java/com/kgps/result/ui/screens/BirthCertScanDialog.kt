@@ -108,11 +108,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.BirthCertScanModalState
+import com.kgps.result.PROMO_STATUS_NEW
+import com.kgps.result.PROMO_STATUS_PROMOTED
+import com.kgps.result.PROMO_STATUS_REPEATER
+import com.kgps.result.PrePrimaryAgeTier
 import com.kgps.result.RELIGIONS
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.activeClassIds
 import com.kgps.result.ai.BirthCertFormat
+import com.kgps.result.ai.BirthCertManualExtras
 import com.kgps.result.ai.BirthCertPostProcessor
 import com.kgps.result.ai.ExtractedBirthCertificate
 import com.kgps.result.ai.NormalizedCropQuad
@@ -121,7 +126,10 @@ import com.kgps.result.bn
 import com.kgps.result.classNameBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fromBn
+import com.kgps.result.prePrimaryClassIdFor
+import com.kgps.result.ui.components.AddressSuggestionTextField
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
+import com.kgps.result.ui.components.BengaliDateTextField
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.CompactFormSectionCard
@@ -129,6 +137,8 @@ import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ui.components.CompactSwipeChoiceStrip
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.components.PreAddImageReviewDialog
+import com.kgps.result.ui.components.SavedAddressPresetDropdown
+import com.kgps.result.ui.components.buildAddressSuggestions
 import com.kgps.result.ui.components.rememberGalleryPickerLauncher
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -187,7 +197,8 @@ fun BirthCertScanDialog(
         roll: Int,
         religion: String,
         mobile: String,
-        updateExistingStudentId: String?
+        updateExistingStudentId: String?,
+        extras: BirthCertManualExtras
     ) -> Unit,
     surveyFillMode: Boolean = false,
     onApplyToSurvey: ((
@@ -248,6 +259,11 @@ fun BirthCertScanDialog(
     var rollText by remember { mutableStateOf("") }
     var selectedReligion by remember { mutableStateOf(RELIGIONS.first()) }
     var mobileText by remember { mutableStateOf("") }
+    var emailText by remember { mutableStateOf("") }
+    var isSpecialNeeds by remember { mutableStateOf(false) }
+    var selectedPreTier by remember { mutableStateOf<PrePrimaryAgeTier?>(null) }
+    var promoStatus by remember { mutableStateOf(PROMO_STATUS_NEW) }
+    var admissionDate by remember { mutableStateOf("") }
     var updateMatchedExisting by remember { mutableStateOf(true) }
 
     LaunchedEffect(state.extracted) {
@@ -1030,29 +1046,25 @@ fun BirthCertScanDialog(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = birthRegNo,
-                                onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
-                                label = { Text("নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 10.5.sp, maxLines = 1) },
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1.35f)
-                            )
-                            OutlinedTextField(
-                                value = dob,
-                                onValueChange = { dob = it },
-                                label = { Text("জন্মতারিখ", fontSize = 10.5.sp, maxLines = 1) },
-                                placeholder = { Text("০১/০১/২০১৯", fontSize = 10.5.sp) },
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        OutlinedTextField(
+                            value = birthRegNo,
+                            onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
+                            label = { Text("নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 10.5.sp, maxLines = 1) },
+                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        BengaliDateTextField(
+                            label = "জন্মতারিখ",
+                            value = dob,
+                            placeholder = "১৫/০৩/২০১৯",
+                            pickerTitle = "জন্মতারিখ নির্বাচন করুন",
+                            yearRange = 2000..2030,
+                            testTag = "birth_cert_dob_input",
+                            calendarButtonTestTag = "birth_cert_dob_calendar_btn",
+                            onValueChange = { dob = it }
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1087,6 +1099,72 @@ fun BirthCertScanDialog(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = mobileText,
+                                onValueChange = { mobileText = fromBn(it).filter { ch -> ch.isDigit() || ch == '+' || ch == '-' }.take(16) },
+                                label = { Text("মোবাইল (ঐচ্ছিক)", fontSize = 10.5.sp, maxLines = 1) },
+                                placeholder = { Text("01XXXXXXXXX", fontSize = 10.5.sp) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("birth_cert_mobile_input")
+                            )
+                            if (!surveyFillMode) {
+                                OutlinedTextField(
+                                    value = emailText,
+                                    onValueChange = { emailText = it },
+                                    label = { Text("ইমেইল (ঐচ্ছিক)", fontSize = 10.5.sp, maxLines = 1) },
+                                    placeholder = { Text("name@email.com", fontSize = 10.sp) },
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("birth_cert_email_input")
+                                )
+                            }
+                        }
+                        if (!surveyFillMode) {
+                            Surface(
+                                color = if (isSpecialNeeds) TealSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, if (isSpecialNeeds) TealContainer else SlateOutline.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            "বিশেষ চাহিদাসম্পন্ন শিক্ষার্থী (৩৩% পাশ)",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateText
+                                        )
+                                        Text(
+                                            "জন্ম নিবন্ধনে থাকে না · প্রয়োজনে ম্যানুয়ালি চালু করুন",
+                                            fontSize = 10.sp,
+                                            color = SlateMuted
+                                        )
+                                    }
+                                    Switch(
+                                        checked = isSpecialNeeds,
+                                        onCheckedChange = { isSpecialNeeds = it },
+                                        modifier = Modifier.testTag("birth_cert_special_needs_switch")
+                                    )
+                                }
+                            }
+                        }
 
                         // Compact inline collapsible English info (auto-saved)
                         Surface(
@@ -1265,21 +1343,54 @@ fun BirthCertScanDialog(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = mobileText,
-                            onValueChange = { mobileText = fromBn(it).filter { ch -> ch.isDigit() || ch == '+' || ch == '-' }.take(16) },
-                            label = { Text("মোবাইল নম্বর (ঐচ্ছিক)", fontSize = 11.sp, maxLines = 1) },
-                            placeholder = { Text("01XXXXXXXXX", fontSize = 11.sp) },
-                            textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("birth_cert_mobile_input")
-                        )
+                        if (!surveyFillMode) {
+                            val preId = remember(settings.customClasses) { prePrimaryClassIdFor(settings.customClasses) }
+                            if (selectedCls == preId) {
+                                val tierOpts = remember { listOf<PrePrimaryAgeTier?>(null) + PrePrimaryAgeTier.entries }
+                                CompactOptionDropdown(
+                                    label = "প্রাক-প্রাথমিক বয়স স্তর (হাজিরা ও রিটার্ন)",
+                                    valueText = selectedPreTier?.labelBn ?: "বয়স অনুযায়ী স্বয়ংক্রিয়",
+                                    options = tierOpts,
+                                    isSelected = { it == selectedPreTier },
+                                    optionLabel = { it?.labelBn ?: "বয়স অনুযায়ী স্বয়ংক্রিয়" },
+                                    onSelect = { selectedPreTier = it },
+                                    testTag = "birth_cert_pre_tier_dropdown"
+                                )
+                            }
+
+                            val promoOptions = remember {
+                                listOf(
+                                    PROMO_STATUS_NEW to "নতুন",
+                                    PROMO_STATUS_PROMOTED to "উত্তীর্ণ",
+                                    PROMO_STATUS_REPEATER to "রিপিটার"
+                                )
+                            }
+                            CompactSwipeChoiceStrip(
+                                label = "অবস্থা:",
+                                options = promoOptions,
+                                isSelected = { it.first == promoStatus },
+                                optionLabel = { it.second },
+                                onSelect = { (code, _) ->
+                                    promoStatus = if (promoStatus == code) "" else code
+                                },
+                                optionTestTag = { (code, _) -> "birth_cert_promo_${code.lowercase()}_chip" }
+                            )
+
+                            BengaliDateTextField(
+                                label = "ভর্তির তারিখ (ঐচ্ছিক)",
+                                value = admissionDate,
+                                placeholder = "০২/১২/২০২৬",
+                                pickerTitle = "ভর্তির তারিখ নির্বাচন করুন",
+                                yearRange = 2015..2035,
+                                testTag = "birth_cert_admission_date_input",
+                                calendarButtonTestTag = "birth_cert_admission_date_calendar_btn",
+                                onValueChange = { admissionDate = it }
+                            )
+                        }
                     }
 
-                    // গ্রুপ ৩: ঠিকানা (ডিফল্ট বন্ধ; সনদে ঠিকানা থাকলে অটো-খুলবে)
+                    // গ্রুপ ৩: ঠিকানা (ডিফল্ট বন্ধ; সনদে ঠিকানা থাকলে অটো-খুলবে + ডেটাবেস সাজেশন ড্রপডাউন)
+                    val addressSuggestions = remember(students) { buildAddressSuggestions(students) }
                     val addressSummary = listOf(village, post, union, upazila, district)
                         .filter { it.isNotBlank() }
                         .joinToString(", ")
@@ -1294,24 +1405,37 @@ fun BirthCertScanDialog(
                         onToggle = { bcExpanded["address"] = !(bcExpanded["address"] == true) },
                         headerTestTag = "birth_cert_section_address"
                     ) {
+                        if (addressSuggestions.presets.isNotEmpty()) {
+                            SavedAddressPresetDropdown(
+                                presets = addressSuggestions.presets,
+                                testTag = "birth_cert_address_preset_dropdown",
+                                onSelectPreset = { p ->
+                                    village = p.village.ifBlank { village }
+                                    post = p.post.ifBlank { post }
+                                    union = p.union.ifBlank { union }
+                                    upazila = p.upazila.ifBlank { upazila }
+                                    district = p.district.ifBlank { district }
+                                }
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OutlinedTextField(
+                            AddressSuggestionTextField(
+                                label = "গ্রাম / মহল্লা",
                                 value = village,
+                                suggestions = addressSuggestions.villages,
+                                testTag = "birth_cert_village_input",
                                 onValueChange = { village = it },
-                                label = { Text("গ্রাম / মহল্লা", fontSize = 10.5.sp, maxLines = 1) },
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
-                            OutlinedTextField(
+                            AddressSuggestionTextField(
+                                label = "ডাকঘর",
                                 value = post,
+                                suggestions = addressSuggestions.posts,
+                                testTag = "birth_cert_post_input",
                                 onValueChange = { post = it },
-                                label = { Text("ডাকঘর", fontSize = 10.5.sp, maxLines = 1) },
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -1319,29 +1443,29 @@ fun BirthCertScanDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OutlinedTextField(
+                            AddressSuggestionTextField(
+                                label = "ইউনিয়ন / পৌরসভা",
                                 value = union,
+                                suggestions = addressSuggestions.unions,
+                                testTag = "birth_cert_union_input",
                                 onValueChange = { union = it },
-                                label = { Text("ইউনিয়ন / পৌরসভা", fontSize = 10.5.sp, maxLines = 1) },
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
-                            OutlinedTextField(
+                            AddressSuggestionTextField(
+                                label = "উপজেলা / থানা",
                                 value = upazila,
+                                suggestions = addressSuggestions.upazilas,
+                                testTag = "birth_cert_upazila_input",
                                 onValueChange = { upazila = it },
-                                label = { Text("উপজেলা / থানা", fontSize = 10.5.sp, maxLines = 1) },
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        OutlinedTextField(
+                        AddressSuggestionTextField(
+                            label = "জেলা",
                             value = district,
+                            suggestions = addressSuggestions.districts,
+                            testTag = "birth_cert_district_input",
                             onValueChange = { district = it },
-                            label = { Text("জেলা", fontSize = 10.5.sp, maxLines = 1) },
-                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1381,7 +1505,14 @@ fun BirthCertScanDialog(
                                     rollInt,
                                     selectedReligion,
                                     mobileText,
-                                    if (updateMatchedExisting) duplicateMatch?.id else null
+                                    if (updateMatchedExisting) duplicateMatch?.id else null,
+                                    BirthCertManualExtras(
+                                        email = emailText.trim(),
+                                        isSpecialNeeds = isSpecialNeeds,
+                                        prePrimaryTier = selectedPreTier,
+                                        promoStatus = promoStatus,
+                                        admissionDate = admissionDate.trim()
+                                    )
                                 )
                             }
                         },

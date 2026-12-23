@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,12 +70,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kgps.result.bn
+import com.kgps.result.fromBn
 import com.kgps.result.photo.PassportExportDpi
 import com.kgps.result.photo.PassportExportFormat
+import com.kgps.result.photo.PassportExportResizePreset
 import com.kgps.result.photo.PassportExportResult
 import com.kgps.result.photo.PassportExportSpec
 import com.kgps.result.photo.PassportPhotoExporter
 import com.kgps.result.photo.PassportPhotoSize
+import com.kgps.result.photo.PassportResizeFitMode
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
@@ -106,7 +110,14 @@ fun PassportPhotoDownloadDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var isResizeMode by remember { mutableStateOf(false) }
     var selectedSize by remember { mutableStateOf(initialSize) }
+    var selectedResizePreset by remember { mutableStateOf<PassportExportResizePreset?>(PassportExportResizePreset.PX_300X300) }
+    var useCustomPx by remember { mutableStateOf(false) }
+    var customWidthText by remember { mutableStateOf("300") }
+    var customHeightText by remember { mutableStateOf("300") }
+    var selectedFitMode by remember { mutableStateOf(PassportResizeFitMode.CROP_FILL) }
+
     var selectedDpi by remember { mutableStateOf(PassportExportDpi.DPI_300) }
     var selectedFormat by remember { mutableStateOf(PassportExportFormat.JPEG) }
     var selectedKbPreset by remember { mutableStateOf<Int?>(100) }
@@ -120,21 +131,51 @@ fun PassportPhotoDownloadDialog(
     var isSaving by remember { mutableStateOf(false) }
     var pendingSafBytes by remember { mutableStateOf<ByteArray?>(null) }
 
+    val activeCustomW: Int? = if (!isResizeMode) {
+        null
+    } else if (useCustomPx) {
+        (fromBn(customWidthText).trim().toIntOrNull() ?: 300)
+            .coerceIn(PassportPhotoExporter.MIN_CUSTOM_PX, PassportPhotoExporter.MAX_CUSTOM_PX)
+    } else {
+        (selectedResizePreset ?: PassportExportResizePreset.PX_300X300).widthPx
+    }
+
+    val activeCustomH: Int? = if (!isResizeMode) {
+        null
+    } else if (useCustomPx) {
+        (fromBn(customHeightText).trim().toIntOrNull() ?: 300)
+            .coerceIn(PassportPhotoExporter.MIN_CUSTOM_PX, PassportPhotoExporter.MAX_CUSTOM_PX)
+    } else {
+        (selectedResizePreset ?: PassportExportResizePreset.PX_300X300).heightPx
+    }
+
     val effectiveMaxKb: Int? = if (selectedFormat == PassportExportFormat.PNG) {
         null
     } else if (useCustomKb) {
-        customKbText.trim().toIntOrNull()?.coerceIn(10, 5000)
+        fromBn(customKbText).trim().toIntOrNull()?.coerceIn(10, 5000)
     } else {
         selectedKbPreset
     }
 
-    val currentSpec = remember(selectedSize, selectedDpi, selectedFormat, effectiveMaxKb, enhanceLight) {
+    val currentSpec = remember(
+        selectedSize,
+        selectedDpi,
+        selectedFormat,
+        effectiveMaxKb,
+        enhanceLight,
+        activeCustomW,
+        activeCustomH,
+        selectedFitMode
+    ) {
         PassportExportSpec(
             size = selectedSize,
             dpi = selectedDpi,
             maxSizeKb = effectiveMaxKb,
             format = selectedFormat,
-            enhanceLight = enhanceLight
+            enhanceLight = enhanceLight,
+            customWidthPx = activeCustomW,
+            customHeightPx = activeCustomH,
+            resizeFitMode = selectedFitMode
         )
     }
 
@@ -188,8 +229,11 @@ fun PassportPhotoDownloadDialog(
         isCalculating = false
     }
 
-    val (targetPxW, targetPxH) = remember(selectedSize, selectedDpi) {
-        PassportPhotoExporter.pixelDimensions(selectedSize, selectedDpi)
+    val (targetPxW, targetPxH) = remember(currentSpec) {
+        PassportPhotoExporter.pixelDimensions(currentSpec)
+    }
+    val previewAspect = remember(targetPxW, targetPxH) {
+        (targetPxW.toFloat() / targetPxH.coerceAtLeast(1).toFloat()).coerceIn(0.65f, 3.8f)
     }
 
     Dialog(
@@ -220,14 +264,14 @@ fun PassportPhotoDownloadDialog(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "পাসপোর্ট ছবি ডাউনলোড",
+                            text = "ছবি রিসাইজ ও ডাউনলোড",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = SlateText,
                             maxLines = 1
                         )
                         Text(
-                            text = studentName.ifBlank { "শিক্ষার্থীর ছবি" } + " · DPI ও সাইজ (KB) বেছে নিন",
+                            text = studentName.ifBlank { "শিক্ষার্থীর ছবি" } + " · সাইজ, DPI ও KB বেছে নিন",
                             fontSize = 11.sp,
                             color = SlateMuted,
                             maxLines = 1,
@@ -256,13 +300,15 @@ fun PassportPhotoDownloadDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        val boxW = if (previewAspect > 1.8f) 98.dp else 66.dp
                         Box(
                             modifier = Modifier
-                                .width(64.dp)
-                                .aspectRatio(selectedSize.aspect)
+                                .width(boxW)
+                                .heightIn(max = 86.dp)
+                                .aspectRatio(previewAspect)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(SlateSurfaceVariant)
-                                .border(1.dp, TealPrimary.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+                                .background(Color.White)
+                                .border(1.dp, TealPrimary.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             val bmp = previewBmp ?: sourceBitmap
@@ -282,8 +328,13 @@ fun PassportPhotoDownloadDialog(
                             val res = exportResult
                             val shownW = res?.width ?: targetPxW
                             val shownH = res?.height ?: targetPxH
+                            val headline = if (isResizeMode) {
+                                "${bn(shownW.toString())}×${bn(shownH.toString())} px · ${selectedFitMode.labelBn}"
+                            } else {
+                                "${selectedSize.labelBn} · ${bn(shownW.toString())}×${bn(shownH.toString())} px · ${selectedDpi.labelBn}"
+                            }
                             Text(
-                                text = "${selectedSize.labelBn} · ${bn(shownW.toString())}×${bn(shownH.toString())} px · ${selectedDpi.labelBn}",
+                                text = headline,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateText
@@ -354,22 +405,126 @@ fun PassportPhotoDownloadDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 1. Passport Size
-                    OptionSectionLabel("ছবির সাইজ")
+                    // 1. Mode Switch: Passport (mm) vs Resize (px)
+                    OptionSectionLabel("ডাউনলোড মোড ও সাইজ")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        PassportPhotoSize.entries.forEach { sizeOption ->
-                            val selected = selectedSize == sizeOption
+                        SelectableOptionPill(
+                            label = "পাসপোর্ট (mm)",
+                            subLabel = "35×45 / 45×55",
+                            selected = !isResizeMode,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("download_mode_passport"),
+                            onClick = { isResizeMode = false }
+                        )
+                        SelectableOptionPill(
+                            label = "রিসাইজ (px)",
+                            subLabel = "300×300 / 300×80",
+                            selected = isResizeMode,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("download_mode_resize"),
+                            onClick = { isResizeMode = true }
+                        )
+                    }
+
+                    if (!isResizeMode) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PassportPhotoSize.entries.forEach { sizeOption ->
+                                val selected = selectedSize == sizeOption
+                                SelectableOptionPill(
+                                    label = sizeOption.labelBn,
+                                    selected = selected,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("download_size_${sizeOption.id}"),
+                                    onClick = { selectedSize = sizeOption }
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PassportExportResizePreset.entries.forEach { preset ->
+                                val selected = !useCustomPx && selectedResizePreset == preset
+                                SelectableOptionPill(
+                                    label = preset.labelBn,
+                                    subLabel = preset.noteBn,
+                                    selected = selected,
+                                    modifier = Modifier.testTag("download_resize_${preset.id}"),
+                                    onClick = {
+                                        useCustomPx = false
+                                        selectedResizePreset = preset
+                                        selectedFitMode = preset.defaultFitMode
+                                    }
+                                )
+                            }
                             SelectableOptionPill(
-                                label = sizeOption.labelBn,
-                                selected = selected,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("download_size_${sizeOption.id}"),
-                                onClick = { selectedSize = sizeOption }
+                                label = "কাস্টম",
+                                subLabel = "নিজের সাইজ",
+                                selected = useCustomPx,
+                                modifier = Modifier.testTag("download_resize_custom"),
+                                onClick = { useCustomPx = true }
                             )
+                        }
+                        if (useCustomPx) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = customWidthText,
+                                    onValueChange = { raw ->
+                                        customWidthText = fromBn(raw).filter { it.isDigit() }.take(4)
+                                    },
+                                    label = { Text("প্রস্থ (px)", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("download_custom_width_input")
+                                )
+                                OutlinedTextField(
+                                    value = customHeightText,
+                                    onValueChange = { raw ->
+                                        customHeightText = fromBn(raw).filter { it.isDigit() }.take(4)
+                                    },
+                                    label = { Text("উচ্চতা (px)", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("download_custom_height_input")
+                                )
+                            }
+                        }
+                        OptionSectionLabel("ফিট করার ধরন")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PassportResizeFitMode.entries.forEach { fit ->
+                                val selected = selectedFitMode == fit
+                                SelectableOptionPill(
+                                    label = fit.labelBn,
+                                    subLabel = fit.noteBn,
+                                    selected = selected,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("download_fit_${fit.name.lowercase()}"),
+                                    onClick = { selectedFitMode = fit }
+                                )
+                            }
                         }
                     }
 
@@ -445,7 +600,7 @@ fun PassportPhotoDownloadDialog(
                             OutlinedTextField(
                                 value = customKbText,
                                 onValueChange = { raw ->
-                                    customKbText = raw.filter { it.isDigit() }.take(4)
+                                    customKbText = fromBn(raw).filter { it.isDigit() }.take(4)
                                 },
                                 label = { Text("সর্বোচ্চ KB লিখুন (১০–৫০০০)") },
                                 singleLine = true,
@@ -537,7 +692,8 @@ fun PassportPhotoDownloadDialog(
                                 isSaving = false
                                 if (saveOutcome.success) {
                                     val kb = String.format(Locale.US, "%.1f", res.sizeKb)
-                                    onMessage("গ্যালারিতে সেভ হয়েছে (${bn(kb)} KB · ${selectedDpi.labelBn})")
+                                    val dimLabel = "${bn(res.width.toString())}×${bn(res.height.toString())} px"
+                                    onMessage("গ্যালারিতে সেভ হয়েছে ($dimLabel · ${bn(kb)} KB · ${selectedDpi.labelBn})")
                                     onDismiss()
                                 } else if (saveOutcome.requiresSafFallback) {
                                     pendingSafBytes = res.bytes

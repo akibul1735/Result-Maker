@@ -4,15 +4,33 @@ import android.graphics.Bitmap
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_UPAZILA
 import com.kgps.result.CustomFieldDef
+import com.kgps.result.PrePrimaryAgeTier
 import com.kgps.result.RELIGIONS
 import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.StudentProfileHelper
+import com.kgps.result.X_KEY_ADMISSION_DATE
+import com.kgps.result.X_KEY_PROMO_STATUS
 import com.kgps.result.bn
 import com.kgps.result.createEmptyStudent
 import com.kgps.result.fromBn
+import com.kgps.result.prePrimaryClassIdFor
+import com.kgps.result.withSpecialNeeds
 import org.json.JSONObject
 import java.util.Locale
+
+/**
+ * Manual student-entry fields that are not printed on a birth certificate but can be entered
+ * inside the Birth Certificate Scan dialog to match the New Student Entry form.
+ */
+data class BirthCertManualExtras(
+    val email: String = "",
+    val isSpecialNeeds: Boolean = false,
+    val prePrimaryTier: PrePrimaryAgeTier? = null,
+    val promoStatus: String = "",
+    val admissionDate: String = ""
+)
 
 enum class BirthCertFormat(val labelBn: String) {
     BDRIS_DIGITAL_RULE_9_10("ডিজিটাল BDRIS সনদ (Rule 9, 10)"),
@@ -972,7 +990,8 @@ object BirthCertPostProcessor {
         mobile: String,
         existingTarget: Student?,
         settings: Settings,
-        isAdmin: Boolean
+        isAdmin: Boolean,
+        extras: BirthCertManualExtras = BirthCertManualExtras()
     ): BirthCertSavePlan {
         val safeCls = cls.coerceIn(0, 20)
         val safeRoll = if (safeCls <= 0) 0 else roll.coerceIn(0, 9999)
@@ -1089,7 +1108,7 @@ object BirthCertPostProcessor {
         val primaryName = extracted.nameBn.trim().ifBlank { extracted.nameEn.trim() }
         val primaryFather = extracted.fatherBn.trim().ifBlank { extracted.fatherEn.trim() }
 
-        val finalStudent = if (existingTarget != null) {
+        var finalStudent = if (existingTarget != null) {
             existingTarget.copy(
                 cls = safeCls,
                 roll = safeRoll,
@@ -1116,6 +1135,25 @@ object BirthCertPostProcessor {
                 mobile = safeMobile,
                 x = nextX
             )
+        }
+
+        // Apply manual student-entry extras (email, special needs, pre-primary tier, status, admission date)
+        if (extras.email.isNotBlank()) {
+            finalStudent = StudentProfileHelper.withEmail(finalStudent, settings, extras.email.trim())
+        }
+        if (extras.isSpecialNeeds || existingTarget == null) {
+            finalStudent = finalStudent.withSpecialNeeds(extras.isSpecialNeeds)
+        }
+        if (extras.prePrimaryTier != null && safeCls == prePrimaryClassIdFor(settings.customClasses)) {
+            finalStudent = StudentProfileHelper.withPrePrimaryTier(finalStudent, extras.prePrimaryTier)
+        }
+        val cleanPromo = extras.promoStatus.trim().uppercase()
+        val cleanAdmDate = extras.admissionDate.trim()
+        if (cleanPromo.isNotEmpty() || cleanAdmDate.isNotEmpty()) {
+            val extraX = finalStudent.x.toMutableMap()
+            if (cleanPromo.isNotEmpty()) extraX[X_KEY_PROMO_STATUS] = cleanPromo
+            if (cleanAdmDate.isNotEmpty()) extraX[X_KEY_ADMISSION_DATE] = cleanAdmDate
+            finalStudent = finalStudent.copy(x = extraX)
         }
 
         val updatedSettings = if (isAdmin && createdFields.isNotEmpty()) {

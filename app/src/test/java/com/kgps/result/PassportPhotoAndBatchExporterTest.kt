@@ -310,4 +310,42 @@ class PassportPhotoAndBatchExporterTest {
         assertFalse(name.contains("/"))
         assertFalse(name.contains("?"))
     }
+
+    @Test
+    fun passportPhotoExporterResizePresetsAndCustomPixelsWork() {
+        val exporter = com.kgps.result.photo.PassportPhotoExporter
+        val p300 = com.kgps.result.photo.PassportExportResizePreset.PX_300X300
+        val pSig = com.kgps.result.photo.PassportExportResizePreset.PX_300X80
+        val p600 = com.kgps.result.photo.PassportExportResizePreset.PX_600X600
+
+        val spec300 = com.kgps.result.photo.PassportExportSpec(
+            customWidthPx = p300.widthPx,
+            customHeightPx = p300.heightPx,
+            resizeFitMode = p300.defaultFitMode
+        )
+        val specSig = com.kgps.result.photo.PassportExportSpec(
+            customWidthPx = pSig.widthPx,
+            customHeightPx = pSig.heightPx,
+            resizeFitMode = pSig.defaultFitMode
+        )
+        val spec600 = com.kgps.result.photo.PassportExportSpec(
+            customWidthPx = p600.widthPx,
+            customHeightPx = p600.heightPx,
+            resizeFitMode = p600.defaultFitMode
+        )
+        assertEquals(300 to 300, exporter.pixelDimensions(spec300))
+        assertEquals(300 to 80, exporter.pixelDimensions(specSig))
+        assertEquals(600 to 600, exporter.pixelDimensions(spec600))
+        assertEquals(com.kgps.result.photo.PassportResizeFitMode.FIT_WHITE_PAD, pSig.defaultFitMode)
+        assertEquals(com.kgps.result.photo.PassportResizeFitMode.CROP_FILL, p300.defaultFitMode)
+
+        // Clamping guards extreme values safely
+        val clamped = com.kgps.result.photo.PassportExportSpec(customWidthPx = 5, customHeightPx = 99999)
+        assertEquals(32 to 4096, exporter.pixelDimensions(clamped))
+
+        // Suggested filename reflects exact pixel resize dimensions
+        val fileName = exporter.buildSuggestedFileName("তানভীর", specSig, 12_000)
+        assertEquals("Photo_তানভীর_300x80px_12kb.jpg", fileName)
+        assertTrue(exporter.KB_LIMIT_PRESETS.contains(60))
+    }
 }

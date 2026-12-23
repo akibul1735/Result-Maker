@@ -3,12 +3,18 @@ package com.kgps.result.photo
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class PassportExportDpi(
@@ -30,13 +36,40 @@ enum class PassportExportFormat(
     PNG("png", "image/png", "PNG");
 }
 
+enum class PassportExportResizePreset(
+    val id: String,
+    val widthPx: Int,
+    val heightPx: Int,
+    val labelBn: String,
+    val noteBn: String,
+    val defaultFitMode: PassportResizeFitMode
+) {
+    PX_300X300("300x300", 300, 300, "৩০০×৩০০", "অনলাইন ছবি", PassportResizeFitMode.CROP_FILL),
+    PX_300X80("300x80", 300, 80, "৩০০×৮০", "স্বাক্ষর সাইজ", PassportResizeFitMode.FIT_WHITE_PAD),
+    PX_600X600("600x600", 600, 600, "৬০০×৬০০", "হাই-রেস স্কয়ার", PassportResizeFitMode.CROP_FILL);
+}
+
+enum class PassportResizeFitMode(
+    val labelBn: String,
+    val noteBn: String
+) {
+    CROP_FILL("ক্রপ ফিট", "ফ্রেম পূর্ণ করে"),
+    FIT_WHITE_PAD("সম্পূর্ণ ফিট", "সাদা ব্যাকগ্রাউন্ডসহ"),
+    STRETCH("স্ট্রেচ", "সরাসরি সাইজ");
+}
+
 data class PassportExportSpec(
     val size: PassportPhotoSize = PassportPhotoSize.MM_35X45,
     val dpi: PassportExportDpi = PassportExportDpi.DPI_300,
     val maxSizeKb: Int? = null,
     val format: PassportExportFormat = PassportExportFormat.JPEG,
-    val enhanceLight: Boolean = true
-)
+    val enhanceLight: Boolean = true,
+    val customWidthPx: Int? = null,
+    val customHeightPx: Int? = null,
+    val resizeFitMode: PassportResizeFitMode = PassportResizeFitMode.CROP_FILL
+) {
+    val isCustomPixelSize: Boolean get() = customWidthPx != null && customHeightPx != null
+}
 
 data class PassportExportResult(
     val bytes: ByteArray,
@@ -73,7 +106,20 @@ object PassportPhotoExporter {
     private const val MAX_JPEG_QUALITY = 98
     private const val DEFAULT_JPEG_QUALITY = 95
 
-    val KB_LIMIT_PRESETS: List<Int?> = listOf(null, 50, 100, 200, 300, 500)
+    val KB_LIMIT_PRESETS: List<Int?> = listOf(null, 50, 60, 100, 200, 300, 500)
+
+    const val MIN_CUSTOM_PX = 32
+    const val MAX_CUSTOM_PX = 4096
+
+    fun pixelDimensions(spec: PassportExportSpec): Pair<Int, Int> {
+        val cw = spec.customWidthPx
+        val ch = spec.customHeightPx
+        return if (cw != null && ch != null) {
+            cw.coerceIn(MIN_CUSTOM_PX, MAX_CUSTOM_PX) to ch.coerceIn(MIN_CUSTOM_PX, MAX_CUSTOM_PX)
+        } else {
+            pixelDimensions(spec.size, spec.dpi)
+        }
+    }
 
     fun pixelDimensions(size: PassportPhotoSize, dpi: PassportExportDpi): Pair<Int, Int> =
         pixelDimensions(size, dpi.dpi)
@@ -279,8 +325,16 @@ object PassportPhotoExporter {
     }
 
     fun renderExportBitmap(source: Bitmap, spec: PassportExportSpec): Bitmap {
-        val (targetW, targetH) = pixelDimensions(spec.size, spec.dpi)
-        val scaled = scaleCenterTopCrop(source, targetW, targetH)
+        val (targetW, targetH) = pixelDimensions(spec)
+        val scaled = if (spec.isCustomPixelSize) {
+            when (spec.resizeFitMode) {
+                PassportResizeFitMode.CROP_FILL -> scaleCenterTopCrop(source, targetW, targetH)
+                PassportResizeFitMode.FIT_WHITE_PAD -> scaleFitWithWhitePad(source, targetW, targetH)
+                PassportResizeFitMode.STRETCH -> scaleStretch(source, targetW, targetH)
+            }
+        } else {
+            scaleCenterTopCrop(source, targetW, targetH)
+        }
         if (!spec.enhanceLight) return scaled
         return try {
             val safeBmp = if (scaled.config == Bitmap.Config.ARGB_8888 && scaled.isMutable) {
@@ -348,18 +402,21 @@ object PassportPhotoExporter {
             encodeJpeg(working, q)
         }
 
-        // If even min JPEG quality exceeds a very tight KB cap, step dimensions down gently
+        // Preserve exact pixel dimensions when user chooses an explicit pixel resize (e.g. 300x300, 300x80).
+        // For millimeter passport mode, gently step down if an extreme KB cap cannot be met at min quality.
         var passes = 0
-        while (bestResult.second.size > maxBytes && passes < 5 && working.width > 120 && working.height > 120) {
-            val nextW = (working.width * 0.85f).roundToInt().coerceAtLeast(100)
-            val nextH = (working.height * 0.85f).roundToInt().coerceAtLeast(100)
-            val smaller = runCatching { Bitmap.createScaledBitmap(working, nextW, nextH, true) }.getOrNull() ?: break
-            working = smaller
-            downscaled = true
-            bestResult = findMaxQualityUnderLimit(maxBytes) { q ->
-                encodeJpeg(working, q)
+        if (!spec.isCustomPixelSize) {
+            while (bestResult.second.size > maxBytes && passes < 5 && working.width > 120 && working.height > 120) {
+                val nextW = (working.width * 0.85f).roundToInt().coerceAtLeast(100)
+                val nextH = (working.height * 0.85f).roundToInt().coerceAtLeast(100)
+                val smaller = runCatching { Bitmap.createScaledBitmap(working, nextW, nextH, true) }.getOrNull() ?: break
+                working = smaller
+                downscaled = true
+                bestResult = findMaxQualityUnderLimit(maxBytes) { q ->
+                    encodeJpeg(working, q)
+                }
+                passes++
             }
-            passes++
         }
 
         return PassportExportResult(
@@ -385,7 +442,12 @@ object PassportPhotoExporter {
             .take(28)
             .ifBlank { "student" }
         val kbPart = actualSizeBytes?.let { "_${((it + 1023) / 1024)}kb" }.orEmpty()
-        return "Passport_${safeName}_${spec.size.id}_${spec.dpi.dpi}dpi$kbPart.${spec.format.extension}"
+        return if (spec.isCustomPixelSize) {
+            val (pxW, pxH) = pixelDimensions(spec)
+            "Photo_${safeName}_${pxW}x${pxH}px$kbPart.${spec.format.extension}"
+        } else {
+            "Passport_${safeName}_${spec.size.id}_${spec.dpi.dpi}dpi$kbPart.${spec.format.extension}"
+        }
     }
 
     fun saveToGallery(
@@ -474,5 +536,46 @@ object PassportPhotoExporter {
         } else {
             Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
         }
+    }
+
+    private fun toSoftwareBitmap(src: Bitmap): Bitmap = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
+            src.copy(Bitmap.Config.ARGB_8888, false) ?: src
+        } else {
+            src
+        }
+    } catch (_: Throwable) {
+        src
+    }
+
+    private fun scaleStretch(src: Bitmap, targetW: Int, targetH: Int): Bitmap {
+        val safeSrc = toSoftwareBitmap(src)
+        return if (safeSrc.width == targetW && safeSrc.height == targetH) {
+            safeSrc
+        } else {
+            Bitmap.createScaledBitmap(safeSrc, targetW, targetH, true)
+        }
+    }
+
+    private fun scaleFitWithWhitePad(src: Bitmap, targetW: Int, targetH: Int): Bitmap {
+        val safeSrc = toSoftwareBitmap(src)
+        val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.WHITE)
+        val srcW = safeSrc.width.coerceAtLeast(1).toFloat()
+        val srcH = safeSrc.height.coerceAtLeast(1).toFloat()
+        val scale = min(targetW.toFloat() / srcW, targetH.toFloat() / srcH)
+        val drawW = srcW * scale
+        val drawH = srcH * scale
+        val left = (targetW - drawW) * 0.5f
+        val top = (targetH - drawH) * 0.5f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(
+            safeSrc,
+            Rect(0, 0, safeSrc.width, safeSrc.height),
+            RectF(left, top, left + drawW, top + drawH),
+            paint
+        )
+        return out
     }
 }

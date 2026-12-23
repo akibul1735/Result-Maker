@@ -104,6 +104,7 @@ import com.kgps.result.hasTerm
 import com.kgps.result.isAbsentXKey
 import com.kgps.result.isCompAbsent
 import com.kgps.result.isSpecialNeeds
+import com.kgps.result.isPromoOrInternalXKey
 import com.kgps.result.isStudentProfileXKey
 import com.kgps.result.isSubFullyAbsent
 import com.kgps.result.isSystemAuditXKey
@@ -119,19 +120,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.mutableStateMapOf
+import com.kgps.result.CustomFieldDef
 import com.kgps.result.PROMO_STATUS_NEW
 import com.kgps.result.PROMO_STATUS_PROMOTED
 import com.kgps.result.PROMO_STATUS_REPEATER
 import com.kgps.result.X_KEY_PROMO_STATUS
+import com.kgps.result.ui.components.AddressSuggestionTextField
+import com.kgps.result.ui.components.BengaliDateTextField
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CompactFormSectionCard
 import com.kgps.result.ui.components.CompactOptionDropdown
 import com.kgps.result.ui.components.CompactSwipeChoiceStrip
 import com.kgps.result.ui.components.InlineTeacherRemarkSection
+import com.kgps.result.ui.components.SavedAddressPresetDropdown
 import com.kgps.result.ui.components.StudentPhotoAvatar
 import com.kgps.result.ui.components.StudentPhotoManagerDialog
 import com.kgps.result.ui.components.TreeBranchItem
 import com.kgps.result.ui.components.TreeGroupCard
+import com.kgps.result.ui.components.buildAddressSuggestions
 import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
@@ -161,6 +167,7 @@ fun StudentEditorScreen(
     draftingRemarkTerm: Int?,
     isGeminiConfigured: Boolean,
     isNewStudent: Boolean = false,
+    allStudents: List<Student> = emptyList(),
     readOnlyLockBannerYear: String? = null,
     onRequestUnlock: (() -> Unit)? = null,
     onAddCustomField: (String) -> Boolean,
@@ -578,14 +585,17 @@ fun StudentEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(Modifier.weight(1.25f)) {
-                                    EditorTextField(
-                                        label = "জন্মতারিখ (১৫/০৩/২০১৯)",
+                                Box(Modifier.weight(1.32f)) {
+                                    BengaliDateTextField(
+                                        label = "জন্মতারিখ",
                                         value = currentDob,
-                                        enabled = canEditProfile
-                                    ) {
-                                        s = StudentProfileHelper.withDob(s, settings, it)
-                                    }
+                                        enabled = canEditProfile,
+                                        pickerTitle = "জন্মতারিখ নির্বাচন করুন",
+                                        yearRange = 2000..2030,
+                                        testTag = "editor_dob_input",
+                                        calendarButtonTestTag = "editor_dob_calendar_btn",
+                                        onValueChange = { s = StudentProfileHelper.withDob(s, settings, it) }
+                                    )
                                 }
                                 Surface(
                                     color = if (ageInfo != null) TealSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -783,16 +793,21 @@ fun StudentEditorScreen(
                                 }
                             )
 
-                            EditorTextField(
-                                label = "ভর্তির তারিখ (যেমন: ০২/১২/২০২৬)",
+                            BengaliDateTextField(
+                                label = "ভর্তির তারিখ",
                                 value = s.x[X_KEY_ADMISSION_DATE] ?: audit.admissionDateBn,
-                                enabled = canEditProfile
-                            ) { newDate ->
-                                setX(X_KEY_ADMISSION_DATE, newDate)
-                            }
+                                enabled = canEditProfile,
+                                placeholder = "০২/১২/২০২৬",
+                                pickerTitle = "ভর্তির তারিখ নির্বাচন করুন",
+                                yearRange = 2015..2035,
+                                testTag = "editor_admission_date_input",
+                                calendarButtonTestTag = "editor_admission_date_calendar_btn",
+                                onValueChange = { newDate -> setX(X_KEY_ADMISSION_DATE, newDate) }
+                            )
                         }
 
-                        // গ্রুপ ৩: ঠিকানা
+                        // গ্রুপ ৩: ঠিকানা (ডেটাবেস থেকে আগের ঠিকানার সাজেশন ড্রপডাউনসহ)
+                        val addressSuggestions = remember(allStudents) { buildAddressSuggestions(allStudents) }
                         val addrSummary = listOf(
                             s.village,
                             s.post,
@@ -810,19 +825,88 @@ fun StudentEditorScreen(
                             headerTestTag = "editor_group_address",
                             onToggle = { infoExpanded["address"] = !(infoExpanded["address"] == true) }
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.weight(1f)) { EditorTextField("গ্রাম / মহল্লা", s.village, enabled = canEditProfile) { s = s.copy(village = it) } }
-                                Box(Modifier.weight(1f)) { EditorTextField("ডাকঘর (ঐচ্ছিক)", s.post, enabled = canEditProfile) { s = s.copy(post = it) } }
+                            if (canEditProfile && addressSuggestions.presets.isNotEmpty()) {
+                                SavedAddressPresetDropdown(
+                                    presets = addressSuggestions.presets,
+                                    enabled = canEditProfile,
+                                    testTag = "editor_address_preset_dropdown",
+                                    onSelectPreset = { p ->
+                                        s = s.copy(
+                                            village = p.village.ifBlank { s.village },
+                                            post = p.post.ifBlank { s.post },
+                                            union = p.union.ifBlank { s.union },
+                                            upazila = p.upazila.ifBlank { s.upazila },
+                                            district = p.district.ifBlank { s.district }
+                                        )
+                                    }
+                                )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.weight(1f)) { EditorTextField("ইউনিয়ন (ঐচ্ছিক)", s.union, enabled = canEditProfile) { s = s.copy(union = it) } }
-                                Box(Modifier.weight(1f)) { EditorTextField("উপজেলা / থানা", s.upazila, enabled = canEditProfile) { s = s.copy(upazila = it) } }
+                                AddressSuggestionTextField(
+                                    label = "গ্রাম / মহল্লা",
+                                    value = s.village,
+                                    suggestions = addressSuggestions.villages,
+                                    enabled = canEditProfile,
+                                    testTag = "editor_village_input",
+                                    onValueChange = { s = s.copy(village = it) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AddressSuggestionTextField(
+                                    label = "ডাকঘর (ঐচ্ছিক)",
+                                    value = s.post,
+                                    suggestions = addressSuggestions.posts,
+                                    enabled = canEditProfile,
+                                    testTag = "editor_post_input",
+                                    onValueChange = { s = s.copy(post = it) },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            EditorTextField("জেলা", s.district, enabled = canEditProfile) { s = s.copy(district = it) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AddressSuggestionTextField(
+                                    label = "ইউনিয়ন (ঐচ্ছিক)",
+                                    value = s.union,
+                                    suggestions = addressSuggestions.unions,
+                                    enabled = canEditProfile,
+                                    testTag = "editor_union_input",
+                                    onValueChange = { s = s.copy(union = it) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AddressSuggestionTextField(
+                                    label = "উপজেলা / থানা",
+                                    value = s.upazila,
+                                    suggestions = addressSuggestions.upazilas,
+                                    enabled = canEditProfile,
+                                    testTag = "editor_upazila_input",
+                                    onValueChange = { s = s.copy(upazila = it) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            AddressSuggestionTextField(
+                                label = "জেলা",
+                                value = s.district,
+                                suggestions = addressSuggestions.districts,
+                                enabled = canEditProfile,
+                                testTag = "editor_district_input",
+                                onValueChange = { s = s.copy(district = it) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
-                        // গ্রুপ ৪: অতিরিক্ত ও কাস্টম ফিল্ড (ভাঁজ করা অবস্থায়)
+                        // গ্রুপ ৪: অতিরিক্ত ও কাস্টম ফিল্ড (ডুপ্লিকেট ও বিল্ট-ইন ফিল্ড বাদ দিয়ে)
+                        val visibleCustomFields = remember(settings.customFields) {
+                            val seenLabels = mutableSetOf<String>()
+                            val seenKeys = mutableSetOf<String>()
+                            settings.customFields.filter { cf ->
+                                if (StudentProfileHelper.isHandledProfileCustomField(cf)) return@filter false
+                                val normKey = cf.key.trim().lowercase()
+                                val normLabel = cf.label.trim().lowercase()
+                                if (normKey.isEmpty() || !seenKeys.add(normKey)) return@filter false
+                                if (normLabel.isNotEmpty() && !seenLabels.add(normLabel)) return@filter false
+                                true
+                            }
+                        }
                         val registeredCustomKeys = settings.customFields.map { it.key }.toSet()
+                        val shownLabels = visibleCustomFields.map { it.label.trim().lowercase() }.toSet()
                         val textKeySet = com.kgps.result.Repo.TEXT_KEYS.toSet()
                         val orphanCustomEntries = s.x.entries
                             .filter { (k, v) ->
@@ -831,11 +915,15 @@ fun StudentEditorScreen(
                                     k !in textKeySet &&
                                     k != X_KEY_SPECIAL_NEEDS &&
                                     !isStudentProfileXKey(k) &&
+                                    !isPromoOrInternalXKey(k) &&
                                     !isSystemAuditXKey(k) &&
-                                    !isAbsentXKey(k)
+                                    !isAbsentXKey(k) &&
+                                    !StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef(k, k)) &&
+                                    k.trim().lowercase() !in shownLabels
                             }
+                            .distinctBy { it.key.trim().lowercase() }
                             .sortedBy { it.key }
-                        val customCount = settings.customFields.size + orphanCustomEntries.size
+                        val customCount = visibleCustomFields.size + orphanCustomEntries.size
 
                         CompactFormSectionCard(
                             title = "গ্রুপ ৪: ঐচ্ছিক ও কাস্টম ফিল্ড",
@@ -875,7 +963,7 @@ fun StudentEditorScreen(
                                     }
                                 }
                             }
-                            settings.customFields.forEach { cf ->
+                            visibleCustomFields.forEach { cf ->
                                 EditorTextField(cf.label, s.x[cf.key] ?: "", enabled = canEditProfile) { setX(cf.key, it) }
                             }
                             orphanCustomEntries.forEach { (k, v) ->

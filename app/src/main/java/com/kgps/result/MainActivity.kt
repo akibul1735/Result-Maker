@@ -2549,6 +2549,7 @@ fun ResultMakerWorkspace(
                                         draftingRemarkTerm = draftingTerm,
                                         isGeminiConfigured = isGeminiConfigured,
                                         isNewStudent = students.none { it.id == editorStudent.id },
+                                        allStudents = students,
                                         readOnlyLockBannerYear = if (isYearEditLocked) selectedAcademicYear else null,
                                         onRequestUnlock = if (isYearEditLocked) vm::requestUnlockArchivedYear else null,
                                         onAddCustomField = vm::addCustomField,
@@ -2675,14 +2676,15 @@ fun ResultMakerWorkspace(
                 onScanWithAi = vm::scanBirthCertWithAi,
                 onParseOfflineText = vm::parseBirthCertTextOffline,
                 onClearError = vm::clearBirthCertError,
-                onSaveStudent = { edited, targetCls, targetRoll, targetRel, targetMob, existingId ->
+                onSaveStudent = { edited, targetCls, targetRoll, targetRel, targetMob, existingId, extras ->
                     vm.saveBirthCertStudent(
                         edited = edited,
                         cls = targetCls,
                         roll = targetRoll,
                         religion = targetRel,
                         mobile = targetMob,
-                        updateExistingStudentId = existingId
+                        updateExistingStudentId = existingId,
+                        extras = extras
                     )
                 },
                 surveyFillMode = birthCertSurveyFillMode,
