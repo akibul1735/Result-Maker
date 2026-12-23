@@ -2548,6 +2548,7 @@ fun ResultMakerWorkspace(
                                         syncMeta = syncMeta[editorStudent.id],
                                         draftingRemarkTerm = draftingTerm,
                                         isGeminiConfigured = isGeminiConfigured,
+                                        isNewStudent = students.none { it.id == editorStudent.id },
                                         readOnlyLockBannerYear = if (isYearEditLocked) selectedAcademicYear else null,
                                         onRequestUnlock = if (isYearEditLocked) vm::requestUnlockArchivedYear else null,
                                         onAddCustomField = vm::addCustomField,

@@ -2,6 +2,7 @@ package com.kgps.result.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,9 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
@@ -110,12 +114,25 @@ import com.kgps.result.roundMark
 import com.kgps.result.subs
 import com.kgps.result.termNameBn
 import com.kgps.result.total
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.mutableStateMapOf
+import com.kgps.result.PROMO_STATUS_NEW
+import com.kgps.result.PROMO_STATUS_PROMOTED
+import com.kgps.result.PROMO_STATUS_REPEATER
+import com.kgps.result.X_KEY_PROMO_STATUS
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
+import com.kgps.result.ui.components.CompactFormSectionCard
+import com.kgps.result.ui.components.CompactOptionDropdown
+import com.kgps.result.ui.components.CompactSwipeChoiceStrip
 import com.kgps.result.ui.components.InlineTeacherRemarkSection
 import com.kgps.result.ui.components.StudentPhotoAvatar
 import com.kgps.result.ui.components.StudentPhotoManagerDialog
 import com.kgps.result.ui.components.TreeBranchItem
 import com.kgps.result.ui.components.TreeGroupCard
+import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
@@ -143,6 +160,7 @@ fun StudentEditorScreen(
     syncMeta: StudentSyncMeta? = null,
     draftingRemarkTerm: Int?,
     isGeminiConfigured: Boolean,
+    isNewStudent: Boolean = false,
     readOnlyLockBannerYear: String? = null,
     onRequestUnlock: (() -> Unit)? = null,
     onAddCustomField: (String) -> Boolean,
@@ -192,8 +210,9 @@ fun StudentEditorScreen(
     var manuallyLockedTerms by remember(initialStudent.id) { mutableStateOf(prefillInit.third) }
     val cur by rememberUpdatedState(s)
     val deleted = remember { booleanArrayOf(false) }
-    val defaultTab = remember(permissions) {
+    val defaultTab = remember(permissions, isNewStudent) {
         when {
+            isNewStudent -> 0
             permissions.canManageStudents -> 0
             permissions.allSubjects || permissions.effectiveSubjects().isNotEmpty() || permissions.canViewOtherSubjects -> 1
             permissions.canEditAttendance -> 2
@@ -209,8 +228,15 @@ fun StudentEditorScreen(
         permissions.allSubjects ||
         permissions.effectiveSubjects().isNotEmpty()
 
-    // Tree expansion states
-    var infoExpandedGroup by remember { mutableStateOf("identity") }
+    // Survey-style collapsible section states (Group 1 open; Group 2 open for new students too for quick class/roll entry)
+    val infoExpanded = remember(initialStudent.id, isNewStudent) {
+        mutableStateMapOf(
+            "personal" to true,
+            "education" to isNewStudent,
+            "address" to false,
+            "custom" to false
+        )
+    }
     var expandedTerm by remember { mutableStateOf<Int?>(null) }
     var expandedSubKey by remember { mutableStateOf<String?>(null) }
     var expandedTraitsTerm by remember { mutableStateOf<Int?>(null) }
@@ -251,7 +277,10 @@ fun StudentEditorScreen(
             }
         }
     }
-    BackHandler { onBack() }
+    BackHandler {
+        if (isNewStudent && cur.name.isBlank()) deleted[0] = true
+        onBack()
+    }
 
     fun setX(k: String, v: String) {
         s = s.copy(x = if (v.isBlank()) s.x - k else s.x + (k to v))
@@ -311,7 +340,7 @@ fun StudentEditorScreen(
                         Icon(Icons.Rounded.Check, contentDescription = "সংরক্ষণ করুন", tint = EmeraldGrade)
                     }
                 }
-                if (permissions.canExportPdf) {
+                if (permissions.canExportPdf && !isNewStudent) {
                     IconButton(
                         onClick = {
                             if (s.name.isNotBlank()) {
@@ -334,7 +363,7 @@ fun StudentEditorScreen(
                                 onShowMessage("প্রথমে শিক্ষার্থীর নাম লিখুন")
                             }
                         },
-                        modifier = Modifier.size(44.dp).testTag("editor_email_pdf_btn")
+                        modifier = Modifier.size(48.dp).testTag("editor_email_pdf_btn")
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = "PDF শেয়ার / ইমেইল করুন", tint = TealPrimary)
                     }
@@ -347,12 +376,12 @@ fun StudentEditorScreen(
                                 onShowMessage("প্রথমে শিক্ষার্থীর নাম লিখুন")
                             }
                         },
-                        modifier = Modifier.size(44.dp).testTag("editor_pdf_btn")
+                        modifier = Modifier.size(48.dp).testTag("editor_pdf_btn")
                     ) {
                         Icon(Icons.Rounded.Description, contentDescription = "PDF তৈরি করুন", tint = TealPrimary)
                     }
                 }
-                if (permissions.canManageStudents) {
+                if (permissions.canManageStudents && !isNewStudent) {
                     IconButton(
                         onClick = { askDelete = true },
                         modifier = Modifier.size(48.dp).testTag("editor_delete_btn")
@@ -403,14 +432,16 @@ fun StudentEditorScreen(
             }
         }
 
-        TabRow(selectedTabIndex = tab) {
-            listOf("তথ্য", "নম্বর", "উপস্থিতি ও গুণাবলি").forEachIndexed { i, title ->
-                Tab(
-                    selected = tab == i,
-                    onClick = { tab = i },
-                    modifier = Modifier.testTag("editor_tab_$i"),
-                    text = { Text(title, maxLines = 1, fontSize = 13.sp) }
-                )
+        if (!isNewStudent) {
+            TabRow(selectedTabIndex = tab) {
+                listOf("তথ্য", "নম্বর", "উপস্থিতি ও গুণাবলি").forEachIndexed { i, title ->
+                    Tab(
+                        selected = tab == i,
+                        onClick = { tab = i },
+                        modifier = Modifier.testTag("editor_tab_$i"),
+                        text = { Text(title, maxLines = 1, fontSize = 13.sp) }
+                    )
+                }
             }
         }
 
@@ -431,311 +462,366 @@ fun StudentEditorScreen(
                         if (!canEditProfile) {
                             ReadOnlyPermissionBanner("শিক্ষার্থীর ব্যক্তিগত তথ্য ও ঠিকানা সম্পাদনার অনুমতি আপনার নেই (শুধুমাত্র দেখার জন্য)।")
                         }
-                        // Tab 0: Tree-Grouped Personal Info
-                        TreeGroupCard(
-                            title = "পরিচিতি ও শ্রেণি",
-                            subtitle = "${s.name.ifBlank { "নাম লিখুন" }} · ${if (s.roll <= 0) "রোল বিহীন" else "রোল ${bn(s.roll.toString())}"}",
-                            badgeText = s.religion,
-                            icon = Icons.Rounded.Badge,
-                            expanded = infoExpandedGroup == "identity",
+
+                        val currentDob = StudentProfileHelper.resolveDob(s, settings)
+                        val ageInfo = remember(currentDob, settings.year) {
+                            val baseDate = StudentProfileHelper.resolveEffectiveAgeBaseDate(settings)
+                            if (currentDob.isBlank()) null else StudentProfileHelper.calculateStudentAge(currentDob, baseDate)
+                        }
+                        val currentGender = StudentProfileHelper.resolveGender(s, settings)
+                        val fatherValue = StudentProfileHelper.resolveFatherName(s, settings)
+                        val motherValue = StudentProfileHelper.resolveMotherName(s, settings)
+                        val emailValue = StudentProfileHelper.resolveEmail(s, settings)
+
+                        val personalSummary = buildList {
+                            if (s.name.isNotBlank()) add(s.name.trim())
+                            ageInfo?.let { add("${bn(it.years.toString())} বছর") }
+                            if (fatherValue.isNotBlank()) add("পিতা: $fatherValue")
+                        }.joinToString(" • ")
+
+                        // গ্রুপ ১: ব্যক্তিগত তথ্য (জরিপ ফর্ম স্টাইল)
+                        CompactFormSectionCard(
+                            title = "গ্রুপ ১: ব্যক্তিগত তথ্য",
+                            summary = personalSummary,
+                            badgeText = currentGender?.labelBn,
+                            badgeColor = TealPrimary,
+                            icon = Icons.Rounded.Person,
+                            accent = TealPrimary,
+                            expanded = infoExpanded["personal"] == true,
                             headerTestTag = "editor_group_identity",
-                            onToggle = { infoExpandedGroup = if (infoExpandedGroup == "identity") "" else "identity" }
+                            onToggle = { infoExpanded["personal"] = !(infoExpanded["personal"] == true) }
                         ) {
-                            TreeBranchItem(isLast = true) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Surface(
-                                        color = TealSoft.copy(alpha = 0.45f),
-                                        border = BorderStroke(1.dp, TealContainer),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            StudentPhotoAvatar(
-                                                studentId = s.id,
-                                                studentName = s.name,
-                                                size = 56.dp,
-                                                cornerRadius = 12.dp,
-                                                onClick = { showPhotoDialog = true },
-                                                modifier = Modifier.testTag("editor_student_photo_avatar")
-                                            )
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "শিক্ষার্থীর ছবি",
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = SlateText
-                                                )
-                                                Text(
-                                                    text = "ক্যামেরা বা গ্যালারি থেকে পাসপোর্ট ছবি যোগ/পরিবর্তন করুন",
-                                                    fontSize = 10.5.sp,
-                                                    color = SlateMuted
-                                                )
-                                            }
-                                            if (canEditProfile) {
-                                                OutlinedButton(
-                                                    onClick = { showPhotoDialog = true },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
-                                                    modifier = Modifier.testTag("editor_change_photo_btn")
-                                                ) {
-                                                    Icon(Icons.Rounded.AddAPhoto, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.size(4.dp))
-                                                    Text("ছবি", fontSize = 11.5.sp, color = TealPrimary, fontWeight = FontWeight.SemiBold)
-                                                }
-                                            }
-                                        }
+                            // Compact Photo + Name Row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StudentPhotoAvatar(
+                                    studentId = s.id,
+                                    studentName = s.name,
+                                    width = 48.dp,
+                                    height = 60.dp,
+                                    cornerRadius = 10.dp,
+                                    onClick = { showPhotoDialog = true },
+                                    modifier = Modifier.testTag("editor_student_photo_avatar")
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    EditorTextField("শিক্ষার্থীর নাম *", s.name, enabled = canEditProfile) {
+                                        s = s.copy(name = it)
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(Modifier.weight(1.7f)) {
-                                            EditorTextField("শিক্ষার্থীর নাম", s.name, enabled = canEditProfile) {
-                                                s = s.copy(name = it)
-                                            }
-                                        }
-                                        Box(Modifier.weight(0.8f)) {
-                                            EditorTextField(
-                                                label = if (s.cls <= 0) "রোল (প্রযোজ্য নয়)" else "রোল",
-                                                value = if (s.cls <= 0 || s.roll <= 0) "" else s.roll.toString(),
-                                                number = true,
-                                                enabled = canEditProfile && s.cls > 0
-                                            ) {
-                                                val parsed = fromBn(it).toIntOrNull() ?: 0
-                                                s = s.copy(roll = if (s.cls <= 0) 0 else parsed.coerceIn(0, 9999))
-                                            }
-                                        }
+                                    if (canEditProfile) {
+                                        Text(
+                                            text = "ছবি যুক্ত/বদলাতে বাম পাশের ফটোতে ট্যাপ করুন",
+                                            fontSize = 10.sp,
+                                            color = SlateMuted,
+                                            modifier = Modifier.clickable { showPhotoDialog = true }
+                                        )
                                     }
+                                }
+                            }
+
+                            // ধর্ম ও লিঙ্গ — ২ কলাম কমপ্যাক্ট ড্রপডাউন
+                            val genderOptions = remember { listOf<StudentGender?>(null) + StudentGender.entries }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CompactOptionDropdown(
+                                    label = "ধর্ম",
+                                    valueText = s.religion.ifBlank { RELIGIONS.first() },
+                                    options = RELIGIONS,
+                                    isSelected = { it == s.religion },
+                                    optionLabel = { it },
+                                    enabled = canEditProfile,
+                                    onSelect = { s = s.copy(religion = it) },
+                                    testTag = "editor_religion_dropdown",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                CompactOptionDropdown(
+                                    label = "লিঙ্গ",
+                                    valueText = currentGender?.labelBn ?: "বাছুন",
+                                    options = genderOptions,
+                                    isSelected = { it == currentGender },
+                                    optionLabel = { it?.labelBn ?: "অনির্ধারিত" },
+                                    enabled = canEditProfile,
+                                    onSelect = { g -> s = StudentProfileHelper.withGender(s, g) },
+                                    testTag = "editor_gender_dropdown",
+                                    optionTestTag = { g -> "editor_gender_${g?.name?.lowercase() ?: "none"}" },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            // পিতা ও মাতা — ২ কলাম
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    EditorTextField("পিতার নাম", s.guardian, enabled = canEditProfile) {
+                                        s = s.copy(guardian = it)
+                                    }
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    EditorTextField("মাতার নাম", motherValue, enabled = canEditProfile) {
+                                        s = StudentProfileHelper.withMotherName(s, settings, it)
+                                    }
+                                }
+                            }
+
+                            // জন্মতারিখ ও স্বয়ংক্রিয় বয়স — ২ কলাম
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.weight(1.25f)) {
                                     EditorTextField(
-                                        label = "জন্মতারিখ (যেমন: ১৫/০৩/২০১৯)",
-                                        value = StudentProfileHelper.resolveDob(s, settings),
+                                        label = "জন্মতারিখ (১৫/০৩/২০১৯)",
+                                        value = currentDob,
                                         enabled = canEditProfile
                                     ) {
                                         s = StudentProfileHelper.withDob(s, settings, it)
                                     }
-                                    Text("শ্রেণি", style = MaterialTheme.typography.labelMedium, color = SlateMuted)
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                                }
+                                Surface(
+                                    color = if (ageInfo != null) TealSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, if (ageInfo != null) TealContainer else SlateOutline.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(0.75f)
+                                        .heightIn(min = 52.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.Center
                                     ) {
-                                        if (canEditProfile || s.cls <= 0) {
-                                            val isUnassigned = s.cls <= 0
-                                            FilterChip(
-                                                selected = isUnassigned,
-                                                enabled = canEditProfile,
-                                                onClick = { if (canEditProfile) s = s.copy(cls = 0, roll = 0) },
-                                                colors = appFilterChipColors(),
-                                                border = appFilterChipBorder(isUnassigned, enabled = canEditProfile),
-                                                modifier = Modifier.height(32.dp),
-                                                label = { Text("অনির্ধারিত", fontSize = 11.5.sp, fontWeight = if (isUnassigned) FontWeight.Bold else FontWeight.Normal) }
-                                            )
-                                        }
-                                        permissions.effectiveClasses(activeClassIds(settings)).forEach { c ->
-                                            val isSel = s.cls == c
-                                            FilterChip(
-                                                selected = isSel,
-                                                enabled = canEditProfile,
-                                                onClick = { if (canEditProfile) s = s.copy(cls = c) },
-                                                colors = appFilterChipColors(),
-                                                border = appFilterChipBorder(isSel, enabled = canEditProfile),
-                                                modifier = Modifier.height(32.dp),
-                                                label = { Text(classShortBn(c, settings), fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal) }
-                                            )
-                                        }
-                                    }
-                                    Text("ধর্ম", style = MaterialTheme.typography.labelMedium, color = SlateMuted)
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                                    ) {
-                                        RELIGIONS.forEach { r ->
-                                            val isSel = s.religion == r
-                                            FilterChip(
-                                                selected = isSel,
-                                                enabled = canEditProfile,
-                                                onClick = { if (canEditProfile) s = s.copy(religion = r) },
-                                                colors = appFilterChipColors(),
-                                                border = appFilterChipBorder(isSel, enabled = canEditProfile),
-                                                modifier = Modifier.height(32.dp),
-                                                label = { Text(r, fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal) }
-                                            )
-                                        }
-                                    }
-                                    val currentGender = StudentProfileHelper.resolveGender(s, settings)
-                                    Text("শিক্ষার্থীর ধরন (ছাত্র / ছাত্রী)", style = MaterialTheme.typography.labelMedium, color = SlateMuted)
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                                    ) {
-                                        StudentGender.entries.forEach { g ->
-                                            val isSel = currentGender == g
-                                            FilterChip(
-                                                selected = isSel,
-                                                enabled = canEditProfile,
-                                                onClick = {
-                                                    if (canEditProfile) {
-                                                        s = StudentProfileHelper.withGender(s, if (isSel) null else g)
-                                                    }
-                                                },
-                                                colors = appFilterChipColors(),
-                                                border = appFilterChipBorder(isSel, enabled = canEditProfile),
-                                                modifier = Modifier.testTag("editor_gender_${g.name.lowercase()}"),
-                                                label = {
-                                                    Text(
-                                                        g.labelBn,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
-                                                    )
-                                                }
-                                            )
-                                        }
-                                    }
-                                    val preId = remember(settings.customClasses) { prePrimaryClassIdFor(settings.customClasses) }
-                                    if (s.cls == preId) {
-                                        val currentPreTier = StudentProfileHelper.resolvePrePrimaryTier(s, settings)
-                                        val hasExplicitTier = StudentProfileHelper.hasExplicitPrePrimaryTier(s)
-                                        Text("প্রাক-প্রাথমিক বয়স স্তর (হাজিরা ও রিটার্ন)", style = MaterialTheme.typography.labelMedium, color = SlateMuted)
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                                        ) {
-                                            PrePrimaryAgeTier.entries.forEach { tier ->
-                                                val isSel = hasExplicitTier && currentPreTier == tier
-                                                FilterChip(
-                                                    selected = isSel,
-                                                    enabled = canEditProfile,
-                                                    onClick = {
-                                                        if (canEditProfile) {
-                                                            s = StudentProfileHelper.withPrePrimaryTier(s, if (isSel) null else tier)
-                                                        }
-                                                    },
-                                                    colors = appFilterChipColors(),
-                                                    border = appFilterChipBorder(isSel, enabled = canEditProfile),
-                                                    modifier = Modifier.testTag("editor_pre_tier_${tier.id}"),
-                                                    label = {
-                                                        Text(
-                                                            tier.labelBn,
-                                                            fontSize = 12.sp,
-                                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Surface(
-                                        color = if (s.isSpecialNeeds) TealSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                        border = BorderStroke(1.dp, if (s.isSpecialNeeds) TealContainer else SlateOutline.copy(alpha = 0.45f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                                                Text(
-                                                    "বিশেষ চাহিদাসম্পন্ন শিক্ষার্থী (৩৩% পাশ)",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = SlateText
-                                                )
-                                                Text(
-                                                    "চালু থাকলে ৩৩% নম্বরে উত্তীর্ণ ও মেধাক্রম গণ্য হবে",
-                                                    fontSize = 10.5.sp,
-                                                    color = SlateMuted
-                                                )
-                                            }
-                                            Switch(
-                                                checked = s.isSpecialNeeds,
-                                                enabled = canEditProfile,
-                                                onCheckedChange = { checked ->
-                                                    if (canEditProfile) s = s.withSpecialNeeds(checked)
-                                                },
-                                                modifier = Modifier.testTag("editor_special_needs_switch")
-                                            )
-                                        }
+                                        Text("বয়স (অটো)", fontSize = 9.5.sp, color = SlateMuted)
+                                        Text(
+                                            text = ageInfo?.compactPlusBn ?: "—",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (ageInfo != null) TealDark else SlateMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
-                        }
 
-                        TreeGroupCard(
-                            title = "ঠিকানা",
-                            subtitle = listOf(
-                                s.village,
-                                s.union,
-                                s.post,
-                                s.upazila.ifBlank { DEFAULT_UPAZILA },
-                                s.district.ifBlank { DEFAULT_DISTRICT }
-                            ).filter { it.isNotBlank() }.joinToString(", "),
-                            icon = Icons.Rounded.Home,
-                            expanded = infoExpandedGroup == "address",
-                            headerTestTag = "editor_group_address",
-                            onToggle = { infoExpandedGroup = if (infoExpandedGroup == "address") "" else "address" }
-                        ) {
-                            TreeBranchItem(isLast = true) {
-                                Column {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(Modifier.weight(1f)) { EditorTextField("গ্রাম / মহল্লা", s.village, enabled = canEditProfile) { s = s.copy(village = it) } }
-                                        Box(Modifier.weight(1f)) { EditorTextField("ইউনিয়ন (ঐচ্ছিক)", s.union, enabled = canEditProfile) { s = s.copy(union = it) } }
-                                    }
-                                    EditorTextField("ডাকঘর / পোস্ট অফিস (ঐচ্ছিক)", s.post, enabled = canEditProfile) { s = s.copy(post = it) }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(Modifier.weight(1f)) { EditorTextField("উপজেলা / থানা", s.upazila, enabled = canEditProfile) { s = s.copy(upazila = it) } }
-                                        Box(Modifier.weight(1f)) { EditorTextField("জেলা", s.district, enabled = canEditProfile) { s = s.copy(district = it) } }
+                            // মোবাইল ও ইমেইল — ২ কলাম
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    EditorTextField("মোবাইল নম্বর", s.mobile, number = true, enabled = canEditProfile) {
+                                        s = s.copy(mobile = it)
                                     }
                                 }
-                            }
-                        }
-
-                        val guardianSummary = buildString {
-                            val f = StudentProfileHelper.resolveFatherName(s, settings)
-                            val m = StudentProfileHelper.resolveMotherName(s, settings)
-                            if (f.isNotBlank()) append("পিতা: $f")
-                            if (m.isNotBlank()) {
-                                if (isNotEmpty()) append(" · ")
-                                append("মাতা: $m")
-                            }
-                            if (isEmpty()) append("পিতা, মাতা, মোবাইল ও ইমেইল")
-                        }
-                        TreeGroupCard(
-                            title = "পিতা-মাতা ও যোগাযোগ",
-                            subtitle = guardianSummary,
-                            badgeText = s.mobile.takeIf { it.isNotBlank() },
-                            icon = Icons.Rounded.ContactPhone,
-                            expanded = infoExpandedGroup == "guardian",
-                            headerTestTag = "editor_group_guardian",
-                            onToggle = { infoExpandedGroup = if (infoExpandedGroup == "guardian") "" else "guardian" }
-                        ) {
-                            TreeBranchItem(isLast = true) {
-                                Column {
-                                    EditorTextField("পিতা / অভিভাবকের নাম", s.guardian, enabled = canEditProfile) { s = s.copy(guardian = it) }
-                                    EditorTextField(
-                                        label = "মাতার নাম",
-                                        value = StudentProfileHelper.resolveMotherName(s, settings),
-                                        enabled = canEditProfile
-                                    ) {
-                                        s = StudentProfileHelper.withMotherName(s, settings, it)
-                                    }
-                                    EditorTextField("মোবাইল নম্বর", s.mobile, number = true, enabled = canEditProfile) { s = s.copy(mobile = it) }
-                                    EditorTextField(
-                                        label = "ইমেইল (ঐচ্ছিক)",
-                                        value = StudentProfileHelper.resolveEmail(s, settings),
-                                        enabled = canEditProfile
-                                    ) {
+                                Box(Modifier.weight(1f)) {
+                                    EditorTextField("ইমেইল (ঐচ্ছিক)", emailValue, enabled = canEditProfile) {
                                         s = StudentProfileHelper.withEmail(s, settings, it)
                                     }
                                 }
                             }
+
+                            // বিশেষ চাহিদাসম্পন্ন শিক্ষার্থী
+                            Surface(
+                                color = if (s.isSpecialNeeds) TealSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, if (s.isSpecialNeeds) TealContainer else SlateOutline.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            "বিশেষ চাহিদাসম্পন্ন শিক্ষার্থী (৩৩% পাশ)",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateText
+                                        )
+                                        Text(
+                                            "চালু থাকলে ৩৩% নম্বরে উত্তীর্ণ ও মেধাক্রম গণ্য হবে",
+                                            fontSize = 10.sp,
+                                            color = SlateMuted
+                                        )
+                                    }
+                                    Switch(
+                                        checked = s.isSpecialNeeds,
+                                        enabled = canEditProfile,
+                                        onCheckedChange = { checked ->
+                                            if (canEditProfile) s = s.withSpecialNeeds(checked)
+                                        },
+                                        modifier = Modifier.testTag("editor_special_needs_switch")
+                                    )
+                                }
+                            }
                         }
 
+                        // গ্রুপ ২: শিক্ষা ও শ্রেণি
+                        val allowedClasses = remember(permissions, settings.customClasses) {
+                            permissions.effectiveClasses(activeClassIds(settings))
+                        }
+                        val classDropdownOptions = remember(allowedClasses, canEditProfile, s.cls) {
+                            if (canEditProfile || s.cls <= 0) listOf(0) + allowedClasses else allowedClasses
+                        }
+                        val preId = remember(settings.customClasses) { prePrimaryClassIdFor(settings.customClasses) }
+                        val audit = remember(s, syncMeta) {
+                            StudentAuditHelper.resolveDisplay(s, syncMeta)
+                        }
+                        val eduSummary = buildList {
+                            add(if (s.cls <= 0) "শ্রেণি অনির্ধারিত" else "${classNameBn(s.cls, settings)} শ্রেণি")
+                            add(if (s.roll <= 0) "রোল বিহীন" else "রোল ${bn(s.roll.toString())}")
+                            when (s.x[X_KEY_PROMO_STATUS]?.trim()?.uppercase()) {
+                                PROMO_STATUS_PROMOTED -> add("উত্তীর্ণ")
+                                PROMO_STATUS_REPEATER -> add("রিপিটার")
+                                PROMO_STATUS_NEW -> add("নতুন")
+                            }
+                        }.joinToString(" • ")
+
+                        CompactFormSectionCard(
+                            title = "গ্রুপ ২: শিক্ষা ও শ্রেণি",
+                            summary = eduSummary,
+                            badgeText = if (s.cls > 0) classShortBn(s.cls, settings) else null,
+                            badgeColor = IndigoOffice,
+                            icon = Icons.Rounded.School,
+                            accent = IndigoOffice,
+                            expanded = infoExpanded["education"] == true,
+                            headerTestTag = "editor_group_education",
+                            onToggle = { infoExpanded["education"] = !(infoExpanded["education"] == true) }
+                        ) {
+                            // শ্রেণি — ডানে-বামে সোয়াইপযোগ্য চিপ সারি
+                            CompactSwipeChoiceStrip(
+                                label = "শ্রেণি:",
+                                options = classDropdownOptions,
+                                isSelected = { s.cls == it },
+                                optionLabel = { c -> if (c <= 0) "অনির্ধারিত" else classShortBn(c, settings) },
+                                enabled = canEditProfile,
+                                onSelect = { c ->
+                                    if (canEditProfile) s = if (c <= 0) s.copy(cls = 0, roll = 0) else s.copy(cls = c)
+                                }
+                            )
+
+                            // শ্রেণি ড্রপডাউন + রোল — ২ কলাম
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CompactOptionDropdown(
+                                    label = "শ্রেণি (তালিকা)",
+                                    valueText = if (s.cls <= 0) "অনির্ধারিত" else classNameBn(s.cls, settings),
+                                    options = classDropdownOptions,
+                                    isSelected = { s.cls == it },
+                                    optionLabel = { c -> if (c <= 0) "শ্রেণি অনির্ধারিত" else "${classNameBn(c, settings)} শ্রেণি" },
+                                    enabled = canEditProfile,
+                                    onSelect = { c ->
+                                        if (canEditProfile) s = if (c <= 0) s.copy(cls = 0, roll = 0) else s.copy(cls = c)
+                                    },
+                                    testTag = "editor_class_dropdown",
+                                    modifier = Modifier.weight(1.25f)
+                                )
+                                Box(Modifier.weight(0.75f)) {
+                                    EditorTextField(
+                                        label = if (s.cls <= 0) "রোল (নয়)" else "রোল",
+                                        value = if (s.cls <= 0 || s.roll <= 0) "" else s.roll.toString(),
+                                        number = true,
+                                        enabled = canEditProfile && s.cls > 0
+                                    ) {
+                                        val parsed = fromBn(it).toIntOrNull() ?: 0
+                                        s = s.copy(roll = if (s.cls <= 0) 0 else parsed.coerceIn(0, 9999))
+                                    }
+                                }
+                            }
+
+                            // প্রাক-প্রাথমিক বয়স স্তর (প্রযোজ্য হলে)
+                            if (s.cls == preId) {
+                                val currentPreTier = StudentProfileHelper.resolvePrePrimaryTier(s, settings)
+                                val hasExplicitTier = StudentProfileHelper.hasExplicitPrePrimaryTier(s)
+                                val tierOpts = remember { listOf<PrePrimaryAgeTier?>(null) + PrePrimaryAgeTier.entries }
+                                CompactOptionDropdown(
+                                    label = "প্রাক-প্রাথমিক বয়স স্তর (হাজিরা ও রিটার্ন)",
+                                    valueText = if (hasExplicitTier) currentPreTier.labelBn else "স্বয়ংক্রিয়",
+                                    options = tierOpts,
+                                    isSelected = { (it == null && !hasExplicitTier) || (hasExplicitTier && it == currentPreTier) },
+                                    optionLabel = { it?.labelBn ?: "বয়স অনুযায়ী স্বয়ংক্রিয়" },
+                                    enabled = canEditProfile,
+                                    onSelect = { tier -> s = StudentProfileHelper.withPrePrimaryTier(s, tier) },
+                                    testTag = "editor_pre_tier_dropdown"
+                                )
+                            }
+
+                            // শিক্ষার্থীর অবস্থা — সোয়াইপযোগ্য চিপ (নতুন / উত্তীর্ণ / রিপিটার)
+                            val promoOptions = remember {
+                                listOf(
+                                    PROMO_STATUS_NEW to "নতুন",
+                                    PROMO_STATUS_PROMOTED to "উত্তীর্ণ",
+                                    PROMO_STATUS_REPEATER to "রিপিটার"
+                                )
+                            }
+                            val currentPromo = s.x[X_KEY_PROMO_STATUS]?.trim()?.uppercase().orEmpty()
+                            CompactSwipeChoiceStrip(
+                                label = "অবস্থা:",
+                                options = promoOptions,
+                                isSelected = { it.first == currentPromo },
+                                optionLabel = { it.second },
+                                enabled = canEditProfile,
+                                onSelect = { (code, _) ->
+                                    if (canEditProfile) {
+                                        setX(X_KEY_PROMO_STATUS, if (currentPromo == code) "" else code)
+                                    }
+                                }
+                            )
+
+                            EditorTextField(
+                                label = "ভর্তির তারিখ (যেমন: ০২/১২/২০২৬)",
+                                value = s.x[X_KEY_ADMISSION_DATE] ?: audit.admissionDateBn,
+                                enabled = canEditProfile
+                            ) { newDate ->
+                                setX(X_KEY_ADMISSION_DATE, newDate)
+                            }
+                        }
+
+                        // গ্রুপ ৩: ঠিকানা
+                        val addrSummary = listOf(
+                            s.village,
+                            s.post,
+                            s.union,
+                            s.upazila.ifBlank { DEFAULT_UPAZILA },
+                            s.district.ifBlank { DEFAULT_DISTRICT }
+                        ).filter { it.isNotBlank() }.joinToString(", ")
+
+                        CompactFormSectionCard(
+                            title = "গ্রুপ ৩: ঠিকানা",
+                            summary = addrSummary,
+                            icon = Icons.Rounded.Home,
+                            accent = TealDark,
+                            expanded = infoExpanded["address"] == true,
+                            headerTestTag = "editor_group_address",
+                            onToggle = { infoExpanded["address"] = !(infoExpanded["address"] == true) }
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.weight(1f)) { EditorTextField("গ্রাম / মহল্লা", s.village, enabled = canEditProfile) { s = s.copy(village = it) } }
+                                Box(Modifier.weight(1f)) { EditorTextField("ডাকঘর (ঐচ্ছিক)", s.post, enabled = canEditProfile) { s = s.copy(post = it) } }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.weight(1f)) { EditorTextField("ইউনিয়ন (ঐচ্ছিক)", s.union, enabled = canEditProfile) { s = s.copy(union = it) } }
+                                Box(Modifier.weight(1f)) { EditorTextField("উপজেলা / থানা", s.upazila, enabled = canEditProfile) { s = s.copy(upazila = it) } }
+                            }
+                            EditorTextField("জেলা", s.district, enabled = canEditProfile) { s = s.copy(district = it) }
+                        }
+
+                        // গ্রুপ ৪: অতিরিক্ত ও কাস্টম ফিল্ড (ভাঁজ করা অবস্থায়)
                         val registeredCustomKeys = settings.customFields.map { it.key }.toSet()
                         val textKeySet = com.kgps.result.Repo.TEXT_KEYS.toSet()
                         val orphanCustomEntries = s.x.entries
@@ -749,105 +835,82 @@ fun StudentEditorScreen(
                                     !isAbsentXKey(k)
                             }
                             .sortedBy { it.key }
+                        val customCount = settings.customFields.size + orphanCustomEntries.size
 
-                        TreeGroupCard(
-                            title = "অতিরিক্ত ও কাস্টম ফিল্ড",
-                            subtitle = "${bn((settings.customFields.size + orphanCustomEntries.size).toString())}টি কাস্টম ডাটাবেস ফিল্ড",
+                        CompactFormSectionCard(
+                            title = "গ্রুপ ৪: ঐচ্ছিক ও কাস্টম ফিল্ড",
+                            summary = if (customCount > 0) "${bn(customCount.toString())}টি কাস্টম ফিল্ড ও টাইমস্ট্যাম্প" else "কাস্টম ফিল্ড ও টাইমস্ট্যাম্প",
+                            badgeText = if (customCount > 0) "${bn(customCount.toString())}টি" else null,
+                            badgeColor = SlateMuted,
                             icon = Icons.Rounded.Tune,
-                            expanded = infoExpandedGroup == "custom",
+                            accent = SlateText,
+                            expanded = infoExpanded["custom"] == true,
                             headerTestTag = "editor_group_custom",
-                            onToggle = { infoExpandedGroup = if (infoExpandedGroup == "custom") "" else "custom" }
+                            onToggle = { infoExpanded["custom"] = !(infoExpanded["custom"] == true) }
                         ) {
-                            TreeBranchItem(isLast = true) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (canEditProfile) {
-                                        var newFieldLabel by remember { mutableStateOf("") }
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            OutlinedTextField(
-                                                value = newFieldLabel,
-                                                onValueChange = { newFieldLabel = it },
-                                                placeholder = { Text("নতুন ফিল্ড (যেমন: মাতার নাম)", fontSize = 12.sp) },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f).testTag("editor_new_custom_field_input")
-                                            )
-                                            Button(
-                                                onClick = {
-                                                    if (onAddCustomField(newFieldLabel)) newFieldLabel = ""
-                                                },
-                                                enabled = newFieldLabel.isNotBlank(),
-                                                shape = RoundedCornerShape(8.dp),
-                                                modifier = Modifier.testTag("editor_add_custom_field_btn")
-                                            ) {
-                                                Text("+ ফিল্ড", fontSize = 12.sp)
-                                            }
-                                        }
-                                    }
-                                    settings.customFields.forEach { cf ->
-                                        EditorTextField(cf.label, s.x[cf.key] ?: "", enabled = canEditProfile) { setX(cf.key, it) }
-                                    }
-                                    orphanCustomEntries.forEach { (k, v) ->
-                                        EditorTextField(k, v, enabled = canEditProfile) { setX(k, it) }
+                            if (canEditProfile) {
+                                var newFieldLabel by remember { mutableStateOf("") }
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = newFieldLabel,
+                                        onValueChange = { newFieldLabel = it },
+                                        placeholder = { Text("নতুন ফিল্ডের নাম", fontSize = 11.5.sp) },
+                                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("editor_new_custom_field_input")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (onAddCustomField(newFieldLabel)) newFieldLabel = ""
+                                        },
+                                        enabled = newFieldLabel.isNotBlank(),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("editor_add_custom_field_btn")
+                                    ) {
+                                        Text("+ ফিল্ড", fontSize = 12.sp)
                                     }
                                 }
                             }
-                        }
-
-                        // Collapsed-by-default Others Info (Admission date & edit timestamps hidden here)
-                        val audit = remember(s, syncMeta) {
-                            StudentAuditHelper.resolveDisplay(s, syncMeta)
-                        }
-                        TreeGroupCard(
-                            title = "অন্যান্য তথ্য",
-                            subtitle = "ভর্তির তারিখ ও টাইমস্ট্যাম্প",
-                            icon = Icons.Rounded.Info,
-                            expanded = infoExpandedGroup == "others",
-                            headerTestTag = "editor_group_others",
-                            onToggle = { infoExpandedGroup = if (infoExpandedGroup == "others") "" else "others" }
-                        ) {
-                            TreeBranchItem(isLast = true) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    EditorTextField(
-                                        label = "ভর্তির তারিখ (যেমন: ০২/১২/২০২৬)",
-                                        value = s.x[X_KEY_ADMISSION_DATE] ?: audit.admissionDateBn,
-                                        enabled = canEditProfile
-                                    ) { newDate ->
-                                        setX(X_KEY_ADMISSION_DATE, newDate)
-                                    }
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.55f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                            settings.customFields.forEach { cf ->
+                                EditorTextField(cf.label, s.x[cf.key] ?: "", enabled = canEditProfile) { setX(cf.key, it) }
+                            }
+                            orphanCustomEntries.forEach { (k, v) ->
+                                EditorTextField(k, v, enabled = canEditProfile) { setX(k, it) }
+                            }
+                            if (!isNewStudent) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Column(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = "ভর্তির টাইমস্ট্যাম্প: ${audit.admissionTimestampBn.ifBlank { "সংরক্ষণের পর যুক্ত হবে" }}",
-                                                fontSize = 11.5.sp,
-                                                color = SlateText
-                                            )
-                                            val editDisplay = if (audit.editTimestampBn.isNotBlank()) {
-                                                if (audit.lastEditorName.isNotBlank()) {
-                                                    "${audit.editTimestampBn} (${audit.lastEditorName})"
-                                                } else {
-                                                    audit.editTimestampBn
-                                                }
+                                        Text(
+                                            text = "ভর্তির টাইমস্ট্যাম্প: ${audit.admissionTimestampBn.ifBlank { "সংরক্ষণের পর যুক্ত হবে" }}",
+                                            fontSize = 11.sp,
+                                            color = SlateText
+                                        )
+                                        val editDisplay = if (audit.editTimestampBn.isNotBlank()) {
+                                            if (audit.lastEditorName.isNotBlank()) {
+                                                "${audit.editTimestampBn} (${audit.lastEditorName})"
                                             } else {
-                                                "এখনো এডিট করা হয়নি"
+                                                audit.editTimestampBn
                                             }
-                                            Text(
-                                                text = "সর্বশেষ এডিট টাইমস্ট্যাম্প: $editDisplay",
-                                                fontSize = 11.5.sp,
-                                                color = if (audit.editTimestampBn.isNotBlank()) TealPrimary else SlateMuted,
-                                                fontWeight = if (audit.editTimestampBn.isNotBlank()) FontWeight.Medium else FontWeight.Normal
-                                            )
+                                        } else {
+                                            "এখনো এডিট করা হয়নি"
                                         }
+                                        Text(
+                                            text = "সর্বশেষ এডিট: $editDisplay",
+                                            fontSize = 11.sp,
+                                            color = if (audit.editTimestampBn.isNotBlank()) TealPrimary else SlateMuted
+                                        )
                                     }
                                 }
                             }
@@ -1272,6 +1335,59 @@ fun StudentEditorScreen(
                 }
             }
         }
+
+        // Sticky Cancel / Save Footer for New Student Add Flow
+        if (isNewStudent && canEditAnything) {
+            HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f))
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            deleted[0] = true
+                            onBack()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("editor_new_cancel_btn")
+                    ) {
+                        Text("বাতিল", fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            if (s.name.isNotBlank()) {
+                                onUpsertStudent(s)
+                                onShowMessage("${s.name} সংরক্ষিত হয়েছে — নম্বর ও উপস্থিতি পরে যুক্ত করতে পারবেন")
+                                deleted[0] = true
+                                onBack()
+                            } else {
+                                onShowMessage("প্রথমে শিক্ষার্থীর নাম লিখুন")
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1.5f)
+                            .heightIn(min = 48.dp)
+                            .testTag("editor_new_save_btn")
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("সংরক্ষণ করুন", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 
     if (showPhotoDialog) {
@@ -1334,7 +1450,8 @@ private fun EditorTextField(
         value = value,
         onValueChange = { if (enabled) onChange(it) },
         enabled = enabled,
-        label = { Text(label, fontSize = 12.sp) },
+        label = { Text(label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
         singleLine = lines == 1,
         minLines = lines,
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text),

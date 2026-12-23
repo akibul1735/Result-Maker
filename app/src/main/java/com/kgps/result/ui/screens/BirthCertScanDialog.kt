@@ -49,12 +49,15 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -81,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -120,6 +124,9 @@ import com.kgps.result.fromBn
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
+import com.kgps.result.ui.components.CompactFormSectionCard
+import com.kgps.result.ui.components.CompactOptionDropdown
+import com.kgps.result.ui.components.CompactSwipeChoiceStrip
 import com.kgps.result.ui.components.ImageCropDialog
 import com.kgps.result.ui.components.PreAddImageReviewDialog
 import com.kgps.result.ui.components.rememberGalleryPickerLauncher
@@ -127,6 +134,7 @@ import com.kgps.result.ui.theme.AmberBg
 import com.kgps.result.ui.theme.AmberBorder
 import com.kgps.result.ui.theme.AmberNotice
 import com.kgps.result.ui.theme.EmeraldGrade
+import com.kgps.result.ui.theme.IndigoOffice
 import com.kgps.result.ui.theme.RoseBg
 import com.kgps.result.ui.theme.RoseDanger
 import com.kgps.result.ui.theme.SlateBg
@@ -195,7 +203,14 @@ fun BirthCertScanDialog(
     var showManualCameraDialog by remember { mutableStateOf(false) }
     var showPasteTextBox by remember { mutableStateOf(false) }
     var pasteTextInput by remember { mutableStateOf("") }
-    var showAddressSection by remember { mutableStateOf(false) }
+    val bcExpanded = remember(surveyFillMode) {
+        mutableStateMapOf(
+            "personal" to true,
+            "education" to !surveyFillMode,
+            "address" to false
+        )
+    }
+    var showEnglishFields by remember { mutableStateOf(false) }
     var showFullScreenImage by remember { mutableStateOf(false) }
     var showCropDialog by remember { mutableStateOf(false) }
 
@@ -253,8 +268,11 @@ fun BirthCertScanDialog(
         union = ext.union
         upazila = ext.upazila
         district = ext.district
-        if (ext.village.isNotBlank() || ext.union.isNotBlank() || ext.upazila.isNotBlank() || ext.district.isNotBlank()) {
-            showAddressSection = true
+        if (ext.village.isNotBlank() || ext.post.isNotBlank() || ext.union.isNotBlank() || ext.upazila.isNotBlank() || ext.district.isNotBlank()) {
+            bcExpanded["address"] = true
+        }
+        if (ext.nameEn.isNotBlank() || ext.fatherEn.isNotBlank() || ext.motherEn.isNotBlank()) {
+            showEnglishFields = true
         }
     }
 
@@ -963,387 +981,369 @@ fun BirthCertScanDialog(
                         }
                     }
 
-                    // Bengali Primary Info Card (Compact)
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(12.dp)
+                    // গ্রুপ ১: ব্যক্তিগত তথ্য (বাংলা + ঐচ্ছিক ইংরেজি অটো-সেভ)
+                    val personalSummary = listOfNotNull(
+                        nameBn.takeIf { it.isNotBlank() },
+                        birthRegNo.takeIf { it.isNotBlank() }?.let { "নিবন্ধন: ${bn(it.takeLast(6))}" },
+                        dob.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ").ifBlank { "নাম, অভিভাবক, নিবন্ধন ও জন্মতারিখ" }
+
+                    CompactFormSectionCard(
+                        title = "গ্রুপ ১: ব্যক্তিগত তথ্য",
+                        summary = personalSummary,
+                        badgeText = if (nameBn.isBlank()) "নাম আবশ্যক" else null,
+                        badgeColor = AmberNotice,
+                        icon = Icons.Rounded.Person,
+                        accent = TealPrimary,
+                        expanded = bcExpanded["personal"] == true,
+                        onToggle = { bcExpanded["personal"] = !(bcExpanded["personal"] == true) },
+                        headerTestTag = "birth_cert_section_personal"
                     ) {
-                        Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        OutlinedTextField(
+                            value = nameBn,
+                            onValueChange = { nameBn = it },
+                            label = { Text("শিক্ষার্থীর নাম (বাংলা) *", fontSize = 11.sp, maxLines = 1) },
+                            textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("birth_cert_name_bn_input")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(Icons.Rounded.Badge, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(15.dp))
-                                Text("সনদের মূল তথ্য (বাংলা)", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SlateText)
-                            }
                             OutlinedTextField(
-                                value = nameBn,
-                                onValueChange = { nameBn = it },
-                                label = { Text("শিক্ষার্থীর নাম (বাংলা) *", fontSize = 11.sp) },
+                                value = fatherBn,
+                                onValueChange = { fatherBn = it },
+                                label = { Text("পিতার নাম", fontSize = 11.sp, maxLines = 1) },
                                 textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("birth_cert_name_bn_input")
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = motherBn,
+                                onValueChange = { motherBn = it },
+                                label = { Text("মাতার নাম", fontSize = 11.sp, maxLines = 1) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = birthRegNo,
+                                onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
+                                label = { Text("নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 10.5.sp, maxLines = 1) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1.35f)
+                            )
+                            OutlinedTextField(
+                                value = dob,
+                                onValueChange = { dob = it },
+                                label = { Text("জন্মতারিখ", fontSize = 10.5.sp, maxLines = 1) },
+                                placeholder = { Text("০১/০১/২০১৯", fontSize = 10.5.sp) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CompactOptionDropdown(
+                                label = "লিঙ্গ",
+                                valueText = sex.ifBlank { "বাছুন" },
+                                options = listOf("", "পুরুষ", "নারী", "অন্যান্য"),
+                                isSelected = { it == sex },
+                                optionLabel = { it.ifBlank { "অনির্ধারিত" } },
+                                onSelect = { sex = it },
+                                testTag = "birth_cert_gender_dropdown",
+                                modifier = Modifier.weight(1f)
+                            )
+                            CompactOptionDropdown(
+                                label = "ধর্ম",
+                                valueText = selectedReligion,
+                                options = RELIGIONS,
+                                isSelected = { it == selectedReligion },
+                                optionLabel = { it },
+                                onSelect = { selectedReligion = it },
+                                testTag = "birth_cert_religion_dropdown",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        OutlinedTextField(
+                            value = birthPlaceBn,
+                            onValueChange = { birthPlaceBn = it },
+                            label = { Text("জন্মস্থান", fontSize = 11.sp, maxLines = 1) },
+                            textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // Compact inline collapsible English info (auto-saved)
+                        Surface(
+                            color = TealSoft.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.28f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable { showEnglishFields = !showEnglishFields }
+                                        .testTag("birth_cert_english_toggle"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Translate,
+                                            contentDescription = null,
+                                            tint = TealDark,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            "ইংরেজি তথ্য",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.5.sp,
+                                            color = TealDark
+                                        )
+                                        Surface(
+                                            color = TealContainer.copy(alpha = 0.7f),
+                                            shape = RoundedCornerShape(50)
+                                        ) {
+                                            Text(
+                                                "অটো-সেভ",
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TealDark,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        if (showEnglishFields) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = if (showEnglishFields) "ইংরেজি তথ্য লুকান" else "ইংরেজি তথ্য দেখুন",
+                                        tint = TealDark,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                AnimatedVisibility(visible = showEnglishFields) {
+                                    Column(
+                                        modifier = Modifier.padding(bottom = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = nameEn,
+                                            onValueChange = { nameEn = it },
+                                            label = { Text("Name (English)", fontSize = 11.sp, maxLines = 1) },
+                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("birth_cert_name_en_input")
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = fatherEn,
+                                                onValueChange = { fatherEn = it },
+                                                label = { Text("Father (EN)", fontSize = 10.5.sp, maxLines = 1) },
+                                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedTextField(
+                                                value = motherEn,
+                                                onValueChange = { motherEn = it },
+                                                label = { Text("Mother (EN)", fontSize = 10.5.sp, maxLines = 1) },
+                                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // গ্রুপ ২: শিক্ষা ও শ্রেণি (অথবা শিশু জরিপে যোগাযোগ)
+                    val clsSummary = when {
+                        surveyFillMode -> mobileText.ifBlank { "ঐচ্ছিক · শ্রেণি জরিপ ফর্মে বসবে" }
+                        selectedCls <= 0 -> listOfNotNull("শ্রেণি অনির্ধারিত", mobileText.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        else -> listOfNotNull(
+                            classNameBn(selectedCls, settings),
+                            rollText.takeIf { it.isNotBlank() }?.let { "রোল ${bn(it)}" },
+                            mobileText.takeIf { it.isNotBlank() }
+                        ).joinToString(" · ")
+                    }
+
+                    CompactFormSectionCard(
+                        title = if (surveyFillMode) "গ্রুপ ২: যোগাযোগ (শিশু জরিপ)" else "গ্রুপ ২: শিক্ষা ও শ্রেণি",
+                        summary = clsSummary,
+                        icon = Icons.Rounded.School,
+                        accent = IndigoOffice,
+                        expanded = bcExpanded["education"] == true,
+                        onToggle = { bcExpanded["education"] = !(bcExpanded["education"] == true) },
+                        headerTestTag = "birth_cert_section_education"
+                    ) {
+                        if (!surveyFillMode) {
+                            val classChoices = listOf(0) + activeAllowedClasses
+                            CompactSwipeChoiceStrip(
+                                label = "শ্রেণি:",
+                                options = classChoices,
+                                isSelected = { it == selectedCls },
+                                optionLabel = { c ->
+                                    if (c == 0) "শ্রেণি ছাড়া" else classNameBn(c, settings)
+                                },
+                                onSelect = { c ->
+                                    selectedCls = c
+                                    if (c <= 0) rollText = "" // শুধু রোল দেওয়া যাবে না
+                                },
+                                optionTestTag = { c ->
+                                    if (c == 0) "birth_cert_cls_none_chip" else "birth_cert_cls_${c}_chip"
+                                }
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedTextField(
-                                    value = fatherBn,
-                                    onValueChange = { fatherBn = it },
-                                    label = { Text("পিতার নাম", fontSize = 11.sp) },
-                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
+                                CompactOptionDropdown(
+                                    label = "নির্বাচিত শ্রেণি",
+                                    valueText = if (selectedCls <= 0) "শ্রেণি ছাড়া" else classNameBn(selectedCls, settings),
+                                    options = classChoices,
+                                    isSelected = { it == selectedCls },
+                                    optionLabel = { c -> if (c == 0) "শ্রেণি ছাড়া" else classNameBn(c, settings) },
+                                    onSelect = { c ->
+                                        selectedCls = c
+                                        if (c <= 0) rollText = ""
+                                    },
+                                    testTag = "birth_cert_class_dropdown",
+                                    modifier = Modifier.weight(1.1f)
                                 )
                                 OutlinedTextField(
-                                    value = motherBn,
-                                    onValueChange = { motherBn = it },
-                                    label = { Text("মাতার নাম", fontSize = 11.sp) },
-                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = birthRegNo,
-                                    onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
-                                    label = { Text("নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 10.5.sp) },
+                                    value = if (selectedCls <= 0) "" else rollText,
+                                    onValueChange = { raw ->
+                                        if (selectedCls > 0) {
+                                            rollText = fromBn(raw).filter { it.isDigit() }.take(4)
+                                        }
+                                    },
+                                    enabled = selectedCls > 0,
+                                    label = {
+                                        Text(
+                                            if (selectedCls <= 0) "রোল (আগে শ্রেণি দিন)" else "রোল (ফাঁকা=রোলহীন)",
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    placeholder = { Text("—", fontSize = 11.sp) },
                                     textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1.4f)
-                                )
-                                OutlinedTextField(
-                                    value = dob,
-                                    onValueChange = { dob = it },
-                                    label = { Text("জন্মতারিখ", fontSize = 10.5.sp) },
-                                    placeholder = { Text("০১/০১/২০১৯", fontSize = 10.5.sp) },
-                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(0.95f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("birth_cert_roll_input")
                                 )
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text("লিঙ্গ:", fontSize = 11.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
-                                listOf("পুরুষ", "নারী", "অন্যান্য").forEach { option ->
-                                    val selected = sex == option
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { sex = if (selected) "" else option },
-                                        label = { Text(option, fontSize = 10.5.sp) },
-                                        colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(selected),
-                                        modifier = Modifier.heightIn(min = 32.dp)
-                                    )
-                                }
-                            }
-                            OutlinedTextField(
-                                value = birthPlaceBn,
-                                onValueChange = { birthPlaceBn = it },
-                                label = { Text("জন্মস্থান", fontSize = 11.sp) },
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
                         }
+
+                        OutlinedTextField(
+                            value = mobileText,
+                            onValueChange = { mobileText = fromBn(it).filter { ch -> ch.isDigit() || ch == '+' || ch == '-' }.take(16) },
+                            label = { Text("মোবাইল নম্বর (ঐচ্ছিক)", fontSize = 11.sp, maxLines = 1) },
+                            placeholder = { Text("01XXXXXXXXX", fontSize = 11.sp) },
+                            textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("birth_cert_mobile_input")
+                        )
                     }
 
-                    // Auto-saved English Fields Card (Compact)
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = TealSoft.copy(alpha = 0.55f)),
-                        border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
-                        shape = RoundedCornerShape(12.dp)
+                    // গ্রুপ ৩: ঠিকানা (ডিফল্ট বন্ধ; সনদে ঠিকানা থাকলে অটো-খুলবে)
+                    val addressSummary = listOf(village, post, union, upazila, district)
+                        .filter { it.isNotBlank() }
+                        .joinToString(", ")
+                        .ifBlank { "গ্রাম, ডাকঘর, ইউনিয়ন, উপজেলা ও জেলা (ঐচ্ছিক)" }
+
+                    CompactFormSectionCard(
+                        title = "গ্রুপ ৩: ঠিকানা",
+                        summary = addressSummary,
+                        icon = Icons.Rounded.Home,
+                        accent = EmeraldGrade,
+                        expanded = bcExpanded["address"] == true,
+                        onToggle = { bcExpanded["address"] = !(bcExpanded["address"] == true) },
+                        headerTestTag = "birth_cert_section_address"
                     ) {
-                        Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Translate, contentDescription = null, tint = TealDark, modifier = Modifier.size(15.dp))
-                                    Text(
-                                        "ইংরেজি তথ্য",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = TealDark
-                                    )
-                                }
-                                Surface(
-                                    color = TealContainer.copy(alpha = 0.7f),
-                                    shape = RoundedCornerShape(50)
-                                ) {
-                                    Text(
-                                        "অটো-সেভ",
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = TealDark,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
                             OutlinedTextField(
-                                value = nameEn,
-                                onValueChange = { nameEn = it },
-                                label = { Text("Name (English)", fontSize = 11.sp) },
+                                value = village,
+                                onValueChange = { village = it },
+                                label = { Text("গ্রাম / মহল্লা", fontSize = 10.5.sp, maxLines = 1) },
                                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("birth_cert_name_en_input")
+                                modifier = Modifier.weight(1f)
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = fatherEn,
-                                    onValueChange = { fatherEn = it },
-                                    label = { Text("Father (EN)", fontSize = 10.5.sp) },
-                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = motherEn,
-                                    onValueChange = { motherEn = it },
-                                    label = { Text("Mother (EN)", fontSize = 10.5.sp) },
-                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                            OutlinedTextField(
+                                value = post,
+                                onValueChange = { post = it },
+                                label = { Text("ডাকঘর", fontSize = 10.5.sp, maxLines = 1) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    }
-
-                    // Address Collapsible Card (Compact)
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(8.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { showAddressSection = !showAddressSection }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    "ঠিকানার বিবরণ (ঐচ্ছিক)",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = SlateText
-                                )
-                                Icon(
-                                    if (showAddressSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = if (showAddressSection) "ঠিকানা লুকান" else "ঠিকানা দেখুন",
-                                    tint = SlateMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            AnimatedVisibility(visible = showAddressSection) {
-                                Column(
-                                    modifier = Modifier.padding(top = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = village,
-                                            onValueChange = { village = it },
-                                            label = { Text("গ্রাম / মহল্লা", fontSize = 10.5.sp) },
-                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        OutlinedTextField(
-                                            value = post,
-                                            onValueChange = { post = it },
-                                            label = { Text("ডাকঘর", fontSize = 10.5.sp) },
-                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = union,
-                                            onValueChange = { union = it },
-                                            label = { Text("ইউনিয়ন / পৌরসভা", fontSize = 10.5.sp) },
-                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        OutlinedTextField(
-                                            value = upazila,
-                                            onValueChange = { upazila = it },
-                                            label = { Text("উপজেলা / থানা", fontSize = 10.5.sp) },
-                                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    OutlinedTextField(
-                                        value = district,
-                                        onValueChange = { district = it },
-                                        label = { Text("জেলা", fontSize = 10.5.sp) },
-                                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Class, Roll, Religion, Mobile Card (Compact)
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.85f)),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    if (surveyFillMode) "ধর্ম ও মোবাইল (শিশু জরিপ)" else "শ্রেণি, রোল, ধর্ম ও মোবাইল",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = SlateText
-                                )
-                                Text(
-                                    if (surveyFillMode) "ঐচ্ছিক · শ্রেণি জরিপ ফর্মে বসবে" else "সব ঐচ্ছিক · রোল ফাঁকা রাখা যাবে",
-                                    fontSize = 9.5.sp,
-                                    color = SlateMuted
-                                )
-                            }
-
-                            if (!surveyFillMode) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    val noneSelected = selectedCls == 0
-                                    FilterChip(
-                                        selected = noneSelected,
-                                        onClick = {
-                                            selectedCls = 0
-                                            rollText = "" // শুধু রোল দেওয়া যাবে না
-                                        },
-                                        label = { Text("শ্রেণি ছাড়া", fontSize = 10.5.sp) },
-                                        colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(noneSelected),
-                                        modifier = Modifier.heightIn(min = 32.dp).testTag("birth_cert_cls_none_chip")
-                                    )
-                                    activeAllowedClasses.forEach { c ->
-                                        val isSel = selectedCls == c
-                                        FilterChip(
-                                            selected = isSel,
-                                            onClick = { selectedCls = c },
-                                            label = { Text(classNameBn(c, settings), fontSize = 10.5.sp) },
-                                            colors = appFilterChipColors(),
-                                            border = appFilterChipBorder(isSel),
-                                            modifier = Modifier.heightIn(min = 32.dp).testTag("birth_cert_cls_${c}_chip")
-                                        )
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (!surveyFillMode) {
-                                    OutlinedTextField(
-                                        value = if (selectedCls <= 0) "" else rollText,
-                                        onValueChange = { raw ->
-                                            if (selectedCls > 0) {
-                                                rollText = fromBn(raw).filter { it.isDigit() }.take(4)
-                                            }
-                                        },
-                                        enabled = selectedCls > 0,
-                                        label = {
-                                            Text(
-                                                when {
-                                                    selectedCls <= 0 -> "রোল (আগে শ্রেণি দিন)"
-                                                    else -> "রোল (ফাঁকা=রোলহীন)"
-                                                },
-                                                fontSize = 10.5.sp
-                                            )
-                                        },
-                                        placeholder = { Text("—", fontSize = 11.sp) },
-                                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier.weight(1f).testTag("birth_cert_roll_input")
-                                    )
-                                }
-                                OutlinedTextField(
-                                    value = mobileText,
-                                    onValueChange = { mobileText = fromBn(it).filter { ch -> ch.isDigit() || ch == '+' || ch == '-' }.take(16) },
-                                    label = { Text("মোবাইল (ঐচ্ছিক)", fontSize = 10.5.sp) },
-                                    placeholder = { Text("01XXXXXXXXX", fontSize = 10.5.sp) },
-                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                    modifier = Modifier.weight(1.15f).testTag("birth_cert_mobile_input")
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text("ধর্ম:", fontSize = 11.sp, color = SlateMuted, fontWeight = FontWeight.Medium)
-                                RELIGIONS.forEach { rel ->
-                                    val isSel = selectedReligion == rel
-                                    FilterChip(
-                                        selected = isSel,
-                                        onClick = { selectedReligion = rel },
-                                        label = { Text(rel, fontSize = 10.5.sp) },
-                                        colors = appFilterChipColors(),
-                                        border = appFilterChipBorder(isSel),
-                                        modifier = Modifier.heightIn(min = 32.dp)
-                                    )
-                                }
-                            }
+                            OutlinedTextField(
+                                value = union,
+                                onValueChange = { union = it },
+                                label = { Text("ইউনিয়ন / পৌরসভা", fontSize = 10.5.sp, maxLines = 1) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = upazila,
+                                onValueChange = { upazila = it },
+                                label = { Text("উপজেলা / থানা", fontSize = 10.5.sp, maxLines = 1) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
+                        OutlinedTextField(
+                            value = district,
+                            onValueChange = { district = it },
+                            label = { Text("জেলা", fontSize = 10.5.sp, maxLines = 1) },
+                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
 
