@@ -100,6 +100,11 @@ data class StudentAgeInfo(
     val baseDateDisplayBn: String
 )
 
+data class BirthRegMiddleSuggestion(
+    val middleDigits: String,
+    val count: Int
+)
+
 data class StudentProfileDisplay(
     val fatherName: String = "",
     val motherName: String = "",
@@ -576,6 +581,94 @@ object StudentProfileHelper {
             }
         }
         return student.copy(x = nextX)
+    }
+
+    /**
+     * Resolves the 4-digit birth year to keep fixed while suggesting middle BRN prefixes.
+     * Priority: first 4 digits already typed in the BRN field (if 1950..2050), else DOB year.
+     */
+    fun extractBirthYearForBrn(brnRaw: String, dobRaw: String): String? {
+        val brnDigits = fromBn(brnRaw).filter { it.isDigit() }
+        if (brnDigits.length >= 4) {
+            val prefixYear = brnDigits.substring(0, 4).toIntOrNull()
+            if (prefixYear != null && prefixYear in 1950..2050) {
+                return brnDigits.substring(0, 4)
+            }
+        }
+        val dobYear = parseDateTriple(dobRaw)?.year
+        return if (dobYear != null && dobYear in 1950..2050) dobYear.toString() else null
+    }
+
+    /**
+     * Finds up to [maxSuggestions] most-used middle value prefixes from existing students' BRNs,
+     * skipping the first 4 birth-year digits so each suggestion can be paired with any student's year.
+     *
+     * Uses the official 17-digit BD BRN layout as base (4-digit year + 7-digit location/office code),
+     * and refines up to 10 middle digits only when a clear majority or multiple clusters share them.
+     */
+    fun resolveTopBirthRegMiddleSuggestions(
+        students: List<Student>,
+        settings: Settings,
+        excludeStudentId: String? = null,
+        maxSuggestions: Int = 3
+    ): List<BirthRegMiddleSuggestion> {
+        if (maxSuggestions <= 0 || students.isEmpty()) return emptyList()
+
+        val afterYearList = students.asSequence()
+            .filter { excludeStudentId == null || it.id != excludeStudentId }
+            .map { fromBn(resolveBirthRegNo(it, settings)).filter { ch -> ch.isDigit() } }
+            .filter { digits ->
+                if (digits.length < 10) return@filter false
+                val year = digits.substring(0, 4).toIntOrNull() ?: return@filter false
+                year in 1950..2050
+            }
+            .map { it.substring(4) }
+            .toList()
+
+        if (afterYearList.isEmpty()) return emptyList()
+
+        fun refineBucket(prefix: String, items: List<String>): List<BirthRegMiddleSuggestion> {
+            val maxLen = 10
+            if (prefix.length >= maxLen || items.size < 2) {
+                return listOf(BirthRegMiddleSuggestion(prefix, items.size))
+            }
+            val nextLen = prefix.length + 1
+            val minSplitCount = if (prefix.length >= 8) 3 else 2
+            val subGroups = items
+                .filter { it.length >= nextLen }
+                .groupBy { it.substring(0, nextLen) }
+                .filterValues { it.size >= minSplitCount }
+
+            return when {
+                subGroups.size >= 2 -> {
+                    subGroups.entries.flatMap { (subPrefix, subItems) ->
+                        refineBucket(subPrefix, subItems)
+                    }
+                }
+                subGroups.size == 1 -> {
+                    val (onlyPrefix, onlyItems) = subGroups.entries.first()
+                    if (items.size >= 3 && onlyItems.size * 100 >= items.size * 65) {
+                        refineBucket(onlyPrefix, onlyItems)
+                    } else {
+                        listOf(BirthRegMiddleSuggestion(prefix, items.size))
+                    }
+                }
+                else -> listOf(BirthRegMiddleSuggestion(prefix, items.size))
+            }
+        }
+
+        val baseGroups = afterYearList.groupBy { after ->
+            if (after.length >= 7) after.substring(0, 7) else after.substring(0, 6)
+        }
+
+        return baseGroups.entries
+            .flatMap { (basePrefix, items) -> refineBucket(basePrefix, items) }
+            .sortedWith(
+                compareByDescending<BirthRegMiddleSuggestion> { it.count }
+                    .thenByDescending { it.middleDigits.length }
+                    .thenBy { it.middleDigits }
+            )
+            .take(maxSuggestions)
     }
 
     fun withAdmissionDate(student: Student, value: String): Student {

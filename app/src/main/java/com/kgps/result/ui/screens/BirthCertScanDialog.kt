@@ -135,6 +135,7 @@ import com.kgps.result.prePrimaryClassIdFor
 import com.kgps.result.ui.components.AddressSuggestionTextField
 import com.kgps.result.ui.components.BatchDocumentCameraDialog
 import com.kgps.result.ui.components.BengaliDateTextField
+import com.kgps.result.ui.components.BirthRegNoInputField
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CameraCaptureMode
 import com.kgps.result.ui.components.CompactFormSectionCard
@@ -1094,17 +1095,6 @@ fun BirthCertScanDialog(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        OutlinedTextField(
-                            value = birthRegNo,
-                            onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
-                            label = { Text("জন্ম নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 10.5.sp, maxLines = 1) },
-                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("birth_cert_brn_input")
-                        )
                         BengaliDateTextField(
                             label = "জন্মতারিখ",
                             value = dob,
@@ -1114,6 +1104,28 @@ fun BirthCertScanDialog(
                             testTag = "birth_cert_dob_input",
                             calendarButtonTestTag = "birth_cert_dob_calendar_btn",
                             onValueChange = { dob = it }
+                        )
+                        val brnMiddleSuggestions = remember(students, settings) {
+                            StudentProfileHelper.resolveTopBirthRegMiddleSuggestions(
+                                students = students,
+                                settings = settings,
+                                maxSuggestions = 3
+                            )
+                        }
+                        BirthRegNoInputField(
+                            value = birthRegNo,
+                            dobValue = dob,
+                            suggestions = brnMiddleSuggestions,
+                            testTag = "birth_cert_brn_input",
+                            suggestionTestTagPrefix = "birth_cert_brn_suggestion",
+                            onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
+                            onMissingBirthYear = {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "আগে জন্মতারিখ বা ৪ অঙ্কের জন্ম সাল লিখুন",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),

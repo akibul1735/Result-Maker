@@ -136,6 +136,7 @@ import com.kgps.result.PROMO_STATUS_TRANSFERRED
 import com.kgps.result.PROMO_STATUS_HOLD
 import com.kgps.result.ui.components.AddressSuggestionTextField
 import com.kgps.result.ui.components.BengaliDateTextField
+import com.kgps.result.ui.components.BirthRegNoInputField
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
 import com.kgps.result.ui.components.CompactFormSectionCard
 import com.kgps.result.ui.components.CompactOptionDropdown
@@ -545,6 +546,14 @@ fun StudentEditorScreen(
                         val fatherValue = StudentProfileHelper.resolveFatherName(s, settings)
                         val motherValue = StudentProfileHelper.resolveMotherName(s, settings)
                         val birthRegValue = StudentProfileHelper.resolveBirthRegNo(s, settings)
+                        val brnMiddleSuggestions = remember(allStudents, settings, initialStudent.id, isNewStudent) {
+                            StudentProfileHelper.resolveTopBirthRegMiddleSuggestions(
+                                students = allStudents,
+                                settings = settings,
+                                excludeStudentId = if (isNewStudent) null else initialStudent.id,
+                                maxSuggestions = 3
+                            )
+                        }
                         val emailValue = StudentProfileHelper.resolveEmail(s, settings)
 
                         val personalSummary = buildList {
@@ -658,18 +667,7 @@ fun StudentEditorScreen(
                                 }
                             }
 
-                            // জন্ম নিবন্ধন নম্বর — মেইন ফিল্ড
-                            EditorTextField(
-                                label = "জন্ম নিবন্ধন নম্বর (১৭ অঙ্ক)",
-                                value = birthRegValue,
-                                number = true,
-                                enabled = canEditProfile,
-                                testTag = "editor_brn_input"
-                            ) { raw ->
-                                s = StudentProfileHelper.withBirthRegNo(s, settings, raw)
-                            }
-
-                            // জন্মতারিখ ও স্বয়ংক্রিয় বয়স — ২ কলাম
+                            // জন্মতারিখ ও স্বয়ংক্রিয় বয়স — ২ কলাম (নিবন্ধনের উপরে, যাতে জন্ম সাল অটো ঠিক থাকে)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -711,6 +709,22 @@ fun StudentEditorScreen(
                                     }
                                 }
                             }
+
+                            // জন্ম নিবন্ধন নম্বর — মেইন ফিল্ড (সাল ঠিক রেখে শীর্ষ ৩ মিডল কোড সাজেশনসহ)
+                            BirthRegNoInputField(
+                                value = birthRegValue,
+                                dobValue = currentDob,
+                                suggestions = brnMiddleSuggestions,
+                                enabled = canEditProfile,
+                                testTag = "editor_brn_input",
+                                suggestionTestTagPrefix = "editor_brn_suggestion",
+                                onValueChange = { raw ->
+                                    s = StudentProfileHelper.withBirthRegNo(s, settings, raw)
+                                },
+                                onMissingBirthYear = {
+                                    onShowMessage("আগে জন্মতারিখ বা ৪ অঙ্কের জন্ম সাল লিখুন")
+                                }
+                            )
 
                             // মোবাইল ও ইমেইল — ২ কলাম
                             Row(

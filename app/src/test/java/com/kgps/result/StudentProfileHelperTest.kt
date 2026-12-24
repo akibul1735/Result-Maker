@@ -246,4 +246,73 @@ class StudentProfileHelperTest {
         assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("gender_cf", "লিঙ্গ")))
         assertTrue(isPromoOrInternalXKey(X_KEY_PROMO_STATUS))
     }
+
+    @Test
+    fun `extractBirthYearForBrn prefers typed 4-digit year prefix then DOB year`() {
+        assertEquals("2018", StudentProfileHelper.extractBirthYearForBrn("2018123", "15/03/2019"))
+        assertEquals("2019", StudentProfileHelper.extractBirthYearForBrn("201", "15/03/2019"))
+        assertEquals("2019", StudentProfileHelper.extractBirthYearForBrn("", "১৫-০৩-২০১৯"))
+        assertEquals("2017", StudentProfileHelper.extractBirthYearForBrn("২০১৭৬১", ""))
+        assertNull(StudentProfileHelper.extractBirthYearForBrn("12", ""))
+        assertNull(StudentProfileHelper.extractBirthYearForBrn("0099123456", ""))
+    }
+
+    @Test
+    fun `resolveTopBirthRegMiddleSuggestions returns top 3 ranked middle prefixes ignoring birth year`() {
+        val emptyCfSettings = Settings(customFields = emptyList())
+        fun st(id: String, brn: String) = Student(id = id, cls = 1, roll = 1, name = id, x = mapOf(X_KEY_BRN to brn))
+
+        val students = listOf(
+            // Cluster A: 6121543 (5 students across different years, random serials -> stays 7 digits)
+            st("a1", "20166121543012345"),
+            st("a2", "২০১৭৬১২১৫৪৩৩৪৫৬৭৮"),
+            st("a3", "20186121543567890"),
+            st("a4", "20196121543789012"),
+            st("a5", "20156121543901234"),
+            // Cluster B: 6121544 with shared 2-digit sub-prefix 10 (3 students -> refines past 7 digits)
+            st("b1", "20166121544101111"),
+            st("b2", "20176121544102222"),
+            st("b3", "20186121544103333"),
+            // Cluster C: 6121545 (2 students)
+            st("c1", "20166121545123456"),
+            st("c2", "20176121545654321"),
+            // Cluster D: 6121549 (1 student -> pushed out of top 3)
+            st("d1", "20166121549111111"),
+            // Invalid short BRN -> ignored
+            st("bad", "2016123")
+        )
+
+        val top3 = StudentProfileHelper.resolveTopBirthRegMiddleSuggestions(students, emptyCfSettings, maxSuggestions = 3)
+        assertEquals(3, top3.size)
+        assertEquals(BirthRegMiddleSuggestion("6121543", 5), top3[0])
+        assertEquals(BirthRegMiddleSuggestion("612154410", 3), top3[1])
+        assertEquals(BirthRegMiddleSuggestion("6121545", 2), top3[2])
+
+        // Excluding current student removes it from counts
+        val excl = StudentProfileHelper.resolveTopBirthRegMiddleSuggestions(students, emptyCfSettings, excludeStudentId = "a1")
+        assertEquals(4, excl[0].count)
+    }
+
+    @Test
+    fun `resolveTopBirthRegMiddleSuggestions splits distinct office sub-clusters inside same union`() {
+        val emptyCfSettings = Settings(customFields = emptyList())
+        fun st(id: String, brn: String) = Student(id = id, cls = 2, roll = 1, name = id, x = mapOf(X_KEY_BRN to brn))
+
+        val students = listOf(
+            st("1", "20162915810101111"),
+            st("2", "20172915810102222"),
+            st("3", "20182915810103333"),
+            st("4", "20162915810204444"),
+            st("5", "20172915810205555"),
+            st("6", "20182915810206666"),
+            st("7", "20192915810307777"),
+            st("8", "20192915810308888")
+        )
+
+        val top3 = StudentProfileHelper.resolveTopBirthRegMiddleSuggestions(students, emptyCfSettings)
+        assertEquals(3, top3.size)
+        assertEquals(BirthRegMiddleSuggestion("291581010", 3), top3[0])
+        assertEquals(BirthRegMiddleSuggestion("291581020", 3), top3[1])
+        assertEquals(BirthRegMiddleSuggestion("29158103", 2), top3[2])
+    }
 }
