@@ -135,10 +135,115 @@ class StudentAuditAndRollTest {
         assertEquals("1000", updatedS4.x[X_KEY_ADMISSION_AT])
         assertEquals(tUpdate.toString(), updatedS4.x[X_KEY_EDITED_AT])
 
-        // Re-assign alphabetically from 1 later
-        val renumbered = RollAssignmentPlanner.autoAssignAlphabeticalFromOne(updatedAll)
-        assertEquals(4, renumbered.size)
-        assertEquals(setOf(1, 2, 3, 4), renumbered.values.toSet())
+        // Zero roll never wipes out an existing student's roll (non-destructive rule)
+        val (afterZeroTry, zeroChanged) = RollAssignmentPlanner.applyRollUpdates(
+            allStudents = updatedAll,
+            cls = 1,
+            draftRolls = mapOf("s1" to 0),
+            nowMillis = tUpdate + 1000L
+        )
+        assertEquals(0, zeroChanged)
+        assertEquals(1, afterZeroTry.first { it.id == "s1" }.roll)
+    }
+
+    @Test
+    fun `three tier roll planner orders promoted merit then repeaters serial then new admissions by date time without deleting`() {
+        val settings = Settings()
+        // Class 1 students promoted to Class 2 (p2 has higher merit rank than p1)
+        val p1 = createEmptyStudent(1, 1).copy(
+            id = "p1",
+            name = "রাফি",
+            m = mapOf("BAN_1_WR" to 60.0, "ENG_1_WR" to 60.0, "MATH_1_WR" to 60.0),
+            x = mapOf(X_KEY_PROMO_STATUS to PROMO_STATUS_PROMOTED)
+        )
+        val p2 = createEmptyStudent(1, 2).copy(
+            id = "p2",
+            name = "মীম",
+            m = mapOf("BAN_1_WR" to 92.0, "ENG_1_WR" to 94.0, "MATH_1_WR" to 95.0),
+            x = mapOf(X_KEY_PROMO_STATUS to PROMO_STATUS_PROMOTED)
+        )
+
+        // Class 2 repeaters (r2 has lower serial / roll 4 than r1 roll 9)
+        val r1 = createEmptyStudent(2, 9).copy(
+            id = "r1",
+            name = "তানভীর",
+            x = mapOf(X_KEY_PROMO_STATUS to PROMO_STATUS_REPEATER)
+        )
+        val r2 = createEmptyStudent(2, 4).copy(
+            id = "r2",
+            name = "সাদিয়া",
+            x = mapOf(X_KEY_PROMO_STATUS to PROMO_STATUS_REPEATER)
+        )
+
+        // Class 2 new admissions (same day, earlier timestamp goes first; earlier day goes before both)
+        val nLaterDay = createEmptyStudent(2, 0).copy(
+            id = "n_late",
+            name = "অমি",
+            x = mapOf(
+                X_KEY_PROMO_STATUS to PROMO_STATUS_NEW,
+                X_KEY_ADMISSION_DATE to "05/01/2026",
+                X_KEY_ADMISSION_AT to "1767571200000"
+            )
+        )
+        val nEarlyDay = createEmptyStudent(2, 0).copy(
+            id = "n_early",
+            name = "নুসরাত",
+            x = mapOf(
+                X_KEY_PROMO_STATUS to PROMO_STATUS_NEW,
+                X_KEY_ADMISSION_DATE to "02/01/2026",
+                X_KEY_ADMISSION_AT to "1767312000000"
+            )
+        )
+
+        // Class 2 Hold & Transferred students (must NOT be deleted and must NOT collide with rolls 1..6)
+        val held = createEmptyStudent(2, 1).copy(
+            id = "h1",
+            name = "হাসান",
+            x = mapOf(X_KEY_PROMO_STATUS to PROMO_STATUS_HOLD)
+        )
+        val moved = createEmptyStudent(2, 2).copy(
+            id = "t1",
+            name = "সুমাইয়া",
+            x = mapOf(X_KEY_PROMO_STATUS to PROMO_STATUS_TRANSFERRED)
+        )
+
+        val all = listOf(p1, p2, r1, r2, nLaterDay, nEarlyDay, held, moved)
+        val draft = RollAssignmentPlanner.buildInitialDraftRows(all, settings)
+        val byId = draft.associateBy { it.student.id }
+
+        // Tier 1: Promoted from Class 1 into Class 2 by final merit rank
+        assertEquals(2, byId["p2"]?.targetCls)
+        assertEquals(1, byId["p2"]?.effectiveRoll) // higher marks -> roll 1
+        assertEquals(2, byId["p1"]?.targetCls)
+        assertEquals(2, byId["p1"]?.effectiveRoll) // lower marks -> roll 2
+
+        // Tier 2: Repeaters staying in Class 2 after promoted students, by serial/prev roll
+        assertEquals(3, byId["r2"]?.effectiveRoll) // serial 4 -> roll 3
+        assertEquals(4, byId["r1"]?.effectiveRoll) // serial 9 -> roll 4
+
+        // Tier 3: New admissions after repeaters, FCFS by admission date
+        assertEquals(5, byId["n_early"]?.effectiveRoll) // 02/01/2026 -> roll 5
+        assertEquals(6, byId["n_late"]?.effectiveRoll) // 05/01/2026 -> roll 6
+
+        // No duplicates despite Hold student keeping roll 1 and Transferred keeping roll 2
+        assertTrue(RollAssignmentPlanner.findTargetClassDuplicateRolls(draft).isEmpty())
+
+        // Short rule notes mention the logic cleanly in Bangla
+        assertTrue(RollAssignmentPlanner.buildShortRuleNoteBn(byId["p2"]!!, settings).contains("মেধাক্রম"))
+        assertTrue(RollAssignmentPlanner.buildShortRuleNoteBn(byId["r2"]!!, settings).contains("প্রমোশনকৃতদের পরে"))
+        assertTrue(RollAssignmentPlanner.buildShortRuleNoteBn(byId["n_early"]!!, settings).contains("আগে আসলে আগে"))
+        assertTrue(RollAssignmentPlanner.buildShortRuleNoteBn(byId["h1"]!!, settings).contains("সংরক্ষিত"))
+        assertTrue(RollAssignmentPlanner.buildShortRuleNoteBn(byId["t1"]!!, settings).contains("মুছে ফেলা হবে না"))
+
+        // Applying decisions keeps ALL 8 students intact and preserves old rolls for Hold & Transferred
+        val (updated, changed) = RollAssignmentPlanner.applyRollChangeDecisions(all, draft, nowMillis = 1_800_000_000_000L)
+        assertEquals(8, updated.size)
+        assertTrue(changed > 0)
+        assertEquals(1, updated.first { it.id == "h1" }.roll)
+        assertEquals(2, updated.first { it.id == "t1" }.roll)
+        assertEquals(2, updated.first { it.id == "p2" }.cls)
+        assertEquals(1, updated.first { it.id == "p2" }.roll)
+        assertEquals(6, updated.first { it.id == "n_late" }.roll)
     }
 
     @Test

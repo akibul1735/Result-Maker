@@ -8871,4 +8871,71 @@ class ResultMakerViewModel(
                 }
         }
     }
+
+    fun saveRollChangePlan(
+        rows: List<RollChangeDraftRow>,
+        onComplete: () -> Unit = {}
+    ) {
+        if (!ensureYearUnlockedForEdit()) {
+            onComplete()
+            return
+        }
+        val school = activeSchool.value ?: run {
+            onComplete()
+            return
+        }
+        val perm = school.permissionsFor(currentUserId)
+        if (!perm.canManageStudents) {
+            showMessage("রোল পরিবর্তনের অনুমতি আপনার নেই")
+            onComplete()
+            return
+        }
+        val modifiedRows = rows.filter { it.isModified }
+        if (modifiedRows.isEmpty()) {
+            showMessage("রোল বা অবস্থায় কোনো পরিবর্তন নেই")
+            onComplete()
+            return
+        }
+        val hasDisallowedClass = modifiedRows.any { row ->
+            val srcDenied = row.sourceCls > 0 && !perm.canAccessClass(row.sourceCls)
+            val tgtDenied = row.status.assignsNewActiveRoll &&
+                row.targetCls != null &&
+                row.targetCls > 0 &&
+                !perm.canAccessClass(row.targetCls)
+            srcDenied || tgtDenied
+        }
+        if (hasDisallowedClass) {
+            showMessage("এই শ্রেণির রোল পরিবর্তনের অনুমতি আপনার নেই")
+            onComplete()
+            return
+        }
+        val dupMap = RollAssignmentPlanner.findTargetClassDuplicateRolls(rows)
+        if (dupMap.isNotEmpty()) {
+            showMessage("একই শ্রেণিতে ডুপ্লিকেট রোল দেওয়া যাবে না")
+            onComplete()
+            return
+        }
+        val prevList = students.value
+        val (updatedList, changedCount) = RollAssignmentPlanner.applyRollChangeDecisions(
+            allStudents = prevList,
+            rows = rows
+        )
+        if (changedCount <= 0) {
+            showMessage("রোল বা অবস্থায় কোনো পরিবর্তন নেই")
+            onComplete()
+            return
+        }
+        viewModelScope.launch {
+            cloudRepo.syncBatchStudents(school.id, prevList, updatedList, deleteRemoved = false)
+                .onSuccess {
+                    recordStudentListDiff(school.id, prevList, updatedList, ChangeLogSource.BATCH_EDIT)
+                    showMessage("${bn(changedCount.toString())} জন শিক্ষার্থীর রোল ও অবস্থা সংরক্ষিত হয়েছে (কোনো রোল মুছে যায়নি)")
+                    onComplete()
+                }
+                .onFailure { e ->
+                    showMessage(friendlyFirestoreErrorMessage(e))
+                    onComplete()
+                }
+        }
+    }
 }

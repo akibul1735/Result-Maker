@@ -14,6 +14,8 @@ const val X_KEY_PROMO_NOTE = "PROMO_NOTE"
 const val PROMO_STATUS_PROMOTED = "PROMOTED"
 const val PROMO_STATUS_REPEATER = "REPEATER"
 const val PROMO_STATUS_NEW = "NEW"
+const val PROMO_STATUS_TRANSFERRED = "TRANSFERRED"
+const val PROMO_STATUS_HOLD = "HOLD"
 
 enum class LeaverCategory(
     val id: String,

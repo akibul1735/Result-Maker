@@ -132,6 +132,8 @@ import com.kgps.result.PROMO_STATUS_NEW
 import com.kgps.result.PROMO_STATUS_PROMOTED
 import com.kgps.result.PROMO_STATUS_REPEATER
 import com.kgps.result.X_KEY_PROMO_STATUS
+import com.kgps.result.PROMO_STATUS_TRANSFERRED
+import com.kgps.result.PROMO_STATUS_HOLD
 import com.kgps.result.ui.components.AddressSuggestionTextField
 import com.kgps.result.ui.components.BengaliDateTextField
 import com.kgps.result.ui.components.BiometricDeleteConfirmDialog
@@ -784,6 +786,8 @@ fun StudentEditorScreen(
                                 PROMO_STATUS_PROMOTED -> add("উত্তীর্ণ")
                                 PROMO_STATUS_REPEATER -> add("রিপিটার")
                                 PROMO_STATUS_NEW -> add("নতুন")
+                                PROMO_STATUS_TRANSFERRED -> add("অন্যত্র")
+                                PROMO_STATUS_HOLD -> add("Hold")
                             }
                         }.joinToString(" • ")
 
@@ -918,7 +922,9 @@ fun StudentEditorScreen(
                                 listOf(
                                     PROMO_STATUS_NEW to "নতুন",
                                     PROMO_STATUS_PROMOTED to "উত্তীর্ণ",
-                                    PROMO_STATUS_REPEATER to "রিপিটার"
+                                    PROMO_STATUS_REPEATER to "রিপিটার",
+                                    PROMO_STATUS_TRANSFERRED to "অন্যত্র",
+                                    PROMO_STATUS_HOLD to "Hold"
                                 )
                             }
                             val currentPromo = s.x[X_KEY_PROMO_STATUS]?.trim()?.uppercase().orEmpty()

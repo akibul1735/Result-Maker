@@ -134,6 +134,9 @@ import com.kgps.result.X_KEY_PROMO_PREV_CLS
 import com.kgps.result.X_KEY_PROMO_PREV_ROLL
 import com.kgps.result.X_KEY_PROMO_PREV_YEAR
 import com.kgps.result.X_KEY_PROMO_STATUS
+import com.kgps.result.PROMO_STATUS_HOLD
+import com.kgps.result.PROMO_STATUS_TRANSFERRED
+import com.kgps.result.RollChangeDraftRow
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
 import com.kgps.result.classNameBn
@@ -206,6 +209,7 @@ fun RosterScreen(
     onDeleteStudent: ((String) -> Unit)? = null,
     onPreviewStudent: ((Student) -> Unit)? = null,
     onSaveClassRolls: ((Int, Map<String, Int>, () -> Unit) -> Unit)? = null,
+    onSaveRollChangePlan: ((List<RollChangeDraftRow>, () -> Unit) -> Unit)? = null,
     onMarkStudentLeaver: ((Student, String) -> Unit)? = null,
     onRestoreLeaver: ((ArchivedStudentRecord, Int) -> Unit)? = null,
     onOpenBirthCertScan: (() -> Unit)? = null,
@@ -385,7 +389,7 @@ fun RosterScreen(
                         cls = c,
                         hasStudents = allInClass.isNotEmpty(),
                         rolllessCount = rolllessCount,
-                        canShowRollBtn = onSaveClassRolls != null && allInClass.isNotEmpty()
+                        canShowRollBtn = false
                     )
                 }
                 if (matching.isEmpty()) {
@@ -416,7 +420,7 @@ fun RosterScreen(
     val headerIndexByClass = flatEntriesAndIndex.second
 
     val hasTools = permissions.canManageStudents &&
-        (onOpenBirthCertScan != null || onBatchEdit != null || onOpenCsvImport != null || onOpenBasicImport != null)
+        (onOpenBirthCertScan != null || onSaveRollChangePlan != null || onBatchEdit != null || onOpenCsvImport != null || onOpenBasicImport != null)
 
     Column(
         modifier = Modifier
@@ -609,6 +613,23 @@ fun RosterScreen(
                                     modifier = Modifier.testTag("roster_birth_cert_scan_btn")
                                 )
                             }
+                            if (onSaveRollChangePlan != null) {
+                                DropdownMenuItem(
+                                    text = { Text("রোল পরিবর্তন") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.FormatListNumbered, contentDescription = null, tint = TealPrimary)
+                                    },
+                                    onClick = {
+                                        toolsMenuExpanded = false
+                                        val preferredCls = expandedClass?.takeIf { it > 0 }
+                                            ?: cls.takeIf { it > 0 }
+                                            ?: visibleClasses.firstOrNull()
+                                            ?: 1
+                                        rollManagerTargetClass = preferredCls
+                                    },
+                                    modifier = Modifier.testTag("roster_tools_roll_change_btn")
+                                )
+                            }
                             if (onBatchEdit != null) {
                                 DropdownMenuItem(
                                     text = { Text("ব্যাচ আপডেট") },
@@ -740,44 +761,6 @@ fun RosterScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                        }
-                                        if (entry.canShowRollBtn) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    if (isYearEditLocked) onRequestUnlockYear()
-                                                    else rollManagerTargetClass = c
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("roster_class_rolls_$c"),
-                                                shape = RoundedCornerShape(8.dp),
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (entry.rolllessCount > 0) AmberNotice.copy(alpha = 0.65f) else TealPrimary.copy(alpha = 0.45f)
-                                                )
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.FormatListNumbered,
-                                                    contentDescription = null,
-                                                    tint = if (entry.rolllessCount > 0) AmberNotice else TealPrimary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(
-                                                    text = if (entry.rolllessCount > 0) {
-                                                        "রোল দিন (${bn(entry.rolllessCount.toString())})"
-                                                    } else {
-                                                        "রোল পরিবর্তন"
-                                                    },
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = if (entry.rolllessCount > 0) AmberNotice else TealDark,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -1064,17 +1047,17 @@ fun RosterScreen(
     }
 
     rollManagerTargetClass?.let { targetCls ->
-        val classStudents = students.filter { it.cls == targetCls }
         BulkRollManagerDialog(
-            cls = targetCls,
-            classStudents = classStudents,
+            initialClass = targetCls,
+            allStudents = students,
+            visibleClasses = visibleClasses,
             settings = settings,
             syncMeta = syncMeta,
             requireFingerprintConfirmation = hasPromotionHistoryInYear,
             onDismiss = { rollManagerTargetClass = null },
-            onSave = { draftRolls, onDone ->
-                if (onSaveClassRolls != null) {
-                    onSaveClassRolls(targetCls, draftRolls, onDone)
+            onSavePlan = { planRows, onDone ->
+                if (onSaveRollChangePlan != null) {
+                    onSaveRollChangePlan(planRows, onDone)
                 } else {
                     onDone()
                 }
@@ -1283,6 +1266,8 @@ private fun StudentDeckCard(
                         PROMO_STATUS_PROMOTED -> Triple("উত্তীর্ণ", EmeraldSoft, EmeraldGrade)
                         PROMO_STATUS_REPEATER -> Triple("রিপিটার", AmberBg, AmberNotice)
                         PROMO_STATUS_NEW -> Triple("নতুন", SkySoft, SkyInfo)
+                        PROMO_STATUS_TRANSFERRED -> Triple("অন্যত্র", IndigoSoft, IndigoOffice)
+                        PROMO_STATUS_HOLD -> Triple("Hold", RoseBg, RoseDanger)
                         else -> null
                     }
                 } else null
