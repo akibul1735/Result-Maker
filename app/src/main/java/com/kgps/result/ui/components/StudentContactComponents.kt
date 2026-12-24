@@ -904,8 +904,14 @@ fun StudentPhotoManagerDialog(
     }
 
     if (showDownloadDialog && hasPhoto && currentBitmap != null) {
+        val downloadMasterBitmapState = produceState<Bitmap?>(initialValue = null, studentId, photoVersion, showDownloadDialog) {
+            value = withContext(Dispatchers.IO) {
+                StudentPhotoStore.loadMasterPhotoBitmap(context, studentId)
+            }
+        }
         PassportPhotoDownloadDialog(
             sourceBitmap = currentBitmap,
+            masterSourceBitmap = downloadMasterBitmapState.value,
             studentName = studentName,
             initialSize = photoSize,
             onDismiss = { showDownloadDialog = false },

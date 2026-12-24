@@ -8938,4 +8938,56 @@ class ResultMakerViewModel(
                 }
         }
     }
+
+    fun saveSingleRollChangeDecision(
+        row: RollChangeDraftRow,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        if (!ensureYearUnlockedForEdit()) {
+            onComplete(false)
+            return
+        }
+        val school = activeSchool.value ?: run {
+            onComplete(false)
+            return
+        }
+        val perm = school.permissionsFor(currentUserId)
+        if (!perm.canManageStudents) {
+            showMessage("রোল পরিবর্তনের অনুমতি আপনার নেই")
+            onComplete(false)
+            return
+        }
+        val srcDenied = row.sourceCls > 0 && !perm.canAccessClass(row.sourceCls)
+        val tgtDenied = row.status.assignsNewActiveRoll &&
+            row.targetCls != null &&
+            row.targetCls > 0 &&
+            !perm.canAccessClass(row.targetCls)
+        if (srcDenied || tgtDenied) {
+            showMessage("এই শ্রেণির রোল পরিবর্তনের অনুমতি আপনার নেই")
+            onComplete(false)
+            return
+        }
+        val prevList = students.value
+        val (updatedList, changedCount) = RollAssignmentPlanner.applyRollChangeDecisions(
+            allStudents = prevList,
+            rows = listOf(row)
+        )
+        if (changedCount <= 0) {
+            showMessage("${row.student.name.ifBlank { "শিক্ষার্থী" }}-এর তথ্য সংরক্ষিত আছে")
+            onComplete(true)
+            return
+        }
+        viewModelScope.launch {
+            cloudRepo.syncBatchStudents(school.id, prevList, updatedList, deleteRemoved = false)
+                .onSuccess {
+                    recordStudentListDiff(school.id, prevList, updatedList, ChangeLogSource.BATCH_EDIT)
+                    showMessage("${row.student.name.ifBlank { "শিক্ষার্থী" }}-এর রোল ও অবস্থা সংরক্ষিত হয়েছে")
+                    onComplete(true)
+                }
+                .onFailure { e ->
+                    showMessage(friendlyFirestoreErrorMessage(e))
+                    onComplete(false)
+                }
+        }
+    }
 }

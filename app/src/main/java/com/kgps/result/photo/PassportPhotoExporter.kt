@@ -54,7 +54,7 @@ enum class PassportResizeFitMode(
     val noteBn: String
 ) {
     CROP_FILL("ক্রপ ফিট", "ফ্রেম পূর্ণ করে"),
-    FIT_WHITE_PAD("সম্পূর্ণ ফিট", "সাদা ব্যাকগ্রাউন্ডসহ"),
+    FIT_WHITE_PAD("সম্পূর্ণ ফিট", "ব্যাকগ্রাউন্ডসহ"),
     STRETCH("স্ট্রেচ", "সরাসরি সাইজ");
 }
 
@@ -630,16 +630,128 @@ object PassportPhotoExporter {
         )
     }
 
-    private fun scaleCenterTopCrop(src: Bitmap, targetW: Int, targetH: Int): Bitmap {
-        val safeSrc = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
-                src.copy(Bitmap.Config.ARGB_8888, false) ?: src
-            } else {
-                src
-            }
-        } catch (_: Throwable) {
-            src
+    /**
+     * Samples top edge & upper side corners to find a uniform studio background color.
+     * Returns null for busy/complex scenes so callers safely fall back to white.
+     */
+    internal fun detectEdgeBackgroundColor(
+        pixels: IntArray,
+        width: Int,
+        height: Int
+    ): Int? {
+        if (width < 4 || height < 4 || pixels.size < width * height) return null
+        val rSamples = ArrayList<Int>(160)
+        val gSamples = ArrayList<Int>(160)
+        val bSamples = ArrayList<Int>(160)
+
+        fun addSample(px: Int) {
+            rSamples.add((px shr 16) and 0xFF)
+            gSamples.add((px shr 8) and 0xFF)
+            bSamples.add(px and 0xFF)
         }
+
+        // Top 3 rows across full width
+        val topStep = (width / 24).coerceAtLeast(1)
+        val topRows = min(3, height)
+        for (y in 0 until topRows) {
+            val row = y * width
+            var x = 0
+            while (x < width) {
+                addSample(pixels[row + x])
+                x += topStep
+            }
+        }
+        // Upper 22% of left & right edges (avoiding shoulders near bottom)
+        val sideMaxY = (height * 0.22f).roundToInt().coerceAtLeast(1).coerceAtMost(height)
+        val sideStep = (sideMaxY / 10).coerceAtLeast(1)
+        var y = 0
+        while (y < sideMaxY) {
+            val row = y * width
+            addSample(pixels[row])
+            addSample(pixels[row + width - 1])
+            y += sideStep
+        }
+
+        if (rSamples.isEmpty()) return null
+        rSamples.sort()
+        gSamples.sort()
+        bSamples.sort()
+        val mid = rSamples.size / 2
+        val medR = rSamples[mid]
+        val medG = gSamples[mid]
+        val medB = bSamples[mid]
+
+        // Require majority of edge samples to stay close to the median (uniform studio backdrop)
+        var closeCount = 0
+        for (i in rSamples.indices) {
+            val dist = abs(rSamples[i] - medR) + abs(gSamples[i] - medG) + abs(bSamples[i] - medB)
+            if (dist <= 42) closeCount++
+        }
+        val uniformRatio = closeCount.toFloat() / rSamples.size.toFloat()
+        if (uniformRatio < 0.72f) return null
+
+        return (0xFF shl 24) or (medR shl 16) or (medG shl 8) or medB
+    }
+
+    /**
+     * Counts consecutive top rows that match the uniform background color (empty headroom).
+     */
+    internal fun detectTopBlankRows(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        bgColor: Int
+    ): Int {
+        if (width < 4 || height < 4 || pixels.size < width * height) return 0
+        val bgR = (bgColor shr 16) and 0xFF
+        val bgG = (bgColor shr 8) and 0xFF
+        val bgB = bgColor and 0xFF
+        val maxScanY = (height * 0.38f).roundToInt().coerceAtMost(height - 1)
+        val xStep = (width / 64).coerceAtLeast(1)
+        var blankRows = 0
+        for (y in 0 until maxScanY) {
+            val row = y * width
+            var sampled = 0
+            var foreground = 0
+            var x = 0
+            while (x < width) {
+                val px = pixels[row + x]
+                val dist = abs(((px shr 16) and 0xFF) - bgR) +
+                    abs(((px shr 8) and 0xFF) - bgG) +
+                    abs((px and 0xFF) - bgB)
+                sampled++
+                if (dist > 45) foreground++
+                x += xStep
+            }
+            if (sampled > 0 && foreground.toFloat() / sampled.toFloat() >= 0.025f) {
+                break
+            }
+            blankRows++
+        }
+        return blankRows
+    }
+
+    /**
+     * Pure helper for vertical crop anchor: trims excess empty top headroom while leaving a neat
+     * breathing margin (~6%) above the head/hair so chest & shoulders stay visible on square crops.
+     */
+    internal fun computeSmartTopCropY(
+        srcH: Int,
+        cropH: Int,
+        topBlankRows: Int?
+    ): Int {
+        val maxCropY = (srcH - cropH).coerceAtLeast(0)
+        if (maxCropY == 0) return 0
+        if (topBlankRows != null && topBlankRows > (srcH * 0.08f).roundToInt()) {
+            val desiredMargin = (srcH * 0.06f).roundToInt()
+            val trimmed = (topBlankRows - desiredMargin).coerceAtLeast(0)
+            return trimmed.coerceIn(0, maxCropY)
+        }
+        return (maxCropY * 0.2f).roundToInt().coerceIn(0, maxCropY)
+    }
+
+    private fun scaleCenterTopCrop(src: Bitmap, targetW: Int, targetH: Int): Bitmap {
+        val safeSrc = toSoftwareBitmap(src)
         val srcW = safeSrc.width.coerceAtLeast(1)
         val srcH = safeSrc.height.coerceAtLeast(1)
         val targetAspect = targetW.toFloat() / targetH.toFloat()
@@ -653,8 +765,15 @@ object PassportPhotoExporter {
             Bitmap.createBitmap(safeSrc, cropX, 0, cropW, srcH)
         } else {
             val cropH = (srcW / targetAspect).roundToInt().coerceIn(1, srcH)
-            // Keep top anchored gently so heads/hair are never clipped
-            val cropY = ((srcH - cropH) * 0.2f).roundToInt().coerceIn(0, srcH - cropH)
+            val topBlank = try {
+                val px = IntArray(srcW * srcH)
+                safeSrc.getPixels(px, 0, srcW, 0, 0, srcW, srcH)
+                val bg = detectEdgeBackgroundColor(px, srcW, srcH)
+                bg?.let { detectTopBlankRows(px, srcW, srcH, it) }
+            } catch (_: Throwable) {
+                null
+            }
+            val cropY = computeSmartTopCropY(srcH, cropH, topBlank)
             Bitmap.createBitmap(safeSrc, 0, cropY, srcW, cropH)
         }
         return if (cropped.width == targetW && cropped.height == targetH) {
@@ -687,7 +806,14 @@ object PassportPhotoExporter {
         val safeSrc = toSoftwareBitmap(src)
         val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        canvas.drawColor(Color.WHITE)
+        val padColor = try {
+            val px = IntArray(safeSrc.width * safeSrc.height)
+            safeSrc.getPixels(px, 0, safeSrc.width, 0, 0, safeSrc.width, safeSrc.height)
+            detectEdgeBackgroundColor(px, safeSrc.width, safeSrc.height) ?: Color.WHITE
+        } catch (_: Throwable) {
+            Color.WHITE
+        }
+        canvas.drawColor(padColor)
         val srcW = safeSrc.width.coerceAtLeast(1).toFloat()
         val srcH = safeSrc.height.coerceAtLeast(1).toFloat()
         val scale = min(targetW.toFloat() / srcW, targetH.toFloat() / srcH)

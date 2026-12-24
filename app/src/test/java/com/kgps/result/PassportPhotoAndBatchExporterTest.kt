@@ -405,4 +405,42 @@ class PassportPhotoAndBatchExporterTest {
         val speckleR = (smoothed[4 * 8 + 4] shr 16) and 0xFF
         assertTrue("Expected speckle <= 242 (not amplified), got $speckleR", speckleR <= 242)
     }
+
+    @Test
+    fun edgeBackgroundMatchingAndSmartTopCropBalanceSquareResize() {
+        val exporter = com.kgps.result.photo.PassportPhotoExporter
+        val w = 32
+        val h = 100
+        val studioBlue = (0xFF shl 24) or (217 shl 16) or (236 shl 8) or 255 // #D9ECFF
+        val hair = (0xFF shl 24) or (30 shl 16) or (28 shl 8) or 30
+        val pixels = IntArray(w * h) { idx ->
+            val y = idx / w
+            val x = idx % w
+            if (y >= 22 && x in 8..24) hair else studioBlue
+        }
+
+        // Detects uniform studio background seamlessly
+        val detectedBg = exporter.detectEdgeBackgroundColor(pixels, w, h)
+        assertEquals(studioBlue, detectedBg)
+
+        // Detects exact excess top blank rows (22 rows before hair starts)
+        val blankRows = exporter.detectTopBlankRows(pixels, w, h, studioBlue)
+        assertEquals(22, blankRows)
+
+        // Smart top crop trims excess headroom while leaving ~6% margin (6px) above hair -> cropY = 16
+        val cropY = exporter.computeSmartTopCropY(srcH = h, cropH = 78, topBlankRows = blankRows)
+        assertEquals(16, cropY)
+
+        // Fallback safely returns null for busy mixed-color edges
+        val busy = IntArray(w * h) { idx ->
+            val r = (idx * 37) and 0xFF
+            val g = (idx * 91) and 0xFF
+            val b = (idx * 17) and 0xFF
+            (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        assertNull(exporter.detectEdgeBackgroundColor(busy, w, h))
+
+        // Without excess top blank rows, keeps gentle 20% anchor
+        assertEquals(4, exporter.computeSmartTopCropY(srcH = 100, cropH = 80, topBlankRows = 4))
+    }
 }

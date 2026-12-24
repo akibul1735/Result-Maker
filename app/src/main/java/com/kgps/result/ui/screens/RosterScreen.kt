@@ -210,6 +210,7 @@ fun RosterScreen(
     onPreviewStudent: ((Student) -> Unit)? = null,
     onSaveClassRolls: ((Int, Map<String, Int>, () -> Unit) -> Unit)? = null,
     onSaveRollChangePlan: ((List<RollChangeDraftRow>, () -> Unit) -> Unit)? = null,
+    onSaveSingleRollChange: ((RollChangeDraftRow, (Boolean) -> Unit) -> Unit)? = null,
     onMarkStudentLeaver: ((Student, String) -> Unit)? = null,
     onRestoreLeaver: ((ArchivedStudentRecord, Int) -> Unit)? = null,
     onOpenBirthCertScan: (() -> Unit)? = null,
@@ -1060,6 +1061,13 @@ fun RosterScreen(
                     onSaveRollChangePlan(planRows, onDone)
                 } else {
                     onDone()
+                }
+            },
+            onSaveSingleRow = { row, onDone ->
+                if (onSaveSingleRollChange != null) {
+                    onSaveSingleRollChange(row, onDone)
+                } else {
+                    onDone(false)
                 }
             }
         )

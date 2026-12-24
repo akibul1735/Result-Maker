@@ -1972,6 +1972,7 @@ fun ResultMakerWorkspace(
                                     onPreviewStudent = { vm.openStudio(it.id) },
                                     onSaveClassRolls = vm::saveClassRollAssignments,
                                     onSaveRollChangePlan = vm::saveRollChangePlan,
+                                    onSaveSingleRollChange = vm::saveSingleRollChangeDecision,
                                     onMarkStudentLeaver = vm::markStudentAsLeaver,
                                     onRestoreLeaver = vm::restoreLeaverToActiveClass,
                                     onOpenBirthCertScan = vm::openBirthCertScanner,

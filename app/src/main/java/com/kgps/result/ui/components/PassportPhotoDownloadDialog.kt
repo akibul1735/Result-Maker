@@ -102,6 +102,7 @@ import java.util.Locale
 @Composable
 fun PassportPhotoDownloadDialog(
     sourceBitmap: Bitmap,
+    masterSourceBitmap: Bitmap? = null,
     studentName: String,
     initialSize: PassportPhotoSize,
     onDismiss: () -> Unit,
@@ -110,7 +111,16 @@ fun PassportPhotoDownloadDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val validMasterBitmap = masterSourceBitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
     var isResizeMode by remember { mutableStateOf(false) }
+    var useMasterSource by remember { mutableStateOf(false) }
+    var userToggledSource by remember { mutableStateOf(false) }
+    LaunchedEffect(validMasterBitmap, isResizeMode) {
+        if (!userToggledSource) {
+            useMasterSource = isResizeMode && validMasterBitmap != null
+        }
+    }
+    val activeSourceBitmap = if (useMasterSource && validMasterBitmap != null) validMasterBitmap else sourceBitmap
     var selectedSize by remember { mutableStateOf(initialSize) }
     var selectedResizePreset by remember { mutableStateOf<PassportExportResizePreset?>(PassportExportResizePreset.PX_300X300) }
     var useCustomPx by remember { mutableStateOf(false) }
@@ -208,13 +218,13 @@ fun PassportPhotoDownloadDialog(
     }
 
     // Recompute exact encoded bytes & size preview whenever options change
-    LaunchedEffect(sourceBitmap, currentSpec) {
-        if (sourceBitmap.isRecycled || sourceBitmap.width <= 0 || sourceBitmap.height <= 0) return@LaunchedEffect
+    LaunchedEffect(activeSourceBitmap, currentSpec) {
+        if (activeSourceBitmap.isRecycled || activeSourceBitmap.width <= 0 || activeSourceBitmap.height <= 0) return@LaunchedEffect
         isCalculating = true
         delay(80)
         val computed = try {
             withContext(Dispatchers.Default) {
-                val res = PassportPhotoExporter.encodeWithSpec(sourceBitmap, currentSpec)
+                val res = PassportPhotoExporter.encodeWithSpec(activeSourceBitmap, currentSpec)
                 val decodedPreview = runCatching {
                     BitmapFactory.decodeByteArray(res.bytes, 0, res.bytes.size)
                 }.getOrNull()
@@ -314,7 +324,7 @@ fun PassportPhotoDownloadDialog(
                                 .border(1.dp, TealPrimary.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            val bmp = previewBmp ?: sourceBitmap
+                            val bmp = previewBmp ?: activeSourceBitmap
                             if (!bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
@@ -421,7 +431,10 @@ fun PassportPhotoDownloadDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("download_mode_passport"),
-                            onClick = { isResizeMode = false }
+                            onClick = {
+                                isResizeMode = false
+                                if (!userToggledSource) useMasterSource = false
+                            }
                         )
                         SelectableOptionPill(
                             label = "রিসাইজ (px)",
@@ -430,8 +443,53 @@ fun PassportPhotoDownloadDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("download_mode_resize"),
-                            onClick = { isResizeMode = true }
+                            onClick = {
+                                isResizeMode = true
+                                if (!userToggledSource && validMasterBitmap != null) {
+                                    useMasterSource = true
+                                }
+                            }
                         )
+                    }
+
+                    if (validMasterBitmap != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OptionSectionLabel("মূল ছবির উৎস")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SelectableOptionPill(
+                                    label = "মাস্টার (আনক্রপড)",
+                                    subLabel = "পুরো কাঁধ ও পাশ",
+                                    selected = useMasterSource,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("download_source_master"),
+                                    onClick = {
+                                        userToggledSource = true
+                                        useMasterSource = true
+                                    }
+                                )
+                                SelectableOptionPill(
+                                    label = "এডিটেড পাসপোর্ট",
+                                    subLabel = "ব্যাকগ্রাউন্ডসহ",
+                                    selected = !useMasterSource,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("download_source_edited"),
+                                    onClick = {
+                                        userToggledSource = true
+                                        useMasterSource = false
+                                    }
+                                )
+                            }
+                            Text(
+                                text = "বর্গাকার রিসাইজে (৩০০×৩০০) মাস্টার ছবি নিলে অতিরিক্ত জুম হয় না; চাইলে এডিটেড ব্যাকগ্রাউন্ডও নিতে পারবেন।",
+                                fontSize = 10.sp,
+                                color = SlateMuted
+                            )
+                        }
                     }
 
                     if (!isResizeMode) {
@@ -727,7 +785,7 @@ fun PassportPhotoDownloadDialog(
                             isSaving = true
                             scope.launch {
                                 val res = withContext(Dispatchers.Default) {
-                                    exportResult ?: PassportPhotoExporter.encodeWithSpec(sourceBitmap, currentSpec)
+                                    exportResult ?: PassportPhotoExporter.encodeWithSpec(activeSourceBitmap, currentSpec)
                                 }
                                 val fileName = PassportPhotoExporter.buildSuggestedFileName(
                                     studentName = studentName,
