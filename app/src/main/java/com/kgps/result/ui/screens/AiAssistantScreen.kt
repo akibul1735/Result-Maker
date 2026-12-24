@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -588,9 +589,17 @@ fun AiAssistantScreen(
     val hapticFeedback = LocalHapticFeedback.current
     var scannerChromeVisible by remember { mutableStateOf(true) }
 
-    LaunchedEffect(state.activeTab, activeConfigMenu, showModelPicker) {
-        if (state.activeTab == 0 || activeConfigMenu != null || showModelPicker) {
+    val chatListState = rememberLazyListState()
+    var chatChromeVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(state.activeTab, activeConfigMenu, showModelPicker, contextDropdownOpen) {
+        if (activeConfigMenu != null || showModelPicker || contextDropdownOpen) {
             scannerChromeVisible = true
+            chatChromeVisible = true
+        } else if (state.activeTab == 0) {
+            scannerChromeVisible = true
+        } else {
+            chatChromeVisible = true
         }
     }
     LaunchedEffect(scannerScrollState) {
@@ -600,6 +609,45 @@ fun AiAssistantScreen(
                     scannerChromeVisible = true
                 }
             }
+    }
+    LaunchedEffect(chatListState) {
+        snapshotFlow { chatListState.canScrollBackward }
+            .collect { canScrollBack ->
+                if (!canScrollBack) {
+                    chatChromeVisible = true
+                }
+            }
+    }
+    val chatNestedScroll = remember(chatListState, activeConfigMenu, showModelPicker, contextDropdownOpen) {
+        object : NestedScrollConnection {
+            private var accumulatedDy = 0f
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (activeConfigMenu != null || showModelPicker || contextDropdownOpen) {
+                    chatChromeVisible = true
+                    accumulatedDy = 0f
+                    return Offset.Zero
+                }
+                val dy = consumed.y
+                if (dy == 0f) return Offset.Zero
+                if ((dy < 0f && accumulatedDy > 0f) || (dy > 0f && accumulatedDy < 0f)) {
+                    accumulatedDy = 0f
+                }
+                accumulatedDy += dy
+                if (accumulatedDy < -18f && chatListState.canScrollBackward) {
+                    chatChromeVisible = false
+                    accumulatedDy = 0f
+                } else if (accumulatedDy > 14f) {
+                    chatChromeVisible = true
+                    accumulatedDy = 0f
+                }
+                return Offset.Zero
+            }
+        }
     }
     val scannerNestedScroll = remember(scannerScrollState, activeConfigMenu, showModelPicker) {
         object : NestedScrollConnection {
@@ -659,9 +707,9 @@ fun AiAssistantScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(Modifier.widthIn(max = 920.dp).fillMaxSize()) {
-            // Compact Top Header: API Key + Usage Pill (left) + Numeral Toggle (right) + Segmented Tabs (auto-hides on scroll down in scanner tab)
+            // Compact Top Header: API Key + Usage Pill (left) + Numeral Toggle (right) + Segmented Tabs (auto-hides on scroll down in both tabs)
             androidx.compose.animation.AnimatedVisibility(
-                visible = state.activeTab == 0 || scannerChromeVisible,
+                visible = if (state.activeTab == 0) chatChromeVisible else scannerChromeVisible,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
@@ -887,6 +935,52 @@ fun AiAssistantScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !chatChromeVisible,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Surface(
+                                color = TealSoft.copy(alpha = 0.85f),
+                                border = BorderStroke(0.8.dp, TealPrimary.copy(alpha = 0.25f)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { chatChromeVisible = true }
+                                    .testTag("ai_chat_show_chrome_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        "মেনু ও ট্যাব দেখান",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TealDark
+                                    )
+                                    Icon(
+                                        Icons.Rounded.ArrowDropDown,
+                                        contentDescription = "মেনু দেখান",
+                                        tint = TealDark,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = chatChromeVisible,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     // Single Compact Controls Row: Context Student + Mode Toggle + Clear
                     Row(
                         Modifier.fillMaxWidth(),
@@ -1063,9 +1157,15 @@ fun AiAssistantScreen(
                             }
                         }
                     }
+                        }
+                    }
 
                     LazyColumn(
-                        Modifier.weight(1f).fillMaxWidth(),
+                        state = chatListState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .nestedScroll(chatNestedScroll),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(vertical = 2.dp)
                     ) {

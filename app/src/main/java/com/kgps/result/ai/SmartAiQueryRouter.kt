@@ -156,9 +156,30 @@ object SmartAiQueryRouter {
         val religionFilter = detectReligion(lower)
         val termFilter = detectTerm(lower, ascii)
 
+        val asksAttendance = AiDataModule.ATTENDANCE in modules
+        val wantsPerClassBreakdown = lower.contains("প্রতি শ্রেণি") || lower.contains("প্রতিটি শ্রেণি") ||
+            lower.contains("প্রত্যেক শ্রেণি") || lower.contains("প্রতি ক্লাস") ||
+            lower.contains("শ্রেণিভিত্তিক") || lower.contains("শ্রেণীভিত্তিক") ||
+            lower.contains("each class") || lower.contains("per class")
+        val asksHighest = lower.contains("সবচেয়ে") || lower.contains("সবচেয়ে") ||
+            lower.contains("সর্বাধিক") || lower.contains("সর্বোচ্চ") ||
+            lower.contains("বেশি") || lower.contains("শীর্ষ") || lower.contains("টপ") ||
+            lower.contains("সেরা") || lower.contains("নিয়মিত") || lower.contains("নিয়মিত") ||
+            lower.contains("top") || lower.contains("highest") || lower.contains("most") || lower.contains("best")
+        val asksLowest = lower.contains("সর্বনিম্ন") || lower.contains("সবচেয়ে কম") || lower.contains("সবচেয়ে কম") ||
+            lower.contains("কম হাজিরা") || lower.contains("কম উপস্থিত") || lower.contains("অনিয়মিত") ||
+            lower.contains("অনিয়মিত") || lower.contains("বেশি অনুপস্থিত") || lower.contains("অনুপস্থিতি বেশি") ||
+            lower.contains("lowest") || lower.contains("least") || lower.contains("irregular")
+
+        val wantsTopAttendance = asksAttendance && asksHighest && !asksLowest
+        val wantsLowAttendance = asksAttendance && asksLowest
+
         val onlyFailed = lower.contains("ফেল") || lower.contains("অনুত্তীর্ণ") || lower.contains("দুর্বল") || lower.contains("fail") || lower.contains("weak")
-        val onlyMerit = lower.contains("মেধা") || lower.contains("সেরা") || lower.contains("টপ") || lower.contains("প্রথম") && lower.contains("হয়েছে") ||
-            lower.contains("top") || lower.contains("merit") || lower.contains("highest") || lower.contains("সর্বোচ্চ")
+        val onlyMerit = !asksAttendance && (
+            lower.contains("মেধা") || lower.contains("সেরা") || lower.contains("টপ") ||
+                (lower.contains("প্রথম") && lower.contains("হয়েছে")) ||
+                lower.contains("top") || lower.contains("merit") || lower.contains("highest") || lower.contains("সর্বোচ্চ")
+            )
         val onlySpecialNeeds = lower.contains("বিশেষ চাহিদা") || lower.contains("প্রতিবন্ধী") || lower.contains("cwsn") || lower.contains("special")
         val onlyZeroMarks = lower.contains("নম্বর নেই") || lower.contains("শূন্য") || lower.contains("এন্ট্রি বাকি") || lower.contains("missing")
         val wantsAllRows = lower.contains("সবাই") || lower.contains("সকল শিক্ষার্থী") || lower.contains("পূর্ণ তালিকা") || lower.contains("all list")
@@ -206,6 +227,9 @@ object SmartAiQueryRouter {
             onlyMerit = onlyMerit,
             onlySpecialNeeds = onlySpecialNeeds,
             onlyZeroMarks = onlyZeroMarks,
+            wantsTopAttendance = wantsTopAttendance,
+            wantsLowAttendance = wantsLowAttendance,
+            wantsPerClassBreakdown = wantsPerClassBreakdown,
             includeContactInfo = includeContactInfo,
             preferredChart = preferredChart,
             wantsTable = wantsTable,

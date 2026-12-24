@@ -25,6 +25,7 @@ import com.kgps.result.classNameBn
 import com.kgps.result.classShortBn
 import com.kgps.result.cloud.TeacherPermissions
 import com.kgps.result.fmtEn
+import com.kgps.result.fromBn
 import com.kgps.result.hasName
 import com.kgps.result.isSpecialNeeds
 import com.kgps.result.returnMonthNameBn
@@ -259,8 +260,13 @@ object SmartAiDataBuilder {
                 plan.onlyFailed && canViewMarks -> filtered.sortedBy { evalMap[it.id]?.pct ?: 999.0 }
                 else -> filtered.sortedWith(compareBy({ it.cls }, { it.roll }))
             }
-            val rowLimit = if (plan.wantsAllRows) 60 else if (plan.roll != null || snapshot.focusedStudentId != null) 15 else 35
-            if (orderedRows.isNotEmpty()) {
+            val rowLimit = when {
+                plan.wantsTopAttendance || plan.wantsLowAttendance -> 0
+                plan.wantsAllRows -> 60
+                plan.roll != null || snapshot.focusedStudentId != null -> 15
+                else -> 35
+            }
+            if (orderedRows.isNotEmpty() && rowLimit > 0) {
                 sb.appendLine("নির্বাচিত শিক্ষার্থী নমুনা (${minOf(orderedRows.size, rowLimit)}/${orderedRows.size}):")
                 orderedRows.take(rowLimit).forEach { s ->
                     val ev = evalMap[s.id]
@@ -271,11 +277,12 @@ object SmartAiDataBuilder {
                         val email = s.x["EMAIL"].orEmpty()
                         " | মোবাইল:$mob" + (if (addr.isNotBlank()) " | ঠিকানা:$addr" else "") + (if (email.isNotBlank()) " | ইমেইল:$email" else "")
                     } else ""
+                    val attPart = ev?.attendancePct?.let { " | উপস্থিতি:${fmtEn(it)}%" } ?: ""
                     val evalPart = if (canViewMarks && ev != null && ev.hasAnyData) {
                         " | গড়:${fmtEn(ev.pct)}% (${ev.grade}) | ${if (ev.isPromoted) "উত্তীর্ণ" else "অনুত্তীর্ণ"}" +
                             (if (ev.failedSubjectKeys.isNotEmpty()) " [ফেল:${ev.failedSubjectKeys.joinToString("/")}]" else "")
                     } else ""
-                    sb.appendLine("• ${classShortBn(s.cls, settings)} রোল ${s.roll}: ${s.name} ($genderLbl, ${s.religion})$evalPart$contactPart")
+                    sb.appendLine("• ${classShortBn(s.cls, settings)} রোল ${s.roll}: ${s.name} ($genderLbl, ${s.religion})$evalPart$attPart$contactPart")
                 }
             }
 
@@ -384,16 +391,84 @@ object SmartAiDataBuilder {
                     }
                     offlineKpis.add(AiKpiCard("হাজিরার হার", "${bn(fmtEn(latest.avgRatePct.totalPct))}%", latest.monthTitleBn, AiTone.SKY))
                     offlineKpis.add(AiKpiCard("কার্যদিবস", bn(latest.workingDays.toString()), "গড় ${bn(fmtEn(latest.avgPresent.total))} জন", AiTone.INDIGO))
-                    offlineTables.add(
-                        AiTableBlock(
-                            title = "হাজিরা সারসংক্ষেপ (${latest.monthTitleBn})",
-                            headers = listOf("শ্রেণি", "দিন", "গড় উপস্থিত", "হার"),
-                            rows = accessibleRows.map { cr ->
-                                listOf(cr.bucket.shortBn, bn(cr.workingDays.toString()), bn(fmtEn(cr.avgPresent.total)), "${bn(fmtEn(cr.ratePct.totalPct))}%")
-                            },
-                            tone = AiTone.SKY
+                    if (!plan.wantsTopAttendance && !plan.wantsLowAttendance) {
+                        offlineTables.add(
+                            AiTableBlock(
+                                title = "হাজিরা সারসংক্ষেপ (${latest.monthTitleBn})",
+                                headers = listOf("শ্রেণি", "দিন", "গড় উপস্থিত", "হার"),
+                                rows = accessibleRows.map { cr ->
+                                    listOf(cr.bucket.shortBn, bn(cr.workingDays.toString()), bn(fmtEn(cr.avgPresent.total)), "${bn(fmtEn(cr.ratePct.totalPct))}%")
+                                },
+                                tone = AiTone.SKY
+                            )
                         )
-                    )
+                    }
+                }
+
+                // শিক্ষার্থীভিত্তিক প্রকৃত হাজিরা হিসাব (দৈনিক হাজিরা রেজিস্টার + রেজাল্ট কার্ডের DAYS/PRES)
+                val studentAttRows = computeStudentAttendanceStats(
+                    students = accessibleStudents.filter { plan.classIds.isEmpty() || it.cls in plan.classIds },
+                    attendanceMonths = months,
+                    settings = settings,
+                    termFilter = plan.termFilter
+                )
+                if (studentAttRows.isNotEmpty() && (plan.wantsTopAttendance || plan.wantsLowAttendance || plan.wantsPerClassBreakdown || plan.roll != null || snapshot.focusedStudentId != null)) {
+                    val sourceLabel = if (studentAttRows.any { it.source == "দৈনিক হাজিরা" }) "দৈনিক হাজিরা / ফলাফল কার্ড" else "ফলাফল কার্ড (প্রান্তিক)"
+                    sb.appendLine("\n[শিক্ষার্থীভিত্তিক হাজিরা র‍্যাংকিং ($sourceLabel)]")
+                    val groupedByClass = studentAttRows.groupBy { it.student.cls }
+                    val clsIds = sortClassIds(groupedByClass.keys, settings)
+                    val rankingOfflineRows = mutableListOf<List<String>>()
+                    clsIds.forEach { cls ->
+                        val list = groupedByClass[cls].orEmpty()
+                        if (list.isEmpty()) return@forEach
+                        val clsLabel = classShortBn(cls, settings)
+                        val ranked = if (plan.wantsLowAttendance) {
+                            list.sortedWith(compareBy<StudentAttendanceStat> { it.pct }.thenBy { it.presentDays }.thenBy { it.student.roll })
+                        } else {
+                            list.sortedWith(compareByDescending<StudentAttendanceStat> { it.pct }.thenByDescending { it.presentDays }.thenBy { it.student.roll })
+                        }
+                        val bestVal = ranked.first()
+                        val picks = if (plan.wantsLowAttendance) {
+                            ranked.filter { it.pct == bestVal.pct || it.absentDays == bestVal.absentDays }.ifEmpty { ranked }.take(4)
+                        } else {
+                            val tiedTop = ranked.filter { it.presentDays == bestVal.presentDays && it.pct == bestVal.pct }
+                            if (tiedTop.size >= 3) tiedTop.take(6) else ranked.take(3)
+                        }
+                        val heading = if (plan.wantsLowAttendance) "সর্বনিম্ন হাজিরা" else "সর্বোচ্চ হাজিরা"
+                        sb.appendLine("- $clsLabel ($heading, মোট রেকর্ডযুক্ত=${list.size} জন):")
+                        picks.forEach { st ->
+                            val contact = if (plan.includeContactInfo && st.student.mobile.isNotBlank()) " | মোবাইল:${st.student.mobile}" else ""
+                            sb.appendLine("  • রোল ${st.student.roll}: ${st.student.name} — উপস্থিত ${st.presentDays}/${st.totalDays} দিন (${fmtEn(st.pct)}%, অনুপস্থিত ${st.absentDays} দিন) [${st.source}]$contact")
+                        }
+                        val topForOffline = picks.take(3)
+                        topForOffline.forEach { st ->
+                            rankingOfflineRows.add(
+                                listOf(
+                                    clsLabel,
+                                    bn(st.student.roll.toString()),
+                                    st.student.name,
+                                    "${bn(st.presentDays.toString())}/${bn(st.totalDays.toString())}",
+                                    "${bn(fmtEn(st.pct))}%"
+                                )
+                            )
+                        }
+                    }
+                    if (rankingOfflineRows.isNotEmpty() && (plan.wantsTopAttendance || plan.wantsLowAttendance)) {
+                        offlineTables.add(
+                            AiTableBlock(
+                                title = if (plan.wantsLowAttendance) "শ্রেণিভিত্তিক কম হাজিরার শিক্ষার্থী" else "শ্রেণিভিত্তিক সর্বোচ্চ হাজিরার শিক্ষার্থী",
+                                headers = listOf("শ্রেণি", "রোল", "নাম", "উপস্থিত", "হার"),
+                                rows = rankingOfflineRows,
+                                footnote = "উৎস: $sourceLabel",
+                                tone = if (plan.wantsLowAttendance) AiTone.ROSE else AiTone.EMERALD
+                            )
+                        )
+                        val leadTitle = if (plan.wantsLowAttendance) "সবচেয়ে কম হাজিরার" else "সবচেয়ে বেশি হাজিরার"
+                        offlineSummaryLines.clear()
+                        offlineSummaryLines.add("প্রতি শ্রেণির $leadTitle শিক্ষার্থীদের প্রকৃত তালিকা ($sourceLabel) নিচে ছক আকারে দেওয়া হলো।")
+                    }
+                } else if (studentAttRows.isEmpty() && (plan.wantsTopAttendance || plan.wantsLowAttendance)) {
+                    sb.appendLine("নোট: শিক্ষার্থীভিত্তিক দৈনিক হাজিরা বা ফলাফল কার্ডের DAYS/PRES ডেটা পাওয়া যায়নি। সম্ভবত হাজিরা শুধু মোট সংখ্যা (SUMMARY_TOTAL) হিসেবে সংরক্ষিত।")
                 }
                 if (summaries.size >= 2) {
                     offlineCharts.add(
@@ -604,5 +679,95 @@ object SmartAiDataBuilder {
                 includeContactInfoUsed = plan.includeContactInfo
             )
         )
+    }
+
+    private data class StudentAttendanceStat(
+        val student: Student,
+        val presentDays: Int,
+        val totalDays: Int,
+        val absentDays: Int,
+        val pct: Double,
+        val source: String
+    )
+
+    private fun computeStudentAttendanceStats(
+        students: List<Student>,
+        attendanceMonths: List<MonthlyAttendanceFile>,
+        settings: Settings,
+        termFilter: Int?
+    ): List<StudentAttendanceStat> {
+        val allBuckets = AttendanceEngine.bucketsFor(settings)
+        val bucketById = allBuckets.associateBy { it.id }
+        val dailyPresent = mutableMapOf<String, Int>()
+        val dailyTotal = mutableMapOf<String, Int>()
+        val dailyAbsent = mutableMapOf<String, Int>()
+
+        attendanceMonths.forEach { mf ->
+            mf.records.values.forEach { dayMap ->
+                dayMap.forEach { (bucketId, rec) ->
+                    if (!rec.hasStudentWiseData) return@forEach
+                    val hasIds = rec.presentStudentIds.isNotEmpty() || rec.absentStudentIds.isNotEmpty()
+                    if (!hasIds) return@forEach
+                    val bucket = bucketById[bucketId] ?: return@forEach
+                    val bucketStudents = AttendanceEngine.studentsForBucket(bucket, students, settings)
+                        .filter { it.hasName }
+                    bucketStudents.forEach { st ->
+                        val sid = st.id
+                        val isPres = sid in rec.presentStudentIds
+                        val isAbs = sid in rec.absentStudentIds
+                        // দৈনিক হাজিরায় প্রায়ই শুধু presentStudentIds সেভ থাকে; বাকিরা অনুপস্থিত ধরা হয়।
+                        if (isPres || isAbs || rec.presentStudentIds.isNotEmpty()) {
+                            dailyTotal[sid] = (dailyTotal[sid] ?: 0) + 1
+                            if (isPres) dailyPresent[sid] = (dailyPresent[sid] ?: 0) + 1
+                            else dailyAbsent[sid] = (dailyAbsent[sid] ?: 0) + 1
+                        }
+                    }
+                }
+            }
+        }
+
+        val terms = if (termFilter != null) listOf(termFilter) else listOf(1, 2, 3)
+
+        return students.mapNotNull { st ->
+            val dTot = dailyTotal[st.id] ?: 0
+            if (dTot > 0) {
+                val dPres = dailyPresent[st.id] ?: 0
+                val dAbs = dailyAbsent[st.id] ?: (dTot - dPres).coerceAtLeast(0)
+                val pct = ((dPres * 100.0) / dTot).coerceIn(0.0, 100.0)
+                return@mapNotNull StudentAttendanceStat(
+                    student = st,
+                    presentDays = dPres,
+                    totalDays = dTot,
+                    absentDays = dAbs,
+                    pct = pct,
+                    source = "দৈনিক হাজিরা"
+                )
+            }
+
+            // ফলব্যাক: রেজাল্ট কার্ডের DAYS_t ও PRES_t
+            var cardDays = 0.0
+            var cardPres = 0.0
+            terms.forEach { t ->
+                val d = fromBn(st.x["DAYS_$t"].orEmpty()).toDoubleOrNull()?.takeIf { it > 0.0 }
+                val p = fromBn(st.x["PRES_$t"].orEmpty()).toDoubleOrNull()?.coerceAtLeast(0.0)
+                if (d != null && p != null) {
+                    cardDays += d
+                    cardPres += p.coerceAtMost(d)
+                }
+            }
+            if (cardDays > 0.0) {
+                val pInt = cardPres.roundToInt()
+                val dInt = cardDays.roundToInt().coerceAtLeast(1)
+                val pct = ((cardPres * 100.0) / cardDays).coerceIn(0.0, 100.0)
+                StudentAttendanceStat(
+                    student = st,
+                    presentDays = pInt,
+                    totalDays = dInt,
+                    absentDays = (dInt - pInt).coerceAtLeast(0),
+                    pct = pct,
+                    source = "ফলাফল কার্ড"
+                )
+            } else null
+        }
     }
 }

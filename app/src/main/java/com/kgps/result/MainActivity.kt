@@ -57,6 +57,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -1735,7 +1738,9 @@ fun ResultMakerWorkspace(
                 }
             },
             bottomBar = {
-                if (showPrimaryChrome && !useRail) {
+                val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                val hideBottomBarForIme = section == NavSection.ASSISTANT && imeOpen
+                if (showPrimaryChrome && !useRail && !hideBottomBarForIme) {
                     Column {
                         HorizontalDivider(color = SlateOutline.copy(alpha = 0.7f), thickness = 0.75.dp)
                         NavigationBar(
@@ -1783,6 +1788,7 @@ fun ResultMakerWorkspace(
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
             ) {
                 if (showPrimaryChrome && useRail) {
                     NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {

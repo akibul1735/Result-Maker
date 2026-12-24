@@ -164,4 +164,58 @@ class SmartAiAssistantTest {
         assertTrue(share.contains("কটুরাকান্দি সপ্রাবি"))
         assertTrue(share.contains("শ্রেণি তালিকা"))
     }
+
+    @Test
+    fun attendanceRanking_returnsActualTopStudentsPerClass() {
+        val query = "প্রতি শ্রেণির শিক্ষার্থীদের মধ্যে সবচেয়ে হাজিরা বেশি এমন শিক্ষার্থীদের তালিকা"
+        val plan = SmartAiQueryRouter.route(query)
+        assertTrue(AiDataModule.ATTENDANCE in plan.modules)
+        assertTrue(plan.wantsTopAttendance)
+        assertTrue(plan.wantsPerClassBreakdown)
+        assertFalse(plan.onlyMerit)
+
+        val s1 = Student(id = "c1_r1", cls = 1, roll = 1, name = "তানভীর")
+        val s2 = Student(id = "c1_r2", cls = 1, roll = 2, name = "সাদিয়া")
+        val s3 = Student(id = "c2_r1", cls = 2, roll = 1, name = "মাহিন", x = mapOf("DAYS_1" to "20", "PRES_1" to "19"))
+        val s4 = Student(id = "c2_r2", cls = 2, roll = 2, name = "নুসরাত", x = mapOf("DAYS_1" to "20", "PRES_1" to "12"))
+
+        val monthFile = MonthlyAttendanceFile(
+            year = 2026,
+            month = 12,
+            records = mapOf(
+                "2026-12-01" to mapOf(
+                    "1" to DailyClassAttendanceRecord(
+                        dateIso = "2026-12-01",
+                        bucketId = "1",
+                        mode = AttendanceEntryMode.STUDENT_WISE,
+                        presentStudentIds = setOf("c1_r1", "c1_r2"),
+                        studentWiseUpdatedAtMs = 100L
+                    )
+                ),
+                "2026-12-02" to mapOf(
+                    "1" to DailyClassAttendanceRecord(
+                        dateIso = "2026-12-02",
+                        bucketId = "1",
+                        mode = AttendanceEntryMode.STUDENT_WISE,
+                        presentStudentIds = setOf("c1_r2"),
+                        studentWiseUpdatedAtMs = 101L
+                    )
+                )
+            )
+        )
+
+        val packet = SmartAiDataBuilder.buildPacketFromSnapshot(
+            plan = plan,
+            snapshot = SmartAiDataSnapshot(
+                students = listOf(s1, s2, s3, s4),
+                settings = DEFAULT_SETTINGS,
+                attendanceMonths = listOf(monthFile)
+            )
+        )
+
+        assertTrue("Context must contain per-student attendance ranking header", packet.contextText.contains("শিক্ষার্থীভিত্তিক হাজিরা র‍্যাংকিং"))
+        assertTrue("Must identify সাদিয়া (2/2) as top in class 1", packet.contextText.contains("সাদিয়া") && packet.contextText.contains("2/2"))
+        assertTrue("Must identify মাহিন (19/20) from result card fallback in class 2", packet.contextText.contains("মাহিন") && packet.contextText.contains("19/20"))
+        assertTrue("Offline fallback table must list actual student names", packet.offlineFallback.tables.any { it.rows.any { r -> r.contains("সাদিয়া") } })
+    }
 }
