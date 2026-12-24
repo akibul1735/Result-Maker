@@ -124,6 +124,7 @@ fun PassportPhotoDownloadDialog(
     var useCustomKb by remember { mutableStateOf(false) }
     var customKbText by remember { mutableStateOf("150") }
     var enhanceLight by remember { mutableStateOf(true) }
+    var hdUpscale2x by remember { mutableStateOf(false) }
 
     var exportResult by remember { mutableStateOf<PassportExportResult?>(null) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
@@ -163,6 +164,7 @@ fun PassportPhotoDownloadDialog(
         selectedFormat,
         effectiveMaxKb,
         enhanceLight,
+        hdUpscale2x,
         activeCustomW,
         activeCustomH,
         selectedFitMode
@@ -173,6 +175,7 @@ fun PassportPhotoDownloadDialog(
             maxSizeKb = effectiveMaxKb,
             format = selectedFormat,
             enhanceLight = enhanceLight,
+            hdUpscale2x = hdUpscale2x,
             customWidthPx = activeCustomW,
             customHeightPx = activeCustomH,
             resizeFitMode = selectedFitMode
@@ -651,6 +654,51 @@ fun PassportPhotoDownloadDialog(
                             Switch(
                                 checked = enhanceLight,
                                 onCheckedChange = { enhanceLight = it },
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = TealPrimary)
+                            )
+                        }
+                    }
+
+                    // 6. Offline HD 2x Clean Upscale Toggle
+                    Surface(
+                        color = if (hdUpscale2x) TealContainer.copy(alpha = 0.7f) else SlateBg,
+                        border = BorderStroke(1.dp, if (hdUpscale2x) TealPrimary.copy(alpha = 0.5f) else SlateOutline),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { hdUpscale2x = !hdUpscale2x }
+                            .testTag("download_hd_upscale_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = if (hdUpscale2x) TealDark else SlateMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "HD ২× ক্লিন আপস্কেল (অফলাইন)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateText
+                                )
+                                Text(
+                                    text = "ছোট বা ঝাপসা ছবি পরিষ্কার ও তীক্ষ্ণ করে (মুখ বদলায় না)",
+                                    fontSize = 10.sp,
+                                    color = SlateMuted
+                                )
+                            }
+                            Switch(
+                                checked = hdUpscale2x,
+                                onCheckedChange = { hdUpscale2x = it },
                                 colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = TealPrimary)
                             )
                         }

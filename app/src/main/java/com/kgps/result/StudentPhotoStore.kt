@@ -16,21 +16,24 @@ import kotlin.math.roundToInt
 
 /**
  * শিক্ষার্থীর পাসপোর্ট/প্রোফাইল ছবির লোকাল স্টোরেজ ও হালকা ক্যাশ।
- * - প্রতিটি শিক্ষার্থীর ছবি `filesDir/student_photos/<safeId>.jpg` হিসেবে সর্বোচ্চ 300px এবং
- *   কম্প্রেসড JPEG (76% মান, ~10–18 KB) আকারে সংরক্ষিত থাকে।
+ * - প্রোফাইল/ডিসপ্লে ও Drive সিঙ্কের ছবি `filesDir/student_photos/<safeId>.jpg` (সর্বোচ্চ 1080px, JPEG 82%)।
+ * - পুনরায় রিসাইজ ও ক্রপ করার জন্য মূল আনক্রপড মাস্টার ছবি `filesDir/student_photo_masters/<safeId>.jpg` (সর্বোচ্চ 1080px, JPEG 82%) হিসেবে আলাদাভাবে সংরক্ষিত থাকে।
  * - ছবি তথ্য ব্যাকআপ (JSON/sync_chunks) থেকে সম্পূর্ণ আলাদা রাখা হয় এবং পৃথকভাবে Drive-এ সিঙ্ক হয়।
  */
 object StudentPhotoStore {
     private const val DIR_NAME = "student_photos"
+    private const val MASTER_DIR_NAME = "student_photo_masters"
     private const val ARCHIVE_CACHE_DIR_NAME = "student_photo_archive_cache"
-    private const val MAX_PORTRAIT_PX = 640
-    private const val JPEG_QUALITY = 90
+    const val MAX_PORTRAIT_PX = 1080
+    const val JPEG_QUALITY = 82
+    const val MAX_MASTER_PX = 1080
+    const val MASTER_JPEG_QUALITY = 82
     private const val MAX_ARCHIVE_CACHE_FILES = 80
 
     private val _photoVersion = MutableStateFlow(0)
     val photoVersion: StateFlow<Int> = _photoVersion.asStateFlow()
 
-    private const val MAX_MEMORY_CACHE_BYTES = 12 * 1024 * 1024 // 12 MB max
+    private const val MAX_MEMORY_CACHE_BYTES = 16 * 1024 * 1024 // 16 MB max
 
     private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int {
@@ -56,13 +59,27 @@ object StudentPhotoStore {
             if (!exists()) mkdirs()
         }
 
+    fun masterPhotoDir(ctx: Context): File =
+        File(ctx.applicationContext.filesDir, MASTER_DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+
     fun photoFile(ctx: Context, studentId: String): File =
         File(photoDir(ctx), safeFileName(studentId))
+
+    fun masterPhotoFile(ctx: Context, studentId: String): File =
+        File(masterPhotoDir(ctx), safeFileName(studentId))
 
     fun hasPhoto(ctx: Context, studentId: String): Boolean {
         if (studentId.isBlank()) return false
         if (memoryCache.get(studentId) != null) return true
         val f = photoFile(ctx, studentId)
+        return f.exists() && f.length() > 0L
+    }
+
+    fun hasMasterPhoto(ctx: Context, studentId: String): Boolean {
+        if (studentId.isBlank()) return false
+        val f = masterPhotoFile(ctx, studentId)
         return f.exists() && f.length() > 0L
     }
 
@@ -129,6 +146,37 @@ object StudentPhotoStore {
         }.getOrNull()
     }
 
+    fun loadMasterPhotoBitmap(ctx: Context, studentId: String): Bitmap? {
+        if (studentId.isBlank()) return null
+        val f = masterPhotoFile(ctx, studentId)
+        if (!f.exists() || f.length() <= 0L) return null
+        return runCatching {
+            BitmapFactory.decodeFile(f.absolutePath)
+        }.getOrNull()?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+    }
+
+    fun saveMasterPhotoBitmap(ctx: Context, studentId: String, rawBitmap: Bitmap): Boolean {
+        if (studentId.isBlank() || rawBitmap.isRecycled || rawBitmap.width <= 0 || rawBitmap.height <= 0) {
+            return false
+        }
+        return try {
+            val scaled = downscaleForPortrait(rawBitmap, MAX_MASTER_PX)
+            val target = masterPhotoFile(ctx, studentId)
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            FileOutputStream(tmp).use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, MASTER_JPEG_QUALITY, out)
+            }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun savePhotoBitmap(ctx: Context, studentId: String, rawBitmap: Bitmap): Bitmap? {
         if (studentId.isBlank() || rawBitmap.isRecycled || rawBitmap.width <= 0 || rawBitmap.height <= 0) {
             return null
@@ -159,7 +207,10 @@ object StudentPhotoStore {
         memoryCache.remove(studentId)
         val deleted = runCatching {
             val f = photoFile(ctx, studentId)
-            if (f.exists()) f.delete() else false
+            val master = masterPhotoFile(ctx, studentId)
+            val d1 = if (f.exists()) f.delete() else false
+            if (master.exists()) master.delete()
+            d1
         }.getOrDefault(false)
         if (deleted) {
             _photoVersion.update { it + 1 }
@@ -174,6 +225,8 @@ object StudentPhotoStore {
         runCatching {
             val dir = photoDir(ctx)
             dir.listFiles()?.forEach { it.delete() }
+            val masterDir = masterPhotoDir(ctx)
+            masterDir.listFiles()?.forEach { it.delete() }
         }
         _photoVersion.update { it + 1 }
     }

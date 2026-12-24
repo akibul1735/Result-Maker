@@ -62,12 +62,16 @@ data class PassportEditSettings(
     val panX: Float = 0f,
     val panY: Float = 0f,
     val featherAmount: Float = 0.55f,
-    val brightness: Float = 0f
+    val brightness: Float = DEFAULT_BRIGHTNESS
 ) {
     fun resolvedBgColorInt(): Int? = when {
         !removeBg || bgColor.isOriginal -> null
         bgColor == PassportBgColor.CUSTOM -> customBgColorInt
         else -> bgColor.colorInt
+    }
+
+    companion object {
+        const val DEFAULT_BRIGHTNESS = 0.04f
     }
 }
 

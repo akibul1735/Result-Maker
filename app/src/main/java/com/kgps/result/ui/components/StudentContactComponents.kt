@@ -490,13 +490,21 @@ fun StudentPhotoManagerDialog(
         }
     }
     val currentBitmap = currentBitmapState.value
+    val hasMasterPhotoState = produceState(initialValue = false, studentId, photoVersion) {
+        value = withContext(Dispatchers.IO) {
+            StudentPhotoStore.hasMasterPhoto(context, studentId)
+        }
+    }
+    val hasMasterPhoto = hasMasterPhotoState.value
 
     var showCameraDialog by remember { mutableStateOf(false) }
     var showFullscreenPhoto by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     var pendingPassportBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingPassportIsExisting by remember { mutableStateOf(false) }
+    var pendingPassportShouldSaveMaster by remember { mutableStateOf(false) }
     var pendingManualCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingManualCropShouldSaveMaster by remember { mutableStateOf(false) }
     var pendingDeletePhoto by remember { mutableStateOf(false) }
 
     val loadUriForPassport: (Uri) -> Unit = { uri ->
@@ -504,7 +512,7 @@ fun StudentPhotoManagerDialog(
             val decoded = try {
                 withContext(Dispatchers.IO) {
                     try {
-                        VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = 1024)
+                        VisionImageOptimizer.decodeUriBitmap(context, uri, maxLongestSide = StudentPhotoStore.MAX_MASTER_PX)
                     } catch (_: Throwable) {
                         null
                     }
@@ -514,6 +522,7 @@ fun StudentPhotoManagerDialog(
             }
             if (decoded != null && !decoded.isRecycled && decoded.width > 0 && decoded.height > 0) {
                 pendingPassportIsExisting = false
+                pendingPassportShouldSaveMaster = true
                 pendingPassportBitmap = decoded
             } else {
                 onMessage("ছবি পড়া যায়নি — অন্য ছবি নির্বাচন করুন")
@@ -614,7 +623,8 @@ fun StudentPhotoManagerDialog(
                         )
                         Text(
                             text = if (hasPhoto) {
-                                "প্রোফাইল ছবি · ${photoSize.labelBn} · বড় করতে ছবিতে ট্যাপ করুন"
+                                val masterHint = if (hasMasterPhoto) " · ১০৮০px মাস্টার" else ""
+                                "${photoSize.labelBn}$masterHint · বড় করতে ছবিতে ট্যাপ করুন"
                             } else {
                                 "এখনো ছবি যুক্ত নেই · ${photoSize.labelBn}"
                             },
@@ -766,8 +776,20 @@ fun StudentPhotoManagerDialog(
                                 if (hasPhoto && currentBitmap != null) {
                                     OutlinedButton(
                                         onClick = {
-                                            pendingPassportIsExisting = true
-                                            pendingPassportBitmap = currentBitmap
+                                            scope.launch {
+                                                val master = withContext(Dispatchers.IO) {
+                                                    StudentPhotoStore.loadMasterPhotoBitmap(context, studentId)
+                                                }
+                                                if (master != null) {
+                                                    pendingPassportIsExisting = false
+                                                    pendingPassportShouldSaveMaster = false
+                                                    pendingPassportBitmap = master
+                                                } else {
+                                                    pendingPassportIsExisting = true
+                                                    pendingPassportShouldSaveMaster = false
+                                                    pendingPassportBitmap = currentBitmap
+                                                }
+                                            }
                                         },
                                         shape = RoundedCornerShape(10.dp),
                                         border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.55f)),
@@ -927,9 +949,13 @@ fun StudentPhotoManagerDialog(
             studentName = studentName,
             isExistingPhoto = pendingPassportIsExisting,
             onApply = { finalBmp ->
+                val saveMaster = pendingPassportShouldSaveMaster
                 scope.launch {
                     val saved = withContext(Dispatchers.IO) {
                         try {
+                            if (saveMaster) {
+                                StudentPhotoStore.saveMasterPhotoBitmap(context, studentId, rawBmp)
+                            }
                             StudentPhotoStore.savePhotoBitmap(context, studentId, finalBmp)
                         } catch (_: Throwable) {
                             null
@@ -940,14 +966,20 @@ fun StudentPhotoManagerDialog(
                     } else {
                         onMessage("ছবি সংরক্ষণ করা যায়নি")
                     }
+                    pendingPassportShouldSaveMaster = false
                     pendingPassportBitmap = null
                 }
             },
             onOpenManualCrop = {
+                pendingManualCropShouldSaveMaster = pendingPassportShouldSaveMaster
                 pendingManualCropBitmap = rawBmp
+                pendingPassportShouldSaveMaster = false
                 pendingPassportBitmap = null
             },
-            onDismiss = { pendingPassportBitmap = null }
+            onDismiss = {
+                pendingPassportShouldSaveMaster = false
+                pendingPassportBitmap = null
+            }
         )
     }
 
@@ -960,9 +992,13 @@ fun StudentPhotoManagerDialog(
             titleOverride = "শিক্ষার্থীর ছবি ক্রপ ও সাজান",
             onRestoreOriginal = {},
             onApplyQuadEdit = { rotate90Steps, straightenDeg, cropQuad, filterMode ->
+                val saveMaster = pendingManualCropShouldSaveMaster
                 scope.launch {
                     val saved = withContext(Dispatchers.IO) {
                         try {
+                            if (saveMaster) {
+                                StudentPhotoStore.saveMasterPhotoBitmap(context, studentId, rawBmp)
+                            }
                             val transformed = VisionImageOptimizer.transformQuadBitmap(
                                 src = rawBmp,
                                 rotate90Steps = rotate90Steps,
@@ -984,10 +1020,14 @@ fun StudentPhotoManagerDialog(
                     } else {
                         onMessage("ছবি সংরক্ষণ করা যায়নি")
                     }
+                    pendingManualCropShouldSaveMaster = false
                     pendingManualCropBitmap = null
                 }
             },
-            onDismiss = { pendingManualCropBitmap = null }
+            onDismiss = {
+                pendingManualCropShouldSaveMaster = false
+                pendingManualCropBitmap = null
+            }
         )
     }
 }

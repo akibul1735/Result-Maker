@@ -64,6 +64,7 @@ data class PassportExportSpec(
     val maxSizeKb: Int? = null,
     val format: PassportExportFormat = PassportExportFormat.JPEG,
     val enhanceLight: Boolean = true,
+    val hdUpscale2x: Boolean = false,
     val customWidthPx: Int? = null,
     val customHeightPx: Int? = null,
     val resizeFitMode: PassportResizeFitMode = PassportResizeFitMode.CROP_FILL
@@ -110,6 +111,7 @@ object PassportPhotoExporter {
 
     const val MIN_CUSTOM_PX = 32
     const val MAX_CUSTOM_PX = 4096
+    const val MAX_HD_UPSCALE_PX = 2160
 
     fun pixelDimensions(spec: PassportExportSpec): Pair<Int, Int> {
         val cw = spec.customWidthPx
@@ -267,13 +269,13 @@ object PassportPhotoExporter {
                 val bg = (tempG[yt + x] + tempG[idx] * 2 + tempG[yb + x]) shr 2
                 val bb = (tempB[yt + x] + tempB[idx] * 2 + tempB[yb + x]) shr 2
 
-                // Threshold avoids amplifying flat-background JPEG noise
+                // Edge-preserving: gently smooth flat-area JPEG speckles while sharpening real edges
                 val dr = r - br
                 val dg = g - bg
                 val db = b - bb
-                val sr = if (abs(dr) >= 3) r + dr * s else r.toFloat()
-                val sg = if (abs(dg) >= 3) g + dg * s else g.toFloat()
-                val sb = if (abs(db) >= 3) b + db * s else b.toFloat()
+                val sr = if (abs(dr) >= 3) r + dr * s else r - dr * 0.28f
+                val sg = if (abs(dg) >= 3) g + dg * s else g - dg * 0.28f
+                val sb = if (abs(db) >= 3) b + db * s else b - db * 0.28f
 
                 // Gentle midtone/shadow lift so printed faces look bright and clear
                 val luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
@@ -286,6 +288,111 @@ object PassportPhotoExporter {
             }
         }
         return out
+    }
+
+    /**
+     * Pure-Kotlin bilinear upscaler for clean offline 2× enlargement without altering facial identity.
+     */
+    internal fun upscalePixelsBilinear(
+        pixels: IntArray,
+        srcW: Int,
+        srcH: Int,
+        dstW: Int,
+        dstH: Int
+    ): IntArray {
+        if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0 || pixels.size < srcW * srcH) {
+            return pixels
+        }
+        if (srcW == dstW && srcH == dstH) return pixels.copyOf()
+        val out = IntArray(dstW * dstH)
+        val xRatio = if (dstW > 1) (srcW - 1).toFloat() / (dstW - 1).toFloat() else 0f
+        val yRatio = if (dstH > 1) (srcH - 1).toFloat() / (dstH - 1).toFloat() else 0f
+
+        for (y in 0 until dstH) {
+            val gy = y * yRatio
+            val y0 = gy.toInt().coerceIn(0, srcH - 1)
+            val y1 = (y0 + 1).coerceAtMost(srcH - 1)
+            val fy = gy - y0
+            val fyInv = 1f - fy
+            val row0 = y0 * srcW
+            val row1 = y1 * srcW
+            val dstRow = y * dstW
+            for (x in 0 until dstW) {
+                val gx = x * xRatio
+                val x0 = gx.toInt().coerceIn(0, srcW - 1)
+                val x1 = (x0 + 1).coerceAtMost(srcW - 1)
+                val fx = gx - x0
+                val fxInv = 1f - fx
+
+                val w00 = fxInv * fyInv
+                val w10 = fx * fyInv
+                val w01 = fxInv * fy
+                val w11 = fx * fy
+
+                val p00 = pixels[row0 + x0]
+                val p10 = pixels[row0 + x1]
+                val p01 = pixels[row1 + x0]
+                val p11 = pixels[row1 + x1]
+
+                val a = (((p00 ushr 24) and 0xFF) * w00 + ((p10 ushr 24) and 0xFF) * w10 +
+                    ((p01 ushr 24) and 0xFF) * w01 + ((p11 ushr 24) and 0xFF) * w11).roundToInt().coerceIn(0, 255)
+                val r = (((p00 shr 16) and 0xFF) * w00 + ((p10 shr 16) and 0xFF) * w10 +
+                    ((p01 shr 16) and 0xFF) * w01 + ((p11 shr 16) and 0xFF) * w11).roundToInt().coerceIn(0, 255)
+                val g = (((p00 shr 8) and 0xFF) * w00 + ((p10 shr 8) and 0xFF) * w10 +
+                    ((p01 shr 8) and 0xFF) * w01 + ((p11 shr 8) and 0xFF) * w11).roundToInt().coerceIn(0, 255)
+                val b = ((p00 and 0xFF) * w00 + (p10 and 0xFF) * w10 +
+                    (p01 and 0xFF) * w01 + (p11 and 0xFF) * w11).roundToInt().coerceIn(0, 255)
+
+                out[dstRow + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return out
+    }
+
+    /**
+     * Clean offline 2× upscale + edge-aware clarity enhancement (capped at maxOutputSide to stay OOM-safe).
+     */
+    fun upscaleAndEnhanceBitmap(
+        source: Bitmap,
+        scaleFactor: Int = 2,
+        maxOutputSide: Int = MAX_HD_UPSCALE_PX,
+        sharpenAmount: Float = 0.48f,
+        clarityLift: Float = 0.03f
+    ): Bitmap {
+        val safeSrc = toSoftwareBitmap(source)
+        val srcW = safeSrc.width
+        val srcH = safeSrc.height
+        if (srcW <= 0 || srcH <= 0) return safeSrc
+        val longest = maxOf(srcW, srcH)
+        val rawScale = scaleFactor.coerceIn(1, 2).toFloat()
+        val cappedScale = if (longest * rawScale > maxOutputSide) {
+            (maxOutputSide.toFloat() / longest.toFloat()).coerceAtLeast(1f)
+        } else {
+            rawScale
+        }
+        val dstW = (srcW * cappedScale).roundToInt().coerceAtLeast(srcW)
+        val dstH = (srcH * cappedScale).roundToInt().coerceAtLeast(srcH)
+        return try {
+            val srcPixels = IntArray(srcW * srcH)
+            safeSrc.getPixels(srcPixels, 0, srcW, 0, 0, srcW, srcH)
+            val enlarged = if (dstW > srcW || dstH > srcH) {
+                upscalePixelsBilinear(srcPixels, srcW, srcH, dstW, dstH)
+            } else {
+                srcPixels
+            }
+            val enhanced = enhancePortraitPixels(
+                pixels = enlarged,
+                width = dstW,
+                height = dstH,
+                sharpenAmount = sharpenAmount,
+                clarityLift = clarityLift
+            )
+            Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888).apply {
+                setPixels(enhanced, 0, dstW, 0, 0, dstW, dstH)
+            }
+        } catch (_: Throwable) {
+            safeSrc
+        }
     }
 
     /**
@@ -326,16 +433,28 @@ object PassportPhotoExporter {
 
     fun renderExportBitmap(source: Bitmap, spec: PassportExportSpec): Bitmap {
         val (targetW, targetH) = pixelDimensions(spec)
+        val needsAutoUpscale = (targetW > source.width || targetH > source.height) && spec.enhanceLight
+        val preparedSource = if (spec.hdUpscale2x || needsAutoUpscale) {
+            upscaleAndEnhanceBitmap(
+                source = source,
+                scaleFactor = 2,
+                maxOutputSide = MAX_HD_UPSCALE_PX,
+                sharpenAmount = if (spec.hdUpscale2x) 0.52f else 0.44f,
+                clarityLift = if (spec.enhanceLight) 0.032f else 0f
+            )
+        } else {
+            source
+        }
         val scaled = if (spec.isCustomPixelSize) {
             when (spec.resizeFitMode) {
-                PassportResizeFitMode.CROP_FILL -> scaleCenterTopCrop(source, targetW, targetH)
-                PassportResizeFitMode.FIT_WHITE_PAD -> scaleFitWithWhitePad(source, targetW, targetH)
-                PassportResizeFitMode.STRETCH -> scaleStretch(source, targetW, targetH)
+                PassportResizeFitMode.CROP_FILL -> scaleCenterTopCrop(preparedSource, targetW, targetH)
+                PassportResizeFitMode.FIT_WHITE_PAD -> scaleFitWithWhitePad(preparedSource, targetW, targetH)
+                PassportResizeFitMode.STRETCH -> scaleStretch(preparedSource, targetW, targetH)
             }
         } else {
-            scaleCenterTopCrop(source, targetW, targetH)
+            scaleCenterTopCrop(preparedSource, targetW, targetH)
         }
-        if (!spec.enhanceLight) return scaled
+        if (!spec.enhanceLight && !spec.hdUpscale2x) return scaled
         return try {
             val safeBmp = if (scaled.config == Bitmap.Config.ARGB_8888 && scaled.isMutable) {
                 scaled
@@ -346,7 +465,14 @@ object PassportPhotoExporter {
             val h = safeBmp.height
             val pixels = IntArray(w * h)
             safeBmp.getPixels(pixels, 0, w, 0, 0, w, h)
-            val enhanced = enhancePortraitPixels(pixels, w, h)
+            val alreadyEnhanced = spec.hdUpscale2x || needsAutoUpscale
+            val enhanced = enhancePortraitPixels(
+                pixels = pixels,
+                width = w,
+                height = h,
+                sharpenAmount = if (alreadyEnhanced) 0.22f else 0.42f,
+                clarityLift = if (alreadyEnhanced) 0.0f else 0.035f
+            )
             safeBmp.setPixels(enhanced, 0, w, 0, 0, w, h)
             safeBmp
         } catch (_: Throwable) {

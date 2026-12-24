@@ -348,4 +348,61 @@ class PassportPhotoAndBatchExporterTest {
         assertEquals("Photo_তানভীর_300x80px_12kb.jpg", fileName)
         assertTrue(exporter.KB_LIMIT_PRESETS.contains(60))
     }
+
+    @Test
+    fun master1080DefaultsBrightnessLevel4AndCleanUpscaleWork() {
+        // Default brightness is level 4 (4% = 0.04f)
+        assertEquals(0.04f, PassportEditSettings.DEFAULT_BRIGHTNESS, 0.0001f)
+        assertEquals(0.04f, PassportEditSettings().brightness, 0.0001f)
+
+        // Storage constants follow 1080px / 82% JPEG spec
+        assertEquals(1080, StudentPhotoStore.MAX_PORTRAIT_PX)
+        assertEquals(1080, StudentPhotoStore.MAX_MASTER_PX)
+        assertEquals(82, StudentPhotoStore.JPEG_QUALITY)
+        assertEquals(82, StudentPhotoStore.MASTER_JPEG_QUALITY)
+
+        // High-res save dimensions preserve exact passport aspect ratios
+        val s35 = com.kgps.result.photo.PassportPhotoSize.MM_35X45
+        val s45 = com.kgps.result.photo.PassportPhotoSize.MM_45X55
+        assertEquals(840, s35.saveWidth)
+        assertEquals(1080, s35.saveHeight)
+        assertEquals(s35.aspect, s35.saveWidth.toFloat() / s35.saveHeight.toFloat(), 0.0005f)
+        assertEquals(s45.aspect, s45.saveWidth.toFloat() / s45.saveHeight.toFloat(), 0.0005f)
+        assertTrue(kotlin.math.max(s45.saveWidth, s45.saveHeight) <= 1080)
+
+        // Bilinear 2x upscaler doubles dimensions and interpolates smoothly
+        val black = (0xFF shl 24)
+        val white = (0xFF shl 24) or (255 shl 16) or (255 shl 8) or 255
+        val small = intArrayOf(
+            black, white,
+            black, white
+        )
+        val upscaled = com.kgps.result.photo.PassportPhotoExporter.upscalePixelsBilinear(
+            pixels = small,
+            srcW = 2,
+            srcH = 2,
+            dstW = 4,
+            dstH = 4
+        )
+        assertEquals(16, upscaled.size)
+        val leftR = (upscaled[0] shr 16) and 0xFF
+        val midR = (upscaled[1] shr 16) and 0xFF
+        val rightR = (upscaled[3] shr 16) and 0xFF
+        assertEquals(0, leftR)
+        assertEquals(255, rightR)
+        assertTrue("Expected smooth midpoint between 0 and 255, got $midR", midR in 70..100)
+
+        // Edge-preserving enhancer softens isolated 2-step speckle on flat bright surface (no amplification)
+        val flat = IntArray(8 * 8) { (0xFF shl 24) or (240 shl 16) or (240 shl 8) or 240 }
+        flat[4 * 8 + 4] = (0xFF shl 24) or (242 shl 16) or (242 shl 8) or 242
+        val smoothed = com.kgps.result.photo.PassportPhotoExporter.enhancePortraitPixels(
+            pixels = flat,
+            width = 8,
+            height = 8,
+            sharpenAmount = 0.5f,
+            clarityLift = 0f
+        )
+        val speckleR = (smoothed[4 * 8 + 4] shr 16) and 0xFF
+        assertTrue("Expected speckle <= 242 (not amplified), got $speckleR", speckleR <= 242)
+    }
 }

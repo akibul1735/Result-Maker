@@ -165,7 +165,9 @@ enum class PassportPhotoSize(
     val subtitleBn: String,
     val aspect: Float,
     val outputWidth: Int,
-    val outputHeight: Int
+    val outputHeight: Int,
+    val saveWidth: Int,
+    val saveHeight: Int
 ) {
     MM_35X45(
         id = "35x45",
@@ -173,7 +175,9 @@ enum class PassportPhotoSize(
         subtitleBn = "স্কুল আইডি ও ভিসা স্ট্যান্ডার্ড (৭:৯)",
         aspect = 35f / 45f,
         outputWidth = 420,
-        outputHeight = 540
+        outputHeight = 540,
+        saveWidth = 840,
+        saveHeight = 1080
     ),
     MM_45X55(
         id = "45x55",
@@ -181,7 +185,9 @@ enum class PassportPhotoSize(
         subtitleBn = "বাংলাদেশ পাসপোর্ট স্ট্যান্ডার্ড (৯:১১)",
         aspect = 45f / 55f,
         outputWidth = 450,
-        outputHeight = 550
+        outputHeight = 550,
+        saveWidth = 882,
+        saveHeight = 1078
     );
 
     companion object {

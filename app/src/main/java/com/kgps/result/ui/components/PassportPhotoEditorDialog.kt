@@ -158,7 +158,8 @@ fun PassportPhotoEditorDialog(
                     autoStraighten = false,
                     removeBg = false,
                     bgColor = PassportBgColor.ORIGINAL,
-                    smartEnhance = false
+                    smartEnhance = false,
+                    brightness = 0f
                 )
             } else {
                 PassportEditSettings()
@@ -1162,7 +1163,8 @@ fun PassportPhotoEditorDialog(
                                         autoStraighten = false,
                                         removeBg = false,
                                         bgColor = PassportBgColor.ORIGINAL,
-                                        smartEnhance = false
+                                        smartEnhance = false,
+                                        brightness = 0f
                                     )
                                 } else {
                                     val res = prepared
@@ -1218,8 +1220,8 @@ fun PassportPhotoEditorDialog(
                                                 PassportPhotoEngine.renderPassportBitmap(
                                                     source = src,
                                                     settings = settings,
-                                                    outputWidth = photoSize.outputWidth,
-                                                    outputHeight = photoSize.outputHeight,
+                                                    outputWidth = photoSize.saveWidth,
+                                                    outputHeight = photoSize.saveHeight,
                                                     preCompositedBase = compositedBase,
                                                     skipSharpen = false
                                                 )
