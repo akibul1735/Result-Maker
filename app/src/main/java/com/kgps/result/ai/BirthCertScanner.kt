@@ -10,8 +10,14 @@ import com.kgps.result.Repo
 import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentProfileHelper
+import com.kgps.result.X_KEY_ACADEMIC_YEAR
 import com.kgps.result.X_KEY_ADMISSION_DATE
+import com.kgps.result.X_KEY_BRN
+import com.kgps.result.X_KEY_DOB
+import com.kgps.result.X_KEY_GENDER
+import com.kgps.result.X_KEY_MOTHER
 import com.kgps.result.X_KEY_PROMO_STATUS
+import com.kgps.result.X_KEY_STUDENT_CODE
 import com.kgps.result.bn
 import com.kgps.result.createEmptyStudent
 import com.kgps.result.fromBn
@@ -29,7 +35,9 @@ data class BirthCertManualExtras(
     val isSpecialNeeds: Boolean = false,
     val prePrimaryTier: PrePrimaryAgeTier? = null,
     val promoStatus: String = "",
-    val admissionDate: String = ""
+    val admissionDate: String = "",
+    val academicYear: String = "",
+    val studentCode: String = ""
 )
 
 enum class BirthCertFormat(val labelBn: String) {
@@ -1044,35 +1052,49 @@ object BirthCertPostProcessor {
             }
         }
 
-        // Order matters: Bengali fields created BEFORE English fields so TestimonialModels keyword lookup
-        // matches "মাতার নাম" before "মাতার নাম (ইংরেজি)".
-        putIfNotBlank(
+        fun putBuiltInOrExisting(
+            value: String,
+            directKey: String,
+            canonicalLabel: String,
+            keywords: List<String>
+        ) {
+            val cleanVal = value.trim()
+            if (cleanVal.isBlank()) return
+            val existingCfKey = findExistingFieldKey(
+                settings.copy(customFields = workingFields),
+                canonicalLabel,
+                englishField = false,
+                keywords = keywords
+            )
+            // Always prefer built-in main key when no legacy custom field exists (never auto-create custom field)
+            val key = existingCfKey ?: directKey
+            nextX[key] = cleanVal
+        }
+
+        // Essential built-in main fields (never auto-created as custom fields)
+        putBuiltInOrExisting(
             value = extracted.motherBn,
+            directKey = X_KEY_MOTHER,
             canonicalLabel = "মাতার নাম",
-            englishField = false,
-            keywords = listOf("মাতা", "মায়ের", "mother"),
-            preferredKeySeed = "mother_name"
+            keywords = listOf("মাতা", "মায়ের", "mother")
         )
-        putIfNotBlank(
+        putBuiltInOrExisting(
             value = extracted.dob,
+            directKey = X_KEY_DOB,
             canonicalLabel = "জন্মতারিখ",
-            englishField = false,
-            keywords = listOf("জন্মতারিখ", "জন্ম তারিখ", "dob", "birth"),
-            preferredKeySeed = "dob"
+            keywords = listOf("জন্মতারিখ", "জন্ম তারিখ", "dob", "birth")
         )
-        putIfNotBlank(
+        putBuiltInOrExisting(
             value = extracted.birthRegNo,
+            directKey = X_KEY_BRN,
             canonicalLabel = "জন্ম নিবন্ধন নম্বর",
-            englishField = false,
-            keywords = listOf("নিবন্ধন", "registration", "brn"),
-            preferredKeySeed = "birth_reg_no"
+            keywords = listOf("নিবন্ধন", "registration", "brn")
         )
-        putIfNotBlank(
+        putBuiltInOrExisting(
             value = extracted.sex,
+            directKey = X_KEY_GENDER,
             canonicalLabel = "লিঙ্গ",
-            englishField = false,
-            keywords = listOf("লিঙ্গ", "sex", "gender"),
-            preferredKeySeed = "gender"
+            keywords = listOf("লিঙ্গ", "sex", "gender")
         )
         putIfNotBlank(
             value = extracted.birthPlaceBn.ifBlank { extracted.birthPlaceEn },
@@ -1148,11 +1170,17 @@ object BirthCertPostProcessor {
             finalStudent = StudentProfileHelper.withPrePrimaryTier(finalStudent, extras.prePrimaryTier)
         }
         val cleanPromo = extras.promoStatus.trim().uppercase()
-        val cleanAdmDate = extras.admissionDate.trim()
-        if (cleanPromo.isNotEmpty() || cleanAdmDate.isNotEmpty()) {
+        val cleanAdmDate = extras.admissionDate.trim().ifBlank {
+            if (existingTarget == null) StudentProfileHelper.todayDateBn() else ""
+        }
+        val cleanYear = extras.academicYear.trim()
+        val cleanStudentCode = extras.studentCode.trim()
+        if (cleanPromo.isNotEmpty() || cleanAdmDate.isNotEmpty() || cleanYear.isNotEmpty() || cleanStudentCode.isNotEmpty()) {
             val extraX = finalStudent.x.toMutableMap()
             if (cleanPromo.isNotEmpty()) extraX[X_KEY_PROMO_STATUS] = cleanPromo
             if (cleanAdmDate.isNotEmpty()) extraX[X_KEY_ADMISSION_DATE] = cleanAdmDate
+            if (cleanYear.isNotEmpty()) extraX[X_KEY_ACADEMIC_YEAR] = cleanYear
+            if (cleanStudentCode.isNotEmpty()) extraX[X_KEY_STUDENT_CODE] = cleanStudentCode
             finalStudent = finalStudent.copy(x = extraX)
         }
 

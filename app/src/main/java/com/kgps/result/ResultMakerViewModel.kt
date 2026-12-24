@@ -3484,6 +3484,66 @@ class ResultMakerViewModel(
         }
     }
 
+    fun recoverOrphanKeyToMotherName(sourceKey: String) {
+        if (!ensureYearUnlockedForEdit()) return
+        val school = activeSchool.value ?: return
+        if (!school.isAdmin(currentUserId)) {
+            showMessage("তথ্য পুনরুদ্ধারের অনুমতি শুধুমাত্র অ্যাডমিনের")
+            return
+        }
+        val cleanKey = sourceKey.trim()
+        if (cleanKey.isEmpty()) return
+        val prevList = students.value
+        var recoveredCount = 0
+        val nextList = prevList.map { st ->
+            val orphanVal = st.x[cleanKey]?.trim().orEmpty()
+            if (orphanVal.isEmpty()) {
+                st
+            } else {
+                recoveredCount++
+                val nextX = st.x.toMutableMap()
+                if (nextX[X_KEY_MOTHER].isNullOrBlank()) {
+                    nextX[X_KEY_MOTHER] = orphanVal
+                }
+                nextX.remove(cleanKey)
+                st.copy(x = nextX)
+            }
+        }
+        if (recoveredCount == 0) {
+            showMessage("এই ফিল্ডে পুনরুদ্ধারের মতো কোনো তথ্য পাওয়া যায়নি")
+            return
+        }
+        viewModelScope.launch {
+            cloudRepo.syncBatchStudents(school.id, prevList, nextList, deleteRemoved = false)
+                .onSuccess {
+                    showMessage("মোট ${bn(recoveredCount.toString())} জন শিক্ষার্থীর মাতার নাম স্থায়ীভাবে পুনরুদ্ধার হয়েছে")
+                }
+                .onFailure { e ->
+                    showMessage(friendlyFirestoreErrorMessage(e))
+                }
+        }
+    }
+
+    fun restoreOrphanKeyAsCustomField(sourceKey: String, label: String) {
+        if (!ensureYearUnlockedForEdit()) return
+        val school = activeSchool.value ?: return
+        if (!school.isAdmin(currentUserId)) {
+            showMessage("কাস্টম ফিল্ড ফিরিয়ে আনার অনুমতি শুধুমাত্র অ্যাডমিনের")
+            return
+        }
+        val cleanKey = sourceKey.trim()
+        val cleanLabel = label.trim().ifBlank { cleanKey }
+        if (cleanKey.isEmpty()) return
+        val existing = settings.value.customFields
+        if (existing.any { it.key == cleanKey }) {
+            showMessage("এই ফিল্ড ইতিমধ্যে তালিকায় আছে")
+            return
+        }
+        val next = settings.value.copy(customFields = existing + CustomFieldDef(cleanKey, cleanLabel))
+        updateSettings(next)
+        showMessage("\"$cleanLabel\" ফিল্ড ও এর সংরক্ষিত তথ্য ফিরিয়ে আনা হয়েছে")
+    }
+
     fun addCustomClass(
         nameBn: String,
         shortBn: String = "",

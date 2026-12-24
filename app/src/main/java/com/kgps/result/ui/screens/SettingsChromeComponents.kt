@@ -112,6 +112,7 @@ internal enum class SettingsChromePage(
     REPORTS_MENU("রিপোর্ট, প্রিন্ট ও ফর্ম"),
     MARK_PRECISION("নম্বর ও ফলাফলের দশমিক ঘর", "mark_precision"),
     PASSPORT_PHOTO_SIZE("পাসপোর্ট ছবির সাইজ", "passport_photo_size"),
+    STUDENT_ID_FORMAT("শিক্ষার্থী আইডি কম্বিনেশন", "student_id_format"),
     LOGO("প্রাথমিক শিক্ষা অধিদপ্তর লোগো", "logo"),
     CUSTOM_FIELDS("কাস্টম ডাটাবেস ফিল্ড", "custom_fields"),
     BACKUP("অটো ব্যাকআপ ও সিঙ্ক", "backup"),
@@ -158,6 +159,7 @@ internal fun chromePageStackForFocus(
         "reports", "reports_menu" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU)
         "mark_precision" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.MARK_PRECISION)
         "passport_photo_size" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.PASSPORT_PHOTO_SIZE)
+        "student_id_format" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.STUDENT_ID_FORMAT)
         "logo" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.LOGO)
         "custom_fields" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.CUSTOM_FIELDS)
         "backup" -> listOf(SettingsChromePage.ROOT, SettingsChromePage.BACKUP)

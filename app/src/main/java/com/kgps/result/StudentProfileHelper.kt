@@ -51,6 +51,7 @@ enum class PrePrimaryAgeTier(val id: String, val labelBn: String, val shortBn: S
 fun isStudentProfileXKey(key: String): Boolean =
     key == X_KEY_FATHER || key == X_KEY_MOTHER || key == X_KEY_DOB || key == X_KEY_EMAIL ||
         key == X_KEY_GENDER || key == X_KEY_PRE_AGE ||
+        key == X_KEY_BRN || key == X_KEY_STUDENT_CODE || key == X_KEY_ACADEMIC_YEAR ||
         key == "SEX" || key == "sex" || key == "gender" || key == "লিঙ্গ" ||
         key == "PRE_TIER" || key == "pre_age"
 
@@ -116,6 +117,43 @@ object StudentProfileHelper {
     private val DOB_KEYWORDS = listOf("জন্মতারিখ", "জন্ম তারিখ", "dob", "birth date", "date of birth")
     private val EMAIL_KEYWORDS = listOf("ইমেইল", "ই-মেইল", "email", "e-mail", "mail")
     private val GENDER_KEYWORDS = listOf("লিঙ্গ", "জেন্ডার", "ধরন", "gender", "sex")
+    private val BRN_KEYWORDS = listOf("জন্ম নিবন্ধন", "জন্মনিবন্ধন", "নিবন্ধন নম্বর", "নিবন্ধন নং", "birth reg", "birth_reg", "brn", "registration no", "registration number")
+    private val ADMISSION_DATE_KEYWORDS = listOf("ভর্তির তারিখ", "ভর্তি তারিখ", "admission date", "admission_date", "adm_date")
+    private val STUDENT_CODE_KEYWORDS = listOf("শিক্ষার্থী আইডি", "শিক্ষার্থীর আইডি", "স্টুডেন্ট আইডি", "student id", "student_id", "stu_id")
+    private val ACADEMIC_YEAR_KEYWORDS = listOf("শিক্ষাবর্ষ", "academic year", "academic_year", "acad_year")
+
+    // Exact keys produced by Repo.makeCustomFieldKey() for common Bengali mother-name labels
+    private val LEGACY_MOTHER_HASH_KEYS = setOf(
+        "cf_nxhhoe",   // মাতার নাম
+        "cf_b57b7i",   // মায়ের নাম
+        "cf_15sy6og",  // মায়ের নাম
+        "cf_19fbsa",   // মাতা
+        "cf_1p74",     // মা
+        "cf_134779i",  // মাতার
+        "cf_53hdfq",   // মায়ের
+        "cf_1348f88",  // মায়ের
+        "cf_1fmumlv",  // মাতার নাম (বাংলা)
+        "cf_vixq4l",   // মাতার নামঃ
+        "cf_vixoak",   // মাতার নাম:
+        "cf_qrim4l",   // মায়ের নাম (বাংলা)
+        "cf_1a8hl0z",  // মায়ের নাম (বাংলা)
+        "cf_hdetdf",   // মায়ের নামঃ
+        "cf_1pcuhfp",  // মায়ের নামঃ
+        "cf_lnktsn"    // মাতার নাম(বাংলা)
+    )
+
+    fun isLegacyMotherHashKey(key: String): Boolean {
+        val low = key.trim().lowercase()
+        val base = low.replace(Regex("_\\d+$"), "")
+        return base in LEGACY_MOTHER_HASH_KEYS
+    }
+
+    data class OrphanCustomFieldSummary(
+        val key: String,
+        val count: Int,
+        val samples: List<String>,
+        val looksLikeMotherName: Boolean
+    )
 
     private fun isEnglishVariantLabelOrKey(raw: String): Boolean {
         val low = raw.trim().lowercase()
@@ -206,6 +244,9 @@ object StudentProfileHelper {
         )
     }
 
+    fun todayDateBn(nowMillis: Long = System.currentTimeMillis()): String =
+        todayLocalDate(nowMillis).toBnDdMmYyyy()
+
     fun utcPickerMillisToDate(utcMillis: Long): SimpleCalendarDate {
         val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
         cal.timeInMillis = utcMillis
@@ -272,11 +313,16 @@ object StudentProfileHelper {
      * in the custom-fields list inside Details.
      */
     fun isHandledProfileCustomField(cf: CustomFieldDef): Boolean {
+        if (isLegacyMotherHashKey(cf.key)) return true
         val combined = "${cf.label} ${cf.key}".lowercase()
         if (isEnglishVariantLabelOrKey(combined)) return false
         return FATHER_KEYWORDS.any { combined.contains(it) } ||
             MOTHER_KEYWORDS.any { combined.contains(it) } ||
             (!isNonDobBirthField(combined) && DOB_KEYWORDS.any { combined.contains(it) }) ||
+            BRN_KEYWORDS.any { combined.contains(it) } ||
+            ADMISSION_DATE_KEYWORDS.any { combined.contains(it) } ||
+            STUDENT_CODE_KEYWORDS.any { combined.contains(it) } ||
+            ACADEMIC_YEAR_KEYWORDS.any { combined.contains(it) } ||
             EMAIL_KEYWORDS.any { combined.contains(it) } ||
             GENDER_KEYWORDS.any { combined.contains(it) }
     }
@@ -347,8 +393,50 @@ object StudentProfileHelper {
         return resolveCustomOrXByKeywords(student, settings, X_KEY_FATHER, FATHER_KEYWORDS)
     }
 
-    fun resolveMotherName(student: Student, settings: Settings): String =
-        resolveCustomOrXByKeywords(student, settings, X_KEY_MOTHER, MOTHER_KEYWORDS)
+    fun resolveMotherName(student: Student, settings: Settings): String {
+        val found = resolveCustomOrXByKeywords(student, settings, X_KEY_MOTHER, MOTHER_KEYWORDS)
+        if (found.isNotEmpty()) return found
+        student.x.entries.forEach { (k, v) ->
+            if (isLegacyMotherHashKey(k) && v.trim().isNotEmpty()) {
+                return v.trim()
+            }
+        }
+        return ""
+    }
+
+    fun findOrphanCustomFieldSummaries(
+        students: List<Student>,
+        settings: Settings
+    ): List<OrphanCustomFieldSummary> {
+        val registeredKeys = settings.customFields.map { it.key }.toSet()
+        val textKeySet = Repo.TEXT_KEYS.toSet()
+        val bucket = linkedMapOf<String, MutableList<String>>()
+        students.forEach { st ->
+            st.x.entries.forEach { (k, rawVal) ->
+                val v = rawVal.trim()
+                if (v.isEmpty()) return@forEach
+                if (k in registeredKeys || k in textKeySet) return@forEach
+                if (k == X_KEY_SPECIAL_NEEDS) return@forEach
+                if (isStudentProfileXKey(k) || isPromoOrInternalXKey(k) || isSystemAuditXKey(k) || isAbsentXKey(k)) {
+                    return@forEach
+                }
+                bucket.getOrPut(k) { mutableListOf() }.add(v)
+            }
+        }
+        return bucket.entries
+            .map { (k, vals) ->
+                val low = k.lowercase()
+                val looksMother = isLegacyMotherHashKey(k) ||
+                    (!isEnglishVariantLabelOrKey(low) && MOTHER_KEYWORDS.any { low.contains(it) })
+                OrphanCustomFieldSummary(
+                    key = k,
+                    count = vals.size,
+                    samples = vals.distinct().take(3),
+                    looksLikeMotherName = looksMother
+                )
+            }
+            .sortedWith(compareByDescending<OrphanCustomFieldSummary> { it.looksLikeMotherName }.thenByDescending { it.count })
+    }
 
     fun resolveDob(student: Student, settings: Settings): String =
         resolveCustomOrXByKeywords(
@@ -361,6 +449,18 @@ object StudentProfileHelper {
 
     fun resolveEmail(student: Student, settings: Settings): String =
         resolveCustomOrXByKeywords(student, settings, X_KEY_EMAIL, EMAIL_KEYWORDS)
+
+    fun resolveBirthRegNo(student: Student, settings: Settings): String =
+        resolveCustomOrXByKeywords(student, settings, X_KEY_BRN, BRN_KEYWORDS)
+
+    fun resolveAdmissionDate(student: Student): String =
+        student.x[X_KEY_ADMISSION_DATE]?.trim().orEmpty()
+
+    fun resolveStudentCode(student: Student): String =
+        student.x[X_KEY_STUDENT_CODE]?.trim().orEmpty()
+
+    fun resolveAcademicYear(student: Student, settings: Settings): String =
+        student.x[X_KEY_ACADEMIC_YEAR]?.trim()?.takeIf { it.isNotEmpty() } ?: settings.year
 
     private fun resolveCustomOrXWriteKey(
         student: Student,
@@ -418,11 +518,13 @@ object StudentProfileHelper {
         if (value.isBlank()) {
             nextX.remove(targetKey)
             nextX.remove(X_KEY_MOTHER)
+            nextX.keys.filter { isLegacyMotherHashKey(it) }.forEach { nextX.remove(it) }
         } else {
             nextX[targetKey] = value
             if (matchedCustom != null) {
                 nextX.remove(X_KEY_MOTHER)
             }
+            nextX.keys.filter { it != targetKey && isLegacyMotherHashKey(it) }.forEach { nextX.remove(it) }
         }
         return student.copy(x = nextX)
     }
@@ -456,6 +558,44 @@ object StudentProfileHelper {
                 nextX.remove(X_KEY_EMAIL)
             }
         }
+        return student.copy(x = nextX)
+    }
+
+    fun withBirthRegNo(student: Student, settings: Settings, value: String): Student {
+        val clean = fromBn(value).filter { it.isDigit() }.take(17)
+        val matchedCustom = findMatchingCustomFieldKey(settings, BRN_KEYWORDS)
+        val targetKey = matchedCustom ?: X_KEY_BRN
+        val nextX = student.x.toMutableMap()
+        if (clean.isBlank()) {
+            nextX.remove(targetKey)
+            nextX.remove(X_KEY_BRN)
+        } else {
+            nextX[targetKey] = clean
+            if (matchedCustom != null) {
+                nextX.remove(X_KEY_BRN)
+            }
+        }
+        return student.copy(x = nextX)
+    }
+
+    fun withAdmissionDate(student: Student, value: String): Student {
+        val clean = value.trim()
+        val nextX = student.x.toMutableMap()
+        if (clean.isBlank()) nextX.remove(X_KEY_ADMISSION_DATE) else nextX[X_KEY_ADMISSION_DATE] = clean
+        return student.copy(x = nextX)
+    }
+
+    fun withStudentCode(student: Student, value: String): Student {
+        val clean = value.trim()
+        val nextX = student.x.toMutableMap()
+        if (clean.isBlank()) nextX.remove(X_KEY_STUDENT_CODE) else nextX[X_KEY_STUDENT_CODE] = clean
+        return student.copy(x = nextX)
+    }
+
+    fun withAcademicYear(student: Student, value: String): Student {
+        val clean = value.trim()
+        val nextX = student.x.toMutableMap()
+        if (clean.isBlank()) nextX.remove(X_KEY_ACADEMIC_YEAR) else nextX[X_KEY_ACADEMIC_YEAR] = clean
         return student.copy(x = nextX)
     }
 
@@ -600,13 +740,13 @@ object StudentProfileHelper {
             lines += "ইমেইল: ${profile.email}"
         }
 
-        val birthRegKey = settings.customFields.firstOrNull { cf ->
-            val low = "${cf.label} ${cf.key}".lowercase()
-            low.contains("নিবন্ধন") || low.contains("brn") || low.contains("registration")
-        }?.key
-        val birthRegNo = birthRegKey?.let { student.x[it]?.trim().orEmpty() }.orEmpty()
+        val birthRegNo = resolveBirthRegNo(student, settings)
         if (birthRegNo.isNotBlank()) {
             lines += "জন্ম নিবন্ধন নম্বর: ${bn(birthRegNo)}"
+        }
+        val studentCode = resolveStudentCode(student)
+        if (studentCode.isNotBlank()) {
+            lines += "শিক্ষার্থী আইডি: $studentCode"
         }
 
         if (eval != null && (eval.hasAnyData || eval.attendancePct != null)) {

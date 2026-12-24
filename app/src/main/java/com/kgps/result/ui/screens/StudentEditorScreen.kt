@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Tune
@@ -67,12 +68,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.DEFAULT_DISTRICT
 import com.kgps.result.DEFAULT_UPAZILA
 import com.kgps.result.PrePrimaryAgeTier
@@ -82,10 +85,14 @@ import com.kgps.result.Settings
 import com.kgps.result.Student
 import com.kgps.result.StudentAuditHelper
 import com.kgps.result.StudentGender
+import com.kgps.result.StudentIdGenerator
+import com.kgps.result.StudentIdPrefsStore
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.TeacherRemarkEngine
+import com.kgps.result.X_KEY_ACADEMIC_YEAR
 import com.kgps.result.X_KEY_ADMISSION_DATE
 import com.kgps.result.X_KEY_SPECIAL_NEEDS
+import com.kgps.result.X_KEY_STUDENT_CODE
 import com.kgps.result.absKey
 import com.kgps.result.activeClassIds
 import com.kgps.result.bn
@@ -180,10 +187,25 @@ fun StudentEditorScreen(
     onDraftRemark: (Student, Int, (String) -> Unit) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
-    val prefillInit = remember(initialStudent.id, permissions.canEditAttendance) {
+    val context = LocalContext.current
+    remember(context) { StudentIdPrefsStore.load(context) }
+    val idConfig by StudentIdPrefsStore.configFlow.collectAsStateWithLifecycle()
+    val preIdForAuto = remember(settings.customClasses) { prePrimaryClassIdFor(settings.customClasses) }
+
+    val prefillInit = remember(initialStudent.id, permissions.canEditAttendance, isNewStudent) {
+        val initX = initialStudent.x.toMutableMap()
+        if (isNewStudent) {
+            if (initX[X_KEY_ADMISSION_DATE].isNullOrBlank()) {
+                initX[X_KEY_ADMISSION_DATE] = StudentProfileHelper.todayDateBn()
+            }
+            if (initX[X_KEY_ACADEMIC_YEAR].isNullOrBlank() && settings.year.isNotBlank()) {
+                initX[X_KEY_ACADEMIC_YEAR] = settings.year
+            }
+        }
         val base = initialStudent.copy(
             upazila = initialStudent.upazila.ifBlank { DEFAULT_UPAZILA },
-            district = initialStudent.district.ifBlank { DEFAULT_DISTRICT }
+            district = initialStudent.district.ifBlank { DEFAULT_DISTRICT },
+            x = initX
         )
         if (!permissions.canEditAttendance) {
             Triple(base, emptyMap<Int, String>(), setOf(1, 2, 3))
@@ -247,6 +269,48 @@ fun StudentEditorScreen(
     var expandedTerm by remember { mutableStateOf<Int?>(null) }
     var expandedSubKey by remember { mutableStateOf<String?>(null) }
     var expandedTraitsTerm by remember { mutableStateOf<Int?>(null) }
+
+    val currentAcademicYear = StudentProfileHelper.resolveAcademicYear(s, settings)
+    val initialAutoCode = remember(initialStudent.id, idConfig, preIdForAuto) {
+        StudentIdGenerator.format(
+            yearRaw = StudentProfileHelper.resolveAcademicYear(prefillInit.first, settings),
+            cls = prefillInit.first.cls,
+            roll = prefillInit.first.roll,
+            config = idConfig,
+            prePrimaryClassId = preIdForAuto
+        )
+    }
+    var lastAutoCode by remember(initialStudent.id) { mutableStateOf(initialAutoCode) }
+    var studentCodeManuallyEdited by remember(initialStudent.id) {
+        val existingCode = StudentProfileHelper.resolveStudentCode(prefillInit.first)
+        mutableStateOf(
+            existingCode.isNotBlank() &&
+                initialAutoCode.isNotBlank() &&
+                !StudentIdGenerator.isSameIdIgnoringNumeralSystem(existingCode, initialAutoCode)
+        )
+    }
+
+    LaunchedEffect(currentAcademicYear, s.cls, s.roll, idConfig, preIdForAuto) {
+        if (!permissions.canManageStudents) return@LaunchedEffect
+        val generated = StudentIdGenerator.format(
+            yearRaw = currentAcademicYear,
+            cls = s.cls,
+            roll = s.roll,
+            config = idConfig,
+            prePrimaryClassId = preIdForAuto
+        )
+        val curCode = StudentProfileHelper.resolveStudentCode(s)
+        val canAutoUpdate = !studentCodeManuallyEdited && (
+            curCode.isBlank() ||
+                StudentIdGenerator.isSameIdIgnoringNumeralSystem(curCode, lastAutoCode)
+            )
+        if (canAutoUpdate && generated != curCode) {
+            if (isNewStudent || curCode.isBlank()) {
+                s = StudentProfileHelper.withStudentCode(s, generated)
+            }
+        }
+        lastAutoCode = generated
+    }
 
     LaunchedEffect(s.m, s.x, permissions.canEditAttendance, manuallyLockedTerms, settings.resultRules) {
         if (!permissions.canEditAttendance) return@LaunchedEffect
@@ -478,9 +542,11 @@ fun StudentEditorScreen(
                         val currentGender = StudentProfileHelper.resolveGender(s, settings)
                         val fatherValue = StudentProfileHelper.resolveFatherName(s, settings)
                         val motherValue = StudentProfileHelper.resolveMotherName(s, settings)
+                        val birthRegValue = StudentProfileHelper.resolveBirthRegNo(s, settings)
                         val emailValue = StudentProfileHelper.resolveEmail(s, settings)
 
                         val personalSummary = buildList {
+                            if (currentAcademicYear.isNotBlank()) add(bn(currentAcademicYear))
                             if (s.name.isNotBlank()) add(s.name.trim())
                             ageInfo?.let { add("${bn(it.years.toString())} বছর") }
                             if (fatherValue.isNotBlank()) add("পিতা: $fatherValue")
@@ -498,6 +564,17 @@ fun StudentEditorScreen(
                             headerTestTag = "editor_group_identity",
                             onToggle = { infoExpanded["personal"] = !(infoExpanded["personal"] == true) }
                         ) {
+                            // শিক্ষাবর্ষ — ব্যক্তিগত তথ্যের একদম উপরে
+                            EditorTextField(
+                                label = "শিক্ষাবর্ষ",
+                                value = currentAcademicYear,
+                                number = true,
+                                enabled = canEditProfile,
+                                testTag = "editor_academic_year_input"
+                            ) { nextYear ->
+                                s = StudentProfileHelper.withAcademicYear(s, nextYear.take(4))
+                            }
+
                             // Compact Photo + Name Row
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -577,6 +654,17 @@ fun StudentEditorScreen(
                                         s = StudentProfileHelper.withMotherName(s, settings, it)
                                     }
                                 }
+                            }
+
+                            // জন্ম নিবন্ধন নম্বর — মেইন ফিল্ড
+                            EditorTextField(
+                                label = "জন্ম নিবন্ধন নম্বর (১৭ অঙ্ক)",
+                                value = birthRegValue,
+                                number = true,
+                                enabled = canEditProfile,
+                                testTag = "editor_brn_input"
+                            ) { raw ->
+                                s = StudentProfileHelper.withBirthRegNo(s, settings, raw)
                             }
 
                             // জন্মতারিখ ও স্বয়ংক্রিয় বয়স — ২ কলাম
@@ -710,26 +798,14 @@ fun StudentEditorScreen(
                             headerTestTag = "editor_group_education",
                             onToggle = { infoExpanded["education"] = !(infoExpanded["education"] == true) }
                         ) {
-                            // শ্রেণি — ডানে-বামে সোয়াইপযোগ্য চিপ সারি
-                            CompactSwipeChoiceStrip(
-                                label = "শ্রেণি:",
-                                options = classDropdownOptions,
-                                isSelected = { s.cls == it },
-                                optionLabel = { c -> if (c <= 0) "অনির্ধারিত" else classShortBn(c, settings) },
-                                enabled = canEditProfile,
-                                onSelect = { c ->
-                                    if (canEditProfile) s = if (c <= 0) s.copy(cls = 0, roll = 0) else s.copy(cls = c)
-                                }
-                            )
-
-                            // শ্রেণি ড্রপডাউন + রোল — ২ কলাম
+                            // শ্রেণি ড্রপডাউন + রোল — ২ কলাম (অতিরিক্ত সাজেশন রো বাদ দেওয়া হয়েছে)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 CompactOptionDropdown(
-                                    label = "শ্রেণি (তালিকা)",
+                                    label = "শ্রেণি",
                                     valueText = if (s.cls <= 0) "অনির্ধারিত" else classNameBn(s.cls, settings),
                                     options = classDropdownOptions,
                                     isSelected = { s.cls == it },
@@ -750,6 +826,72 @@ fun StudentEditorScreen(
                                     ) {
                                         val parsed = fromBn(it).toIntOrNull() ?: 0
                                         s = s.copy(roll = if (s.cls <= 0) 0 else parsed.coerceIn(0, 9999))
+                                    }
+                                }
+                            }
+
+                            // শিক্ষার্থী আইডি (অটো জেনারেট — সেটিংসের কম্বিনেশন অনুযায়ী)
+                            val studentCodeValue = StudentProfileHelper.resolveStudentCode(s)
+                            val expectedAutoCode = remember(currentAcademicYear, s.cls, s.roll, idConfig, preIdForAuto) {
+                                StudentIdGenerator.format(
+                                    yearRaw = currentAcademicYear,
+                                    cls = s.cls,
+                                    roll = s.roll,
+                                    config = idConfig,
+                                    prePrimaryClassId = preIdForAuto
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = studentCodeValue,
+                                    onValueChange = { next ->
+                                        studentCodeManuallyEdited = next.isNotBlank() &&
+                                            !StudentIdGenerator.isSameIdIgnoringNumeralSystem(next, expectedAutoCode)
+                                        s = StudentProfileHelper.withStudentCode(s, next)
+                                    },
+                                    enabled = canEditProfile,
+                                    label = {
+                                        Text(
+                                            if (expectedAutoCode.isNotBlank()) "শিক্ষার্থী আইডি (অটো: $expectedAutoCode)"
+                                            else "শিক্ষার্থী আইডি (অটো)",
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            if (expectedAutoCode.isNotBlank()) expectedAutoCode
+                                            else "শ্রেণি ও রোল দিলে অটো তৈরি হবে",
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    singleLine = true,
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("editor_student_code_input")
+                                )
+                                if (canEditProfile && expectedAutoCode.isNotBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            studentCodeManuallyEdited = false
+                                            lastAutoCode = expectedAutoCode
+                                            s = StudentProfileHelper.withStudentCode(s, expectedAutoCode)
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("editor_student_code_auto_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Refresh,
+                                            contentDescription = "অটো আইডি বসান",
+                                            tint = TealPrimary
+                                        )
                                     }
                                 }
                             }
@@ -936,6 +1078,19 @@ fun StudentEditorScreen(
                             headerTestTag = "editor_group_custom",
                             onToggle = { infoExpanded["custom"] = !(infoExpanded["custom"] == true) }
                         ) {
+                            Surface(
+                                color = TealSoft.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "পিতার নাম, মাতার নাম, জন্মতারিখ, জন্ম নিবন্ধন নম্বর, লিঙ্গ, ইমেইল, ভর্তির তারিখ, শিক্ষার্থী আইডি ও শিক্ষাবর্ষ এখন স্থায়ী মেইন ফিল্ড হিসেবে সংরক্ষিত।",
+                                    fontSize = 10.5.sp,
+                                    color = TealDark,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
                             if (canEditProfile) {
                                 var newFieldLabel by remember { mutableStateOf("") }
                                 Row(
@@ -1532,8 +1687,13 @@ private fun EditorTextField(
     number: Boolean = false,
     lines: Int = 1,
     enabled: Boolean = true,
+    testTag: String? = null,
     onChange: (String) -> Unit
 ) {
+    val fieldModifier = Modifier
+        .fillMaxWidth()
+        .padding(vertical = 1.dp)
+        .let { base -> if (testTag != null) base.testTag(testTag) else base }
     OutlinedTextField(
         value = value,
         onValueChange = { if (enabled) onChange(it) },
@@ -1543,7 +1703,7 @@ private fun EditorTextField(
         singleLine = lines == 1,
         minLines = lines,
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)
+        modifier = fieldModifier
     )
 }
 

@@ -88,6 +88,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -145,10 +146,14 @@ import com.kgps.result.Settings
 import com.kgps.result.SettingsFocusRequest
 import com.kgps.result.SignatureHubStore
 import com.kgps.result.Student
+import com.kgps.result.StudentIdConfig
+import com.kgps.result.StudentIdGenerator
+import com.kgps.result.StudentIdPrefsStore
 import com.kgps.result.StudentProfileHelper
 import com.kgps.result.activeClassIds
 import com.kgps.result.activeSchoolClasses
 import com.kgps.result.fiscalYearRangeLabelBn
+import com.kgps.result.prePrimaryClassIdFor
 import com.kgps.result.sortClassIds
 import com.kgps.result.trueCustomClasses
 import com.kgps.result.ui.components.CompactOptionDropdown
@@ -265,6 +270,8 @@ fun SettingsScreen(
     onRelockYear: () -> Unit = {},
     onAddCustomField: (String) -> Boolean,
     onRemoveCustomField: (String) -> Unit,
+    onRecoverOrphanToMother: (String) -> Unit = {},
+    onRestoreOrphanCustomField: (String, String) -> Unit = { _, _ -> },
     onAddCustomClass: (String, String, Int) -> Boolean = { _, _, _ -> false },
     onRemoveCustomClass: (Int) -> Unit = {},
     onOpenCsvImport: (String) -> Unit,
@@ -347,6 +354,17 @@ fun SettingsScreen(
     val ctx = LocalContext.current
     remember(ctx) { PassportPhotoPrefsStore.load(ctx) }
     val activePassportSize by PassportPhotoPrefsStore.sizeFlow.collectAsStateWithLifecycle()
+    remember(ctx) { StudentIdPrefsStore.load(ctx) }
+    val activeStudentIdConfig by StudentIdPrefsStore.configFlow.collectAsStateWithLifecycle()
+    val studentIdPreview = remember(activeStudentIdConfig, settings.year, settings.customClasses) {
+        StudentIdGenerator.preview(
+            config = activeStudentIdConfig,
+            yearRaw = settings.year.ifBlank { "২০২৬" },
+            cls = 5,
+            roll = 3,
+            prePrimaryClassId = prePrimaryClassIdFor(settings.customClasses)
+        )
+    }
     val clipboard = LocalClipboardManager.current
     val showCollaborationUi = activeSchool != null && activeSchool.joinCode != "LOCAL"
     val isAdmin = activeSchool?.isAdmin(currentUserId) ?: true
@@ -907,6 +925,15 @@ fun SettingsScreen(
             keywords = "passport photo size 35x45 45x55 3545 4555 পাসপোর্ট ছবি সাইজ মাপ",
             icon = Icons.Rounded.Badge,
             testTag = "settings_search_passport_photo_size"
+        ),
+        ChromeSettingsSearchItem(
+            pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.STUDENT_ID_FORMAT),
+            titleBn = "শিক্ষার্থী আইডি কম্বিনেশন",
+            subtitleBn = "উদাহরণ: $studentIdPreview (${activeStudentIdConfig.pattern})",
+            sectionLabelBn = "রিপোর্ট, প্রিন্ট ও ফর্ম",
+            keywords = "student id format pattern combination auto generate ২৬৫০৩ শিক্ষার্থী আইডি কম্বিনেশন অটো",
+            icon = Icons.Rounded.Badge,
+            testTag = "settings_search_student_id_format"
         ),
         ChromeSettingsSearchItem(
             pageStack = listOf(SettingsChromePage.ROOT, SettingsChromePage.REPORTS_MENU, SettingsChromePage.LOGO),
@@ -2181,6 +2208,160 @@ fun SettingsScreen(
             }
 
             SettingsTrackedGroup(
+                groupKey = "student_id_format",
+                title = "শিক্ষার্থী আইডি কম্বিনেশন",
+                subtitle = "উদাহরণ: $studentIdPreview · প্যাটার্ন: ${activeStudentIdConfig.pattern}",
+                badgeText = studentIdPreview,
+                icon = Icons.Rounded.Badge,
+                headerTestTag = "settings_group_student_id_format"
+            ) {
+                TreeBranchItem(isLast = true) {
+                    var patternDraft by remember(activeStudentIdConfig.pattern) {
+                        mutableStateOf(activeStudentIdConfig.pattern)
+                    }
+                    val draftConfig = StudentIdConfig(
+                        pattern = patternDraft,
+                        useBanglaDigits = activeStudentIdConfig.useBanglaDigits
+                    )
+                    val livePreview = StudentIdGenerator.preview(
+                        config = draftConfig,
+                        yearRaw = s.year.ifBlank { "২০২৬" },
+                        cls = 5,
+                        roll = 3,
+                        prePrimaryClassId = prePrimaryClassIdFor(s.customClasses)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            color = TealSoft,
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("প্রিভিউ (${s.year.ifBlank { "২০২৬" }} · পঞ্চম · রোল ০৩)", fontSize = 11.sp, color = SlateMuted)
+                                    Text(
+                                        text = livePreview.ifBlank { "—" },
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TealDark,
+                                        modifier = Modifier.testTag("settings_student_id_preview")
+                                    )
+                                }
+                                Text(
+                                    text = if (activeStudentIdConfig.useBanglaDigits) "বাংলা" else "English",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TealPrimary
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ChromeTextField(
+                                value = patternDraft,
+                                onValueChange = { patternDraft = it },
+                                label = { Text("আইডি ফরম্যাট কম্বিনেশন") },
+                                placeholder = { Text("{YY}{C}{RR}") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_student_id_pattern_input")
+                            )
+                            Button(
+                                onClick = {
+                                    StudentIdPrefsStore.update(ctx, draftConfig)
+                                    onShowMessage("আইডি ফরম্যাট সংরক্ষিত: $livePreview")
+                                },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_student_id_save_btn")
+                            ) {
+                                Text("সংরক্ষণ", fontSize = 12.sp)
+                            }
+                        }
+
+                        Text("দ্রুত প্রিসেট:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            StudentIdGenerator.PRESETS.forEach { preset ->
+                                val selected = StudentIdGenerator.normalizedPattern(patternDraft) == preset.pattern
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        patternDraft = preset.pattern
+                                        val nextCfg = activeStudentIdConfig.copy(pattern = preset.pattern)
+                                        StudentIdPrefsStore.update(ctx, nextCfg)
+                                        val pv = StudentIdGenerator.preview(
+                                            config = nextCfg,
+                                            yearRaw = s.year.ifBlank { "২০২৬" },
+                                            cls = 5,
+                                            roll = 3,
+                                            prePrimaryClassId = prePrimaryClassIdFor(s.customClasses)
+                                        )
+                                        onShowMessage("আইডি প্রিসেট নির্ধারিত: $pv")
+                                    },
+                                    label = { Text(preset.labelBn, fontSize = 11.5.sp) },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_student_id_preset_${preset.pattern.replace("{", "").replace("}", "")}")
+                                )
+                            }
+                        }
+
+                        Text("টোকেন যোগ করুন (ট্যাপ করলে প্যাটার্নে যুক্ত হবে):", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SlateMuted)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            StudentIdGenerator.TOKENS.forEach { (tok, desc) ->
+                                AssistChip(
+                                    onClick = { patternDraft += tok },
+                                    label = { Text("$tok · $desc", fontSize = 10.5.sp) },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("বাংলা সংখ্যায় আইডি", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("বন্ধ থাকলে ইংরেজি সংখ্যা (যেমন: 26503) তৈরি হবে", fontSize = 10.5.sp, color = SlateMuted)
+                            }
+                            Switch(
+                                checked = activeStudentIdConfig.useBanglaDigits,
+                                onCheckedChange = { useBn ->
+                                    val nextCfg = StudentIdConfig(
+                                        pattern = StudentIdGenerator.normalizedPattern(patternDraft),
+                                        useBanglaDigits = useBn
+                                    )
+                                    StudentIdPrefsStore.update(ctx, nextCfg)
+                                },
+                                modifier = Modifier.testTag("settings_student_id_bangla_switch")
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsTrackedGroup(
                 groupKey = "logo",
                 title = "প্রাথমিক শিক্ষা অধিদপ্তর লোগো",
                 subtitle = "সক্রিয়: $activeLogoLabel",
@@ -2249,6 +2430,111 @@ fun SettingsScreen(
             ) {
                 TreeBranchItem(isLast = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            color = TealSoft.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, TealPrimary.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "প্রয়োজনীয় ফিল্ডসমূহ (পিতার নাম, মাতার নাম, জন্মতারিখ, জন্ম নিবন্ধন নম্বর, লিঙ্গ, ইমেইল, ভর্তির তারিখ, শিক্ষার্থী আইডি ও শিক্ষাবর্ষ) এখন স্থায়ী মেইন ফিল্ড। কাস্টম ফিল্ড মুছলেও এগুলো কখনো মুছে বা লুকিয়ে যাবে না।",
+                                fontSize = 11.sp,
+                                color = TealDark,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                        val orphanSummaries = remember(students, s.customFields) {
+                            StudentProfileHelper.findOrphanCustomFieldSummaries(students, s)
+                        }
+                        if (isAdmin && orphanSummaries.isNotEmpty()) {
+                            Surface(
+                                color = AmberBg,
+                                border = BorderStroke(1.dp, AmberBorder),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_orphan_recovery_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "মুছে ফেলা ফিল্ডের সংরক্ষিত তথ্য পাওয়া গেছে (${bn(orphanSummaries.size.toString())}টি)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AmberNotice
+                                    )
+                                    Text(
+                                        text = "নমুনা দেখে একবার 'মাতার নাম হিসেবে ফিরান' চাপলেই সকল শিক্ষার্থীর তথ্য স্থায়ীভাবে মেইন ফিল্ডে চলে আসবে এবং এই বার্তাটি আর দেখাবে না।",
+                                        fontSize = 10.5.sp,
+                                        color = SlateText
+                                    )
+                                    orphanSummaries.forEach { info ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, SlateOutline.copy(alpha = 0.65f)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (info.looksLikeMotherName) {
+                                                        "মাতার নাম (সম্ভাব্য) · ${bn(info.count.toString())} জন শিক্ষার্থী"
+                                                    } else {
+                                                        "ফিল্ড কী: ${info.key} · ${bn(info.count.toString())} জন শিক্ষার্থী"
+                                                    },
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (info.looksLikeMotherName) TealDark else SlateText
+                                                )
+                                                if (info.samples.isNotEmpty()) {
+                                                    Text(
+                                                        text = "নমুনা: ${info.samples.joinToString(", ")}",
+                                                        fontSize = 10.5.sp,
+                                                        color = SlateMuted,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Button(
+                                                        onClick = { onRecoverOrphanToMother(info.key) },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("settings_recover_mother_${info.key}")
+                                                    ) {
+                                                        Text("মাতার নাম হিসেবে ফিরান", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            val defaultLabel = if (info.looksLikeMotherName) "মাতার নাম" else info.key
+                                                            onRestoreOrphanCustomField(info.key, defaultLabel)
+                                                        },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("settings_restore_cf_${info.key}")
+                                                    ) {
+                                                        Text("কাস্টম ফিরান", fontSize = 11.sp, maxLines = 1)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (isAdmin) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 ChromeTextField(

@@ -662,7 +662,11 @@ object TestimonialPlanner {
     ): String {
         val ov = override?.motherName?.trim().orEmpty()
         if (ov.isNotEmpty()) return ov
-        return resolveExtraByKeywords(student, settings, hintKey, MOTHER_KEYWORDS)
+        val direct = student.x[X_KEY_MOTHER]?.trim().orEmpty()
+        if (direct.isNotEmpty()) return direct
+        val fromKeywords = resolveExtraByKeywords(student, settings, hintKey, MOTHER_KEYWORDS)
+        if (fromKeywords.isNotEmpty()) return fromKeywords
+        return StudentProfileHelper.resolveMotherName(student, settings)
     }
 
     fun resolveGuardianName(
@@ -704,7 +708,10 @@ object TestimonialPlanner {
         override: TestimonialStudentOverride? = null
     ): String {
         val ov = override?.dob?.trim().orEmpty()
-        val raw = if (ov.isNotEmpty()) ov else resolveExtraByKeywords(student, settings, hintKey, DOB_KEYWORDS)
+        val raw = if (ov.isNotEmpty()) ov else {
+            val direct = student.x[X_KEY_DOB]?.trim().orEmpty()
+            if (direct.isNotEmpty()) direct else resolveExtraByKeywords(student, settings, hintKey, DOB_KEYWORDS)
+        }
         if (raw.isBlank()) return ""
         val withSuffix = if (raw.contains("খ্রি") || raw.contains("AD", ignoreCase = true)) {
             raw

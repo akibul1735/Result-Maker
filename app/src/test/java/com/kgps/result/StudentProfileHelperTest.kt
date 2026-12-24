@@ -141,13 +141,68 @@ class StudentProfileHelperTest {
     }
 
     @Test
-    fun `isHandledProfileCustomField excludes upfront profile fields while keeping birth reg and English fields`() {
+    fun `isHandledProfileCustomField excludes built-in main profile fields while keeping English and custom fields`() {
         assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("mother_name", "মাতার নাম")))
         assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("dob_cf", "জন্ম তারিখ")))
         assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("email_cf", "ইমেইল")))
-        assertFalse(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("birth_reg", "জন্ম নিবন্ধন নম্বর")))
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("birth_reg", "জন্ম নিবন্ধন নম্বর")))
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("adm_cf", "ভর্তির তারিখ")))
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("stu_id_cf", "শিক্ষার্থী আইডি")))
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("year_cf", "শিক্ষাবর্ষ")))
         assertFalse(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("mother_name_en", "মাতার নাম (ইংরেজি)")))
         assertFalse(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef("blood_group", "রক্তের গ্রুপ")))
+    }
+
+    @Test
+    fun `mother name and BRN work as main fields even when customFields is empty`() {
+        val emptyCfSettings = Settings(customFields = emptyList())
+        val base = Student(id = "s_test", cls = 5, roll = 3, name = "রাফি")
+        val updated = base
+            .let { StudentProfileHelper.withMotherName(it, emptyCfSettings, "আয়েশা বেগম") }
+            .let { StudentProfileHelper.withBirthRegNo(it, emptyCfSettings, "২০১৯১২৩৪৫৬৭৮৯০১২৩") }
+            .let { StudentProfileHelper.withAcademicYear(it, "২০২৬") }
+            .let { StudentProfileHelper.withStudentCode(it, "২৬৫০৩") }
+
+        assertEquals("আয়েশা বেগম", StudentProfileHelper.resolveMotherName(updated, emptyCfSettings))
+        assertEquals("20191234567890123", StudentProfileHelper.resolveBirthRegNo(updated, emptyCfSettings))
+        assertEquals("২০২৬", StudentProfileHelper.resolveAcademicYear(updated, emptyCfSettings))
+        assertEquals("২৬৫০৩", StudentProfileHelper.resolveStudentCode(updated))
+        assertEquals("আয়েশা বেগম", TestimonialPlanner.resolveMotherName(updated, emptyCfSettings))
+    }
+
+    @Test
+    fun `deleted Bengali mother name hash key cf_nxhhoe is still resolved and detected by orphan scanner`() {
+        val emptyCfSettings = Settings(customFields = emptyList())
+        val legacyMotherKey = Repo.makeCustomFieldKey("মাতার নাম", emptySet())
+        val legacyStudent = Student(
+            id = "s_legacy",
+            cls = 3,
+            roll = 1,
+            name = "রাকিব",
+            x = mapOf(legacyMotherKey to "ফাতেমা বেগম")
+        )
+        assertEquals("ফাতেমা বেগম", StudentProfileHelper.resolveMotherName(legacyStudent, emptyCfSettings))
+        assertEquals("ফাতেমা বেগম", TestimonialPlanner.resolveMotherName(legacyStudent, emptyCfSettings))
+        assertTrue(StudentProfileHelper.isHandledProfileCustomField(CustomFieldDef(legacyMotherKey, legacyMotherKey)))
+
+        val orphans = StudentProfileHelper.findOrphanCustomFieldSummaries(listOf(legacyStudent), emptyCfSettings)
+        assertEquals(1, orphans.size)
+        assertEquals(legacyMotherKey, orphans.first().key)
+        assertTrue(orphans.first().looksLikeMotherName)
+        assertEquals(listOf("ফাতেমা বেগম"), orphans.first().samples)
+    }
+
+    @Test
+    fun `StudentIdGenerator formats default 26503 and custom patterns`() {
+        val defaultCfg = StudentIdConfig()
+        assertEquals("২৬৫০৩", StudentIdGenerator.format("২০২৬", cls = 5, roll = 3, config = defaultCfg, prePrimaryClassId = 6))
+        assertEquals("26503", StudentIdGenerator.format("2026", cls = 5, roll = 3, config = defaultCfg.copy(useBanglaDigits = false), prePrimaryClassId = 6))
+        assertEquals("২৬-৫-০৩", StudentIdGenerator.format("২০২৬", cls = 5, roll = 3, config = StudentIdConfig("{YY}-{C}-{RR}", true), prePrimaryClassId = 6))
+        assertEquals("২০২৬০৫০৩", StudentIdGenerator.format("২০২৬", cls = 5, roll = 3, config = StudentIdConfig("{YYYY}{CC}{RR}", true), prePrimaryClassId = 6))
+        assertEquals("২৬০০১", StudentIdGenerator.format("২০২৬", cls = 6, roll = 1, config = defaultCfg, prePrimaryClassId = 6))
+        assertEquals("", StudentIdGenerator.format("২০২৬", cls = 0, roll = 3, config = defaultCfg, prePrimaryClassId = 6))
+        assertEquals("", StudentIdGenerator.format("২০২৬", cls = 5, roll = 0, config = defaultCfg, prePrimaryClassId = 6))
+        assertTrue(StudentIdGenerator.isSameIdIgnoringNumeralSystem("২৬৫০৩", "26503"))
     }
 
     @Test

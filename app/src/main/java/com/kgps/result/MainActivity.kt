@@ -4706,6 +4706,8 @@ private fun WorkspaceSettingsSection(
         onRelockYear = vm::relockArchivedYears,
         onAddCustomField = vm::addCustomField,
         onRemoveCustomField = vm::removeCustomField,
+        onRecoverOrphanToMother = vm::recoverOrphanKeyToMotherName,
+        onRestoreOrphanCustomField = vm::restoreOrphanKeyAsCustomField,
         onAddCustomClass = vm::addCustomClass,
         onRemoveCustomClass = vm::removeCustomClass,
         onOpenCsvImport = { txt -> vm.openCsvImport(txt) },

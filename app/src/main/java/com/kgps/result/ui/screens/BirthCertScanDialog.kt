@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.School
@@ -107,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kgps.result.BirthCertScanModalState
 import com.kgps.result.PROMO_STATUS_NEW
 import com.kgps.result.PROMO_STATUS_PROMOTED
@@ -115,6 +117,9 @@ import com.kgps.result.PrePrimaryAgeTier
 import com.kgps.result.RELIGIONS
 import com.kgps.result.Settings
 import com.kgps.result.Student
+import com.kgps.result.StudentIdGenerator
+import com.kgps.result.StudentIdPrefsStore
+import com.kgps.result.StudentProfileHelper
 import com.kgps.result.activeClassIds
 import com.kgps.result.ai.BirthCertFormat
 import com.kgps.result.ai.BirthCertManualExtras
@@ -254,17 +259,46 @@ fun BirthCertScanDialog(
     var upazila by remember { mutableStateOf("") }
     var district by remember { mutableStateOf("") }
 
+    remember(context) { StudentIdPrefsStore.load(context) }
+    val idConfig by StudentIdPrefsStore.configFlow.collectAsStateWithLifecycle()
+    val preIdForAuto = remember(settings.customClasses) { prePrimaryClassIdFor(settings.customClasses) }
+
     // Admission & contact fields (শ্রেণি, রোল, ধর্ম, মোবাইল — সব ঐচ্ছিক, শুধু রোল নিষিদ্ধ)
+    var academicYear by remember { mutableStateOf(settings.year.ifBlank { "২০২৬" }) }
     var selectedCls by remember { mutableIntStateOf(0) } // 0 = শ্রেণি অনির্ধারিত
     var rollText by remember { mutableStateOf("") }
+    var studentCode by remember { mutableStateOf("") }
+    var lastAutoCode by remember { mutableStateOf("") }
+    var studentCodeManuallyEdited by remember { mutableStateOf(false) }
     var selectedReligion by remember { mutableStateOf(RELIGIONS.first()) }
     var mobileText by remember { mutableStateOf("") }
     var emailText by remember { mutableStateOf("") }
     var isSpecialNeeds by remember { mutableStateOf(false) }
     var selectedPreTier by remember { mutableStateOf<PrePrimaryAgeTier?>(null) }
     var promoStatus by remember { mutableStateOf(PROMO_STATUS_NEW) }
-    var admissionDate by remember { mutableStateOf("") }
+    var admissionDate by remember { mutableStateOf(StudentProfileHelper.todayDateBn()) }
     var updateMatchedExisting by remember { mutableStateOf(true) }
+
+    val rollIntForAuto = fromBn(rollText).filter { it.isDigit() }.toIntOrNull()?.coerceIn(0, 9999) ?: 0
+    val expectedAutoCode = remember(academicYear, selectedCls, rollIntForAuto, idConfig, preIdForAuto) {
+        StudentIdGenerator.format(
+            yearRaw = academicYear,
+            cls = selectedCls,
+            roll = rollIntForAuto,
+            config = idConfig,
+            prePrimaryClassId = preIdForAuto
+        )
+    }
+    LaunchedEffect(expectedAutoCode) {
+        val canAuto = !studentCodeManuallyEdited && (
+            studentCode.isBlank() ||
+                StudentIdGenerator.isSameIdIgnoringNumeralSystem(studentCode, lastAutoCode)
+            )
+        if (canAuto) {
+            studentCode = expectedAutoCode
+        }
+        lastAutoCode = expectedAutoCode
+    }
 
     LaunchedEffect(state.extracted) {
         val ext = state.extracted ?: return@LaunchedEffect
@@ -1015,6 +1049,20 @@ fun BirthCertScanDialog(
                         onToggle = { bcExpanded["personal"] = !(bcExpanded["personal"] == true) },
                         headerTestTag = "birth_cert_section_personal"
                     ) {
+                        // শিক্ষাবর্ষ — ব্যক্তিগত তথ্যের একদম উপরে
+                        if (!surveyFillMode) {
+                            OutlinedTextField(
+                                value = academicYear,
+                                onValueChange = { academicYear = it.take(4) },
+                                label = { Text("শিক্ষাবর্ষ", fontSize = 11.sp, maxLines = 1) },
+                                textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("birth_cert_year_input")
+                            )
+                        }
                         OutlinedTextField(
                             value = nameBn,
                             onValueChange = { nameBn = it },
@@ -1049,11 +1097,13 @@ fun BirthCertScanDialog(
                         OutlinedTextField(
                             value = birthRegNo,
                             onValueChange = { birthRegNo = fromBn(it).filter { ch -> ch.isDigit() }.take(17) },
-                            label = { Text("নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 10.5.sp, maxLines = 1) },
+                            label = { Text("জন্ম নিবন্ধন নম্বর (১৭ অঙ্ক)", fontSize = 10.5.sp, maxLines = 1) },
                             textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("birth_cert_brn_input")
                         )
                         BengaliDateTextField(
                             label = "জন্মতারিখ",
@@ -1284,28 +1334,14 @@ fun BirthCertScanDialog(
                     ) {
                         if (!surveyFillMode) {
                             val classChoices = listOf(0) + activeAllowedClasses
-                            CompactSwipeChoiceStrip(
-                                label = "শ্রেণি:",
-                                options = classChoices,
-                                isSelected = { it == selectedCls },
-                                optionLabel = { c ->
-                                    if (c == 0) "শ্রেণি ছাড়া" else classNameBn(c, settings)
-                                },
-                                onSelect = { c ->
-                                    selectedCls = c
-                                    if (c <= 0) rollText = "" // শুধু রোল দেওয়া যাবে না
-                                },
-                                optionTestTag = { c ->
-                                    if (c == 0) "birth_cert_cls_none_chip" else "birth_cert_cls_${c}_chip"
-                                }
-                            )
+                            // শ্রেণি ড্রপডাউন + রোল — অতিরিক্ত সাজেশন রো বাদ দেওয়া হয়েছে
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 CompactOptionDropdown(
-                                    label = "নির্বাচিত শ্রেণি",
+                                    label = "শ্রেণি",
                                     valueText = if (selectedCls <= 0) "শ্রেণি ছাড়া" else classNameBn(selectedCls, settings),
                                     options = classChoices,
                                     isSelected = { it == selectedCls },
@@ -1340,6 +1376,61 @@ fun BirthCertScanDialog(
                                         .weight(1f)
                                         .testTag("birth_cert_roll_input")
                                 )
+                            }
+
+                            // শিক্ষার্থী আইডি (অটো জেনারেট — সেটিংসের কম্বিনেশন অনুযায়ী)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = studentCode,
+                                    onValueChange = { next ->
+                                        studentCodeManuallyEdited = next.isNotBlank() &&
+                                            !StudentIdGenerator.isSameIdIgnoringNumeralSystem(next, expectedAutoCode)
+                                        studentCode = next
+                                    },
+                                    label = {
+                                        Text(
+                                            if (expectedAutoCode.isNotBlank()) "শিক্ষার্থী আইডি (অটো: $expectedAutoCode)"
+                                            else "শিক্ষার্থী আইডি (অটো)",
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            if (expectedAutoCode.isNotBlank()) expectedAutoCode
+                                            else "শ্রেণি ও রোল দিলে অটো তৈরি হবে",
+                                            fontSize = 10.5.sp
+                                        )
+                                    },
+                                    singleLine = true,
+                                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("birth_cert_student_code_input")
+                                )
+                                if (expectedAutoCode.isNotBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            studentCodeManuallyEdited = false
+                                            lastAutoCode = expectedAutoCode
+                                            studentCode = expectedAutoCode
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("birth_cert_student_code_auto_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Refresh,
+                                            contentDescription = "অটো আইডি বসান",
+                                            tint = TealPrimary
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -1377,7 +1468,7 @@ fun BirthCertScanDialog(
                             )
 
                             BengaliDateTextField(
-                                label = "ভর্তির তারিখ (ঐচ্ছিক)",
+                                label = "ভর্তির তারিখ",
                                 value = admissionDate,
                                 placeholder = "০২/১২/২০২৬",
                                 pickerTitle = "ভর্তির তারিখ নির্বাচন করুন",
@@ -1511,7 +1602,9 @@ fun BirthCertScanDialog(
                                         isSpecialNeeds = isSpecialNeeds,
                                         prePrimaryTier = selectedPreTier,
                                         promoStatus = promoStatus,
-                                        admissionDate = admissionDate.trim()
+                                        admissionDate = admissionDate.trim(),
+                                        academicYear = academicYear.trim(),
+                                        studentCode = studentCode.trim()
                                     )
                                 )
                             }
